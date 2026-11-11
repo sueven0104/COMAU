@@ -70,12 +70,18 @@ C（文件级成败、零 schema 改动，但 211 片 × 360s 失败即全部重
 
 ## 5. 数据库（`app/db.py`）
 
-- `source_files` 新定义：增加 `chunk_index INTEGER NOT NULL DEFAULT 0`，
+- `source_files` 新定义：增加 `chunk_index INTEGER NOT NULL DEFAULT 0` 与
+  `chunk_total INTEGER NOT NULL DEFAULT 1`（每行冗余记该文件总片数，续跑免重解析），
   唯一约束由 `UNIQUE(path)` 改为 `UNIQUE(path, chunk_index)`
-- 迁移：`connect()` 时检测旧 schema（无 chunk_index 列）→ 建新表 → 拷贝旧数据（chunk_index 全 0）→
-  drop → rename，单事务、幂等
-- `upsert_source_file`：INSERT/ON CONFLICT 增加 chunk_index，冲突键 `(path, chunk_index)`
-- `existing_file(path)` → `existing_chunk(path, chunk_index)`，返回 id + content_hash 供续跑比对
+- 迁移：`connect()` 时检测旧 schema（无 chunk_index 列）→ 建新表 → 拷贝旧数据（chunk_index=0、
+  chunk_total=1）→ drop → rename，单事务、幂等（迁移期间临时关闭外键，
+  防 DROP 触发对 quote_items 的隐式级联清空）
+- `upsert_source_file`：INSERT/ON CONFLICT 增加 chunk_index/chunk_total，冲突键 `(path, chunk_index)`；
+  旧调用方未传 chunk 字段时以 0/1 兜底
+- `existing_file(path)` → `chunks_for_file(path, content_hash)`：返回该哈希下已入库的分片行集合，
+  片号集合 ⊇ {0..chunk_total-1} 即文件完成（续跑判定）
+- 新增 `delete_extra_chunks(path, keep_total)`：分片数变少（或切回单文件）后清理超额分片行
+  （外键级联删条目/向量）
 - 查询层（retriever/embeddings/溯源/导出 JOIN）零改动
 
 ## 6. 管道编排（`app/ingestion/pipeline.py`）
@@ -84,7 +90,11 @@ C（文件级成败、零 schema 改动，但 211 片 × 360s 失败即全部重
   WorkUnit = (payload_text, images, chunk_index, n_chunks)。
   xlsx 大文件返回 N 个单元；msg/pdf/图片/小 xlsx 恒为 1 个单元（chunk_index=0）
 - 待处理列表从"文件"变为"（文件，片）"；日志与 review.csv 中片标识为 `文件名（第k/n片）`
-- 每单元独立流程：续跑比对 → LLM 抽取（现有 3 次重试不变）→ 单元独立事务入库
+- todo 装配（主线程）：xlsx 全量解析并构建分片单元（分片续跑需知片数，解析轻量）；
+  pdf/图片单元在线程内构建（渲染页图耗时，保持并行）
+- 续跑判定：`chunks_for_file` 已有片齐全 → 整文件跳过；部分缺失（上次中途失败）→ 只补缺的片
+- 每单元独立流程：LLM 抽取（现有 3 次重试不变）→ 单元独立事务入库
+  （upsert 分片行 → 删旧条目 → 插新条目 → delete_extra_chunks 清理超额分片）
 - 邮件关联（附件名 → 邮件元数据）对每片同样生效；supplier_name 归一与回填按片进行（现状逻辑不变）
 - xlsx 不再产生 TRUNCATED；非 xlsx 超 payload_max 仍截断并标 TRUNCATED（现状保留）
 - workers 并行不变（片即工作单元，线程内无共享状态，DB 写在主线程结果循环）
@@ -118,8 +128,8 @@ C（文件级成败、零 schema 改动，但 211 片 × 360s 失败即全部重
 
 - `tests/test_chunker.py`（新）：预算恰好整除、单行超长、空 sheet、多 sheet 不混片、
   表头重复、片内源行号正确、总片数与行数守恒
-- `tests/test_db.py`：旧 schema 自动迁移（数据保留、chunk_index=0）、existing_chunk、
-  UNIQUE(path, chunk_index) 冲突更新
+- `tests/test_db.py`：旧 schema 自动迁移（数据保留、chunk_index=0/chunk_total=1）、
+  分片行 upsert 冲突、chunks_for_file 按哈希过滤、delete_extra_chunks 级联删条目
 - `tests/test_pipeline.py`：假 LLM 客户端跑分片文件 → 条目归属正确片、
   单片失败不拖垮整文件且可续传、重跑跳过已完成片、--prune 删失路径/保留存活路径/不动 root 外路径
 - `tests/test_server.py`：/api/files 聚合后条目数与文件数正确
