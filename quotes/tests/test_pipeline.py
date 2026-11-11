@@ -159,3 +159,28 @@ def test_pipeline_small_xlsx_stays_single_row(tmp_path):
     rows = conn.execute("SELECT chunk_index, chunk_total FROM source_files "
                         "WHERE path LIKE '%台账%'").fetchall()
     assert len(rows) == 1 and rows[0]["chunk_index"] == 0 and rows[0]["chunk_total"] == 1
+
+MSG_ITEM_REPLY = {"items": [
+    {"supplier": "FANUC", "category": "Robot", "product_name": "邮件报价品",
+     "spec": None, "qty": 1, "unit_price": 5000, "currency": "CNY",
+     "tax_included": False, "price_status": "成交价", "terms": None}],
+    "email_terms": "电汇价", "supplier_name": "FANUC"}
+
+def test_pipeline_msg_ingests_without_error(tmp_path, monkeypatch):
+    d = tmp_path / "BAIC"
+    d.mkdir(parents=True)
+    class _Msg:
+        subject = "回复: 询价-滚床"; sender = "a@b.c"
+        # parse_msg 会调用 date.isoformat()，stub 须与真实 extract_msg 一致返回 datetime
+        date = datetime(2026, 9, 4, tzinfo=timezone.utc)
+        body = "正文"
+        attachments = []
+        def close(self): pass
+    monkeypatch.setattr(pipeline.msg_parser.extract_msg, "openMsg", lambda p: _Msg())
+    (d / "询价邮件.msg").write_bytes(b"m")
+    conn = db.connect(":memory:")
+    fake = FakeLLMClient(chat_responses=[MSG_ITEM_REPLY])
+    pipeline.run_ingestion(tmp_path, conn, fake, tmp_path / "review.csv")
+    assert db.count_items(conn) == 1               # .msg 必须实际入库
+    text = (tmp_path / "review.csv").read_text(encoding="utf-8-sig")
+    assert "ERROR" not in text                     # 失败不得被吞进 ERROR 行

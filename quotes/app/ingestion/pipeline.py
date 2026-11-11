@@ -90,15 +90,16 @@ def run_ingestion(root, conn, client, report_path, threshold=0.7, workers=1,
 
     def _extract_one(rec, unit, work_idx):
         """工作线程：解析+抽取（无 DB 访问、无共享可变状态），返回结果 dict。
-        unit=None 表示非 xlsx（pdf 需渲染页图），在线程内构建单元。"""
+        unit=None 表示 pdf/图片（渲染页图耗时），在线程内构建单元；
+        .msg 不走 build_work_units（需 meta_map 与 email 元数据），线程内自建单单元。"""
         name = Path(rec.path).name
         t0 = time.perf_counter()
         try:
-            if unit is None:
+            if unit is None and rec.file_type != ".msg":
                 unit = build_work_units(
                     rec, Path(tmpdir) / f"file_{work_idx}", payload_max_chars,
                     xlsx_max_rows, xlsx_chunk_rows, xlsx_chunk_chars)[0]
-            label = name if unit.n_chunks == 1 else \
+            label = name if unit is None or unit.n_chunks == 1 else \
                 f"{name}（第{unit.chunk_index + 1}/{unit.n_chunks}片）"
             log.info("[%d] 开始处理 %s（%s）", work_idx, label, rec.file_type)
             if rec.file_type == ".msg":
@@ -108,6 +109,7 @@ def run_ingestion(root, conn, client, report_path, threshold=0.7, workers=1,
                            f"日期:{em.date}\n正文:\n{em.body}")
                 images = None
                 email_meta = em
+                unit = WorkUnit(payload, None, 0, 1)  # 邮件整体即单工作单元
             else:
                 payload, images = unit.payload, unit.images
                 email_meta = att_map.get(Path(rec.path).name.lower())
