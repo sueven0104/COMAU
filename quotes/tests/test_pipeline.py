@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from app import db
 from app.ingestion import pipeline
-from app.ingestion.llm_client import FakeLLMClient
+from app.ingestion.llm_client import FakeLLMClient, LLMError
 from app.ingestion.pipeline import build_work_units
 
 XLSX_REPLY = {"items": [
@@ -102,3 +102,60 @@ def test_build_work_units_unsupported_type(tmp_path):
     with pytest.raises(ValueError):
         build_work_units(_Rec(tmp_path / "a.doc", file_type=".doc"), tmp_path,
                          60_000, 400, 220, 30_000)
+
+def _reply(tag):
+    return {"items": [{"supplier": "冠宇", "category": "Roller bed 滚床",
+                       "product_name": f"滚床-{tag}", "spec": None, "qty": 1,
+                       "unit_price": 100, "currency": "CNY", "tax_included": False,
+                       "price_status": "成交价", "terms": None,
+                       "source_location": f"台账!R{tag}"}],
+            "email_terms": None, "supplier_name": "冠宇"}
+
+def test_pipeline_chunks_large_xlsx_and_resumes(tmp_path):
+    d = _make_big_data(tmp_path, n_rows=500)      # > 400 行 → 3 片（220+220+59）
+    conn = db.connect(":memory:")
+    fake = FakeLLMClient(chat_responses=[_reply(1), _reply(2), _reply(3)])
+    report = pipeline.run_ingestion(tmp_path, conn, fake, tmp_path / "review.csv")
+    assert db.count_items(conn) == 3
+    rows = conn.execute("SELECT chunk_index, chunk_total FROM source_files "
+                        "WHERE path LIKE '%台账%' ORDER BY chunk_index").fetchall()
+    assert [r["chunk_index"] for r in rows] == [0, 1, 2]
+    assert all(r["chunk_total"] == 3 for r in rows)
+    # 续跑：全部片已完成 → 零 LLM 调用
+    fake2 = FakeLLMClient(chat_responses=[])
+    calls = []
+    orig = fake2.chat_json
+    fake2.chat_json = lambda *a, **k: calls.append(1) or orig(*a, **k)
+    pipeline.run_ingestion(tmp_path, conn, fake2, tmp_path / "review2.csv")
+    assert not calls and db.count_items(conn) == 3
+    assert report.exists()
+
+def test_pipeline_chunk_failure_isolation_and_resume(tmp_path):
+    d = _make_big_data(tmp_path, n_rows=500)
+    conn = db.connect(":memory:")
+    # extractor 单元抽取共尝试 3 次，每次重试消耗一个预设响应：
+    # 失败片需 3 个异常实例才能三次重试皆败，最终按片隔离失败
+    fake = FakeLLMClient(chat_responses=[_reply(1), LLMError("boom"),
+                                         LLMError("boom"), LLMError("boom"),
+                                         _reply(3)])
+    pipeline.run_ingestion(tmp_path, conn, fake, tmp_path / "review.csv")
+    assert db.count_items(conn) == 2              # 失败片不拖垮其余片
+    text = (tmp_path / "review.csv").read_text(encoding="utf-8-sig")
+    assert "ERROR" in text and "第2/3片" in text
+    # 续跑：只补失败的第 2 片
+    fake2 = FakeLLMClient(chat_responses=[_reply(2)])
+    calls = []
+    orig = fake2.chat_json
+    fake2.chat_json = lambda *a, **k: calls.append(1) or orig(*a, **k)
+    pipeline.run_ingestion(tmp_path, conn, fake2, tmp_path / "review3.csv")
+    assert len(calls) == 1                        # 仅重跑缺失片
+    assert db.count_items(conn) == 3
+
+def test_pipeline_small_xlsx_stays_single_row(tmp_path):
+    d = _make_big_data(tmp_path, n_rows=10)
+    conn = db.connect(":memory:")
+    fake = FakeLLMClient(chat_responses=[_reply(1)])
+    pipeline.run_ingestion(tmp_path, conn, fake, tmp_path / "review.csv")
+    rows = conn.execute("SELECT chunk_index, chunk_total FROM source_files "
+                        "WHERE path LIKE '%台账%'").fetchall()
+    assert len(rows) == 1 and rows[0]["chunk_index"] == 0 and rows[0]["chunk_total"] == 1
