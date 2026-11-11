@@ -103,12 +103,15 @@ def test_chunks_for_file_filters_by_hash():
     base = {"path": "D:/x/f.xlsx", "file_type": ".xlsx", "project_code": "P",
             "email_subject": None, "email_from": None, "email_date": None,
             "email_body": None, "processed_at": db.now()}
-    db.upsert_source_file(conn, {**base, "chunk_index": 0, "chunk_total": 1,
-                                 "content_hash": "old"})
     db.upsert_source_file(conn, {**base, "chunk_index": 0, "chunk_total": 2,
+                                 "content_hash": "old"})
+    db.upsert_source_file(conn, {**base, "chunk_index": 1, "chunk_total": 2,
                                  "content_hash": "new"})
     rows = db.chunks_for_file(conn, "D:/x/f.xlsx", "new")
-    assert len(rows) == 1 and rows[0]["chunk_total"] == 2
+    assert len(rows) == 1 and rows[0]["chunk_index"] == 1  # 只命中新 hash 的片
+    # 反证：旧 hash 查不到新 hash 的行（若过滤失效，此处会返回两片）
+    assert all(r["chunk_index"] != 1
+               for r in db.chunks_for_file(conn, "D:/x/f.xlsx", "old"))
 
 def test_delete_extra_chunks_cascades_items():
     conn = _conn()

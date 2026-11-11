@@ -74,6 +74,9 @@ def _migrate_source_files(conn):
         ALTER TABLE source_files_new RENAME TO source_files;
         COMMIT;
         """)
+    except Exception:
+        conn.rollback()  # 事务开着时 PRAGMA foreign_keys=ON 无效，须先回滚再恢复
+        raise
     finally:
         conn.execute("PRAGMA foreign_keys=ON")
 
