@@ -40,3 +40,4 @@ def test_parse_reads_all_rows_by_default(tmp_path):
     f = tmp_path / "big.xlsx"; wb.save(f)
     sheets = parse_xlsx(f)                        # 默认不限行（分片模式全量读取）
     assert len(sheets[0].rows) == 600
+    assert sheets[0].rows[-1] == ["a599"]  # 末行内容未被截断/串位
