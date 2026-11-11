@@ -32,3 +32,11 @@ def test_parse_caps_rows_and_cols(tmp_path):
     f = tmp_path / "cap.xlsx"; wb.save(f)
     sheets = parse_xlsx(f, max_rows=2, max_cols=2)
     assert sheets[0].rows == [["a0", "b0"], ["a1", "b1"]]
+
+def test_parse_reads_all_rows_by_default(tmp_path):
+    wb = openpyxl.Workbook(); ws = wb.active
+    for i in range(600):
+        ws.append([f"a{i}"])
+    f = tmp_path / "big.xlsx"; wb.save(f)
+    sheets = parse_xlsx(f)                        # 默认不限行（分片模式全量读取）
+    assert len(sheets[0].rows) == 600

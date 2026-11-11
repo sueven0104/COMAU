@@ -22,9 +22,10 @@ def _cell(v) -> str:
         return str(int(v))
     return str(v)
 
-def parse_xlsx(path: Path, max_rows: int = 400, max_cols: int = 40) -> list[SheetData]:
-    """逐 sheet 读取为字符串二维表。超过 max_rows/max_cols 的行列静默截断；
-    全空 sheet 丢弃。无法加载的损坏文件（BadZipFile 等）向上传播，由管道按文件捕获。"""
+def parse_xlsx(path: Path, max_rows: int | None = None, max_cols: int = 40) -> list[SheetData]:
+    """逐 sheet 读取为字符串二维表。max_rows=None 不限行（分片模式全量读取）；
+    传入整数则超限行静默截断。max_cols 超限列静默截断；全空 sheet 丢弃。
+    无法加载的损坏文件（BadZipFile 等）向上传播，由管道按文件捕获。"""
     sheets: list[SheetData] = []
     # openpyxl 3.1 的 Workbook 不支持上下文管理器协议，用 try/finally 保证
     # 迭代中途抛异常时也释放句柄（Windows 上否则锁住文件）
