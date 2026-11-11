@@ -20,8 +20,7 @@ def chunk_xlsx_sheets(sheets: list[SheetData], max_rows: int, max_chars: int) ->
         if not s.rows:  # 空 sheet 不产片（与 parse_xlsx 丢弃空 sheet 一致）
             continue
         lines = [" | ".join(r) for r in s.rows]
-        header_line = lines[0] if lines else ""
-        body = lines[1:] if lines else []
+        header_line, body = lines[0], lines[1:]  # 守卫已排除空 rows，lines 必非空
         # 标题长度按最大片号估算，保证预算判断不被标题长度击穿
         overhead = len(_TITLE.format(name=s.name, k=9999, n=9999, a=99999, b=99999)) \
             + len(header_line) + 2
@@ -37,7 +36,7 @@ def chunk_xlsx_sheets(sheets: list[SheetData], max_rows: int, max_chars: int) ->
             cur_chars += w
         groups.append(cur)  # 收尾组；body 为空 → 单表头片
         plans.append((s.name, header_line, body, groups))
-    total = sum(len(p[3]) for p in plans)
+    total = sum(len(groups) for _, _, _, groups in plans)
     chunks: list[str] = []
     k = 0
     for name, header_line, body, groups in plans:
