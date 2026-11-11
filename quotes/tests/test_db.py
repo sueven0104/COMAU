@@ -1,3 +1,5 @@
+import sqlite3
+
 from app import db
 
 ITEM = {
@@ -59,3 +61,67 @@ def test_search_keyword_status_limit():
     assert len(db.search_items(conn, limit=2)) == 2
     # 组合：keyword+status
     assert len(db.search_items(conn, keyword="滚床", price_status="预估价")) == 1
+
+LEGACY_SCHEMA = """CREATE TABLE source_files(
+  id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL, content_hash TEXT NOT NULL,
+  file_type TEXT NOT NULL, project_code TEXT NOT NULL,
+  email_subject TEXT, email_from TEXT, email_date TEXT, email_body TEXT,
+  processed_at TEXT NOT NULL);"""
+
+def test_migration_preserves_legacy_rows(tmp_path):
+    p = tmp_path / "legacy.db"
+    raw = sqlite3.connect(p)
+    raw.executescript(LEGACY_SCHEMA)
+    raw.execute("INSERT INTO source_files(path,content_hash,file_type,project_code,"
+                "processed_at) VALUES('D:/x/a.xlsx','h1','.xlsx','BAIC','t')")
+    raw.commit(); raw.close()
+    conn = db.connect(str(p))                     # 旧库自动迁移
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(source_files)")]
+    assert "chunk_index" in cols and "chunk_total" in cols
+    row = conn.execute("SELECT path, chunk_index, chunk_total, content_hash "
+                       "FROM source_files").fetchone()
+    assert (row["path"], row["chunk_index"], row["chunk_total"]) == ("D:/x/a.xlsx", 0, 1)
+    assert row["content_hash"] == "h1"
+
+def test_upsert_chunk_rows_and_conflict():
+    conn = _conn()
+    def rec(idx, total):
+        return {"path": "D:/x/big.xlsx", "chunk_index": idx, "chunk_total": total,
+                "content_hash": "h1", "file_type": ".xlsx", "project_code": "CM",
+                "email_subject": None, "email_from": None, "email_date": None,
+                "email_body": None, "processed_at": db.now()}
+    id0 = db.upsert_source_file(conn, rec(0, 3))
+    id1 = db.upsert_source_file(conn, rec(1, 3))
+    assert id0 != id1                             # 同路径不同片 → 不同行
+    assert db.upsert_source_file(conn, rec(0, 3)) == id0   # 同片冲突 → 覆盖同行
+    rows = db.chunks_for_file(conn, "D:/x/big.xlsx", "h1")
+    assert {r["chunk_index"] for r in rows} == {0, 1}
+    assert all(r["chunk_total"] == 3 for r in rows)
+
+def test_chunks_for_file_filters_by_hash():
+    conn = _conn()
+    base = {"path": "D:/x/f.xlsx", "file_type": ".xlsx", "project_code": "P",
+            "email_subject": None, "email_from": None, "email_date": None,
+            "email_body": None, "processed_at": db.now()}
+    db.upsert_source_file(conn, {**base, "chunk_index": 0, "chunk_total": 1,
+                                 "content_hash": "old"})
+    db.upsert_source_file(conn, {**base, "chunk_index": 0, "chunk_total": 2,
+                                 "content_hash": "new"})
+    rows = db.chunks_for_file(conn, "D:/x/f.xlsx", "new")
+    assert len(rows) == 1 and rows[0]["chunk_total"] == 2
+
+def test_delete_extra_chunks_cascades_items():
+    conn = _conn()
+    base = {"path": "D:/x/g.xlsx", "content_hash": "h", "file_type": ".xlsx",
+            "project_code": "P", "email_subject": None, "email_from": None,
+            "email_date": None, "email_body": None, "processed_at": db.now()}
+    ids = [db.upsert_source_file(conn, {**base, "chunk_index": i, "chunk_total": 4})
+           for i in range(4)]
+    db.insert_quote_items(conn, ids[2], "P", [ITEM])
+    with conn:
+        n = db.delete_extra_chunks(conn, "D:/x/g.xlsx", keep_total=2)
+    assert n == 2                                 # 删掉 chunk 2、3
+    left = {r["chunk_index"] for r in conn.execute(
+        "SELECT chunk_index FROM source_files WHERE path='D:/x/g.xlsx'")}
+    assert left == {0, 1}
+    assert db.count_items(conn) == 0              # 条目随分片行级联删除

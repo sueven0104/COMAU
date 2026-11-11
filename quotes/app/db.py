@@ -8,12 +8,15 @@ log = logging.getLogger(__name__)
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS source_files(
   id INTEGER PRIMARY KEY,
-  path TEXT UNIQUE NOT NULL,
+  path TEXT NOT NULL,
+  chunk_index INTEGER NOT NULL DEFAULT 0,
+  chunk_total INTEGER NOT NULL DEFAULT 1,
   content_hash TEXT NOT NULL,
   file_type TEXT NOT NULL,
   project_code TEXT NOT NULL,
   email_subject TEXT, email_from TEXT, email_date TEXT, email_body TEXT,
-  processed_at TEXT NOT NULL
+  processed_at TEXT NOT NULL,
+  UNIQUE(path, chunk_index)
 );
 CREATE TABLE IF NOT EXISTS quote_items(
   id INTEGER PRIMARY KEY,
@@ -40,6 +43,40 @@ CREATE TABLE IF NOT EXISTS item_vectors(
 );
 """
 
+def _migrate_source_files(conn):
+    """旧库（UNIQUE(path)，无 chunk_index/chunk_total）→ 新结构，数据全映射为单文件行。
+    须临时关外键：DROP source_files 会触发对 quote_items 的隐式级联清空。"""
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(source_files)")]
+    if not cols or ("chunk_index" in cols and "chunk_total" in cols):
+        return
+    log.info("迁移 source_files：新增 chunk_index/chunk_total（UNIQUE(path, chunk_index)）")
+    conn.execute("PRAGMA foreign_keys=OFF")
+    try:
+        conn.executescript("""
+        BEGIN TRANSACTION;
+        CREATE TABLE source_files_new(
+          id INTEGER PRIMARY KEY,
+          path TEXT NOT NULL,
+          chunk_index INTEGER NOT NULL DEFAULT 0,
+          chunk_total INTEGER NOT NULL DEFAULT 1,
+          content_hash TEXT NOT NULL,
+          file_type TEXT NOT NULL,
+          project_code TEXT NOT NULL,
+          email_subject TEXT, email_from TEXT, email_date TEXT, email_body TEXT,
+          processed_at TEXT NOT NULL,
+          UNIQUE(path, chunk_index)
+        );
+        INSERT INTO source_files_new(id,path,chunk_index,chunk_total,content_hash,
+          file_type,project_code,email_subject,email_from,email_date,email_body,processed_at)
+          SELECT id,path,0,1,content_hash,file_type,project_code,
+          email_subject,email_from,email_date,email_body,processed_at FROM source_files;
+        DROP TABLE source_files;
+        ALTER TABLE source_files_new RENAME TO source_files;
+        COMMIT;
+        """)
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON")
+
 def connect(db_path) -> sqlite3.Connection:
     # check_same_thread=False：Web 服务（线程池）与测试 TestClient 需跨线程用同一连接；
     # 本地单用户、低并发场景下安全
@@ -48,29 +85,36 @@ def connect(db_path) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    _migrate_source_files(conn)
     return conn
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 def upsert_source_file(conn, rec: dict) -> int:
+    rec = {**rec, "chunk_index": rec.get("chunk_index", 0),
+           "chunk_total": rec.get("chunk_total", 1)}
     cur = conn.execute(
-        """INSERT INTO source_files(path,content_hash,file_type,project_code,
-             email_subject,email_from,email_date,email_body,processed_at)
-           VALUES(:path,:content_hash,:file_type,:project_code,
-             :email_subject,:email_from,:email_date,:email_body,:processed_at)
-           ON CONFLICT(path) DO UPDATE SET
-             content_hash=excluded.content_hash, file_type=excluded.file_type,
-             email_subject=excluded.email_subject, email_from=excluded.email_from,
-             email_date=excluded.email_date, email_body=excluded.email_body,
-             processed_at=excluded.processed_at
+        """INSERT INTO source_files(path,chunk_index,chunk_total,content_hash,
+             file_type,project_code,email_subject,email_from,email_date,email_body,
+             processed_at)
+           VALUES(:path,:chunk_index,:chunk_total,:content_hash,:file_type,
+             :project_code,:email_subject,:email_from,:email_date,:email_body,
+             :processed_at)
+           ON CONFLICT(path, chunk_index) DO UPDATE SET
+             chunk_total=excluded.chunk_total, content_hash=excluded.content_hash,
+             file_type=excluded.file_type, email_subject=excluded.email_subject,
+             email_from=excluded.email_from, email_date=excluded.email_date,
+             email_body=excluded.email_body, processed_at=excluded.processed_at
            RETURNING id""", rec)
     row = cur.fetchone()  # RETURNING 需先取回结果；commit 由调用方（事务边界）负责
     return row[0]
 
-def existing_file(conn, path):
+def chunks_for_file(conn, path: str, content_hash: str) -> list:
+    """该路径在指定内容哈希下已入库的分片行（续跑依据：片齐全即文件完成）。"""
     return conn.execute(
-        "SELECT id, content_hash FROM source_files WHERE path=?", (path,)).fetchone()
+        "SELECT id, chunk_index, chunk_total FROM source_files "
+        "WHERE path=? AND content_hash=?", (path, content_hash)).fetchall()
 
 ITEM_COLUMNS = ["supplier", "category", "product_name", "spec", "brand", "model",
                 "qty", "unit", "unit_price", "currency", "tax_included",
@@ -97,6 +141,15 @@ def insert_quote_items(conn, source_file_id: int, project_code: str, items: list
 def delete_items_for_file(conn, source_file_id: int):
     # 不在函数内 commit：与 upsert/insert 由调用方包在同一事务中，保证原子性
     conn.execute("DELETE FROM quote_items WHERE source_file_id=?", (source_file_id,))
+
+def delete_extra_chunks(conn, path: str, keep_total: int) -> int:
+    """删除同路径下 chunk_index >= keep_total 的分片行（分片数变少/切回单文件后清理旧行），
+    条目与向量随外键级联删除。不在函数内 commit：调用方包在同一事务中。"""
+    ids = [r[0] for r in conn.execute(
+        "SELECT id FROM source_files WHERE path=? AND chunk_index>=?",
+        (path, keep_total))]
+    conn.executemany("DELETE FROM source_files WHERE id=?", [(i,) for i in ids])
+    return len(ids)
 
 def count_items(conn, source_file_id=None) -> int:
     if source_file_id is None:
