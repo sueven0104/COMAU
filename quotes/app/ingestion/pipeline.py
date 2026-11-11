@@ -56,6 +56,26 @@ def build_work_units(rec, tmpdir, payload_max_chars, xlsx_max_rows,
         return [WorkUnit("这是一张报价/价格截图，请抽取其中全部价格信息。", [rec.path], 0, 1)]
     raise ValueError(f"unsupported {rec.file_type}")
 
+def prune_missing_files(conn, root, review_rows):
+    """清理库中属于 root 之下但磁盘已不存在的源文件（级联删条目/向量）。
+    root 之外的路径（历史迁移残留等）不删除，仅计数报告。"""
+    root_path = Path(root)
+    n_pruned = n_foreign = 0
+    for (p,) in conn.execute("SELECT DISTINCT path FROM source_files").fetchall():
+        try:
+            Path(p).relative_to(root_path)
+        except ValueError:
+            n_foreign += 1
+            continue
+        if not Path(p).exists():
+            with conn:
+                conn.execute("DELETE FROM source_files WHERE path=?", (p,))
+            review_rows.append([p, "PRUNE", "源文件已不在磁盘，库内数据已删除"])
+            n_pruned += 1
+            log.info("prune 删除失存源文件：%s", p)
+    log.info("prune 完成：删除 %d 个失存源文件；root 外保留 %d 个",
+             n_pruned, n_foreign)
+
 def build_email_map(records, tmpdir):
     """解析全部 .msg：返回 (附件名小写->EmailContent, 邮件路径->EmailContent)。"""
     att_map, meta_map = {}, {}
@@ -87,6 +107,8 @@ def run_ingestion(root, conn, client, report_path, threshold=0.7, workers=1,
     review_rows, failures, n_items = [], [], 0
     for p in skipped:  # 扫描期哈希失败的文件进报告，避免静默丢失
         review_rows.append([p, "SKIP", "无法读取文件（被占用？）"])
+    if prune:  # 处理前清理：删除 root 之下磁盘已不存在的源文件（级联删条目/向量）
+        prune_missing_files(conn, root, review_rows)
 
     def _extract_one(rec, unit, work_idx):
         """工作线程：解析+抽取（无 DB 访问、无共享可变状态），返回结果 dict。

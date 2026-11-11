@@ -184,3 +184,30 @@ def test_pipeline_msg_ingests_without_error(tmp_path, monkeypatch):
     assert db.count_items(conn) == 1               # .msg 必须实际入库
     text = (tmp_path / "review.csv").read_text(encoding="utf-8-sig")
     assert "ERROR" not in text                     # 失败不得被吞进 ERROR 行
+
+def test_prune_removes_missing_keeps_live_and_foreign(tmp_path):
+    d = _make_data(tmp_path)                      # BAIC/Roller bed/冠宇报价.xlsx
+    conn = db.connect(":memory:")
+    fake = FakeLLMClient(chat_responses=[XLSX_REPLY])
+    pipeline.run_ingestion(tmp_path, conn, fake, tmp_path / "review.csv")
+    assert db.count_items(conn) == 1
+    # 库里造一个 root 外的路径 + 一个 root 内但磁盘上没有的路径
+    base = {"file_type": ".xlsx", "project_code": "P", "email_subject": None,
+            "email_from": None, "email_date": None, "email_body": None,
+            "processed_at": db.now()}
+    with conn:
+        db.upsert_source_file(conn, {**base, "path": "D:/elsewhere/x.xlsx",
+                                     "content_hash": "h", "chunk_index": 0,
+                                     "chunk_total": 1})
+        sf = conn.execute("SELECT path FROM source_files "
+                          "WHERE path LIKE '%冠宇%'").fetchone()
+        db.upsert_source_file(conn, {**base, "path": sf["path"] + ".gone",
+                                     "content_hash": "h", "chunk_index": 0,
+                                     "chunk_total": 1})
+    review_rows = []
+    pipeline.prune_missing_files(conn, tmp_path, review_rows)
+    paths = {r["path"] for r in conn.execute("SELECT path FROM source_files")}
+    assert db.count_items(conn) == 1              # 存活文件条目保留
+    assert not any(p.endswith(".gone") for p in paths)      # 失存路径已删
+    assert "D:/elsewhere/x.xlsx" in paths         # root 外路径不动
+    assert any(r[1] == "PRUNE" for r in review_rows)
