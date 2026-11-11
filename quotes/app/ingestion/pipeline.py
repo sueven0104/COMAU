@@ -5,13 +5,14 @@ import logging
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from .. import db
 from ..config import load_config
 from ..logsetup import setup_logging
-from . import msg_parser, pdf_parser, scanner, xlsx_parser
+from . import chunker, msg_parser, pdf_parser, scanner, xlsx_parser
 from .extractor import extract_from_payload
 from .llm_client import LLMClient
 from .normalize import SEED_CATEGORIES, normalize_supplier
@@ -20,6 +21,40 @@ log = logging.getLogger(__name__)
 
 SKIP_TYPES = {".doc", ".pptx"}  # v1 暂不支持，进报告提示人工处理
 PAYLOAD_MAX_CHARS = 60_000      # 单文件 payload 上限：超限截断并记复核，防止超大表格拖垮 LLM
+
+@dataclass
+class WorkUnit:
+    """一个 LLM 抽取工作单元：小文件=整个文件（chunk_index=0），
+    大 xlsx=一个分片。n_chunks 为该文件总单元数。"""
+    payload: str
+    images: list | None
+    chunk_index: int
+    n_chunks: int
+
+def build_work_units(rec, tmpdir, payload_max_chars, xlsx_max_rows,
+                     chunk_rows, chunk_chars) -> list[WorkUnit]:
+    """按类型构造工作单元列表。xlsx 全量读取：不超限走单单元（与旧行为一致），
+    超限（payload>payload_max_chars 或任一 sheet 行数>xlsx_max_rows）走内存分片。"""
+    if rec.file_type == ".xlsx":
+        sheets = xlsx_parser.parse_xlsx(rec.path)          # 全量读取，不再静默截断
+        text = "\n\n".join(
+            f"## Sheet {s.name}\n" + "\n".join(" | ".join(r) for r in s.rows)
+            for s in sheets)
+        if len(text) <= payload_max_chars and all(
+                len(s.rows) <= xlsx_max_rows for s in sheets):
+            return [WorkUnit(text, None, 0, 1)]
+        payloads = chunker.chunk_xlsx_sheets(sheets, chunk_rows, chunk_chars)
+        return [WorkUnit(p, None, i, len(payloads)) for i, p in enumerate(payloads)]
+    if rec.file_type == ".pdf":
+        pdf = pdf_parser.parse_pdf(rec.path)
+        if not pdf.needs_vision:
+            payload = "\n\n".join(f"## 第{i+1}页\n{t}" for i, t in enumerate(pdf.pages))
+            return [WorkUnit(payload, None, 0, 1)]
+        imgs = pdf_parser.render_pages_to_png(rec.path, Path(tmpdir) / "pdf_pages")
+        return [WorkUnit("这是一份报价单 PDF，请从图片中完整抽取报价明细。", imgs, 0, 1)]
+    if rec.file_type in (".png", ".jpg", ".jpeg"):
+        return [WorkUnit("这是一张报价/价格截图，请抽取其中全部价格信息。", [rec.path], 0, 1)]
+    raise ValueError(f"unsupported {rec.file_type}")
 
 def build_payload(rec, tmpdir, max_rows=400):
     """按类型构造 (payload_text, images, truncated)。"""
@@ -60,7 +95,8 @@ def build_email_map(records, tmpdir):
     return att_map, meta_map
 
 def run_ingestion(root, conn, client, report_path, threshold=0.7, workers=1,
-                  payload_max_chars=PAYLOAD_MAX_CHARS, xlsx_max_rows=400):
+                  payload_max_chars=PAYLOAD_MAX_CHARS, xlsx_max_rows=400,
+                  xlsx_chunk_rows=220, xlsx_chunk_chars=30_000, prune=False):
     t_start = time.perf_counter()
     log.info("建库开始：root=%s workers=%d 阈值=%.2f payload上限=%d xlsx行上限=%d",
              root, workers, threshold, payload_max_chars, xlsx_max_rows)
@@ -220,6 +256,12 @@ def main():
                     help="单文件 payload 字符上限（默认 60000，超大表格可调小）")
     ap.add_argument("--xlsx-max-rows", type=int, default=None,
                     help="xlsx 每 sheet 最大行数（默认 400）")
+    ap.add_argument("--prune", action="store_true",
+                    help="清理库中磁盘已不存在的源文件（含其条目与向量）")
+    ap.add_argument("--xlsx-chunk-rows", type=int, default=None,
+                    help="xlsx 分片行数预算（默认 220）")
+    ap.add_argument("--xlsx-chunk-chars", type=int, default=None,
+                    help="xlsx 分片字符预算（默认 30000）")
     args = ap.parse_args()
     cfg = load_config()
     root = args.root or cfg["data_root_abs"]
@@ -238,7 +280,10 @@ def main():
                   threshold=cfg["confidence_threshold"],
                   workers=args.workers or cfg.get("workers", 1),
                   payload_max_chars=args.payload_max or PAYLOAD_MAX_CHARS,
-                  xlsx_max_rows=args.xlsx_max_rows or 400)
+                  xlsx_max_rows=args.xlsx_max_rows or 400,
+                  xlsx_chunk_rows=args.xlsx_chunk_rows or cfg.get("xlsx_chunk_rows", 220),
+                  xlsx_chunk_chars=args.xlsx_chunk_chars or cfg.get("xlsx_chunk_chars", 30_000),
+                  prune=args.prune)
 
 if __name__ == "__main__":
     main()

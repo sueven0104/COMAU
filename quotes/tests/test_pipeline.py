@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from app import db
 from app.ingestion import pipeline
 from app.ingestion.llm_client import FakeLLMClient
+from app.ingestion.pipeline import build_work_units
 
 XLSX_REPLY = {"items": [
     {"supplier": "冠宇", "category": "Roller bed 滚床", "product_name": "高速固定滚床",
@@ -63,3 +64,41 @@ def test_pipeline_ingests_and_is_idempotent(tmp_path, monkeypatch):
     assert db.count_items(conn) == 1
     assert not calls   # 未变化文件不得触发任何 LLM 调用
     assert (tmp_path / "review.csv").exists()
+
+def _make_big_data(tmp_path, n_rows=500):
+    d = tmp_path / "CM" / "ledger"
+    d.mkdir(parents=True)
+    wb = openpyxl.Workbook(); ws = wb.active
+    ws.append(["设备", "数量", "单价"])
+    for i in range(n_rows - 1):
+        ws.append([f"滚床{i}", 1, 1000 + i])
+    f = d / "台账.xlsx"; wb.save(f)
+    return d
+
+class _Rec:
+    def __init__(self, path, file_type=".xlsx"):
+        self.path = str(path); self.file_type = file_type
+
+def test_build_work_units_small_xlsx_single(tmp_path):
+    d = _make_big_data(tmp_path, n_rows=10)
+    units = build_work_units(_Rec(d / "台账.xlsx"), tmp_path,
+                             payload_max_chars=60_000, xlsx_max_rows=400,
+                             chunk_rows=220, chunk_chars=30_000)
+    assert len(units) == 1 and units[0].chunk_index == 0 and units[0].n_chunks == 1
+
+def test_build_work_units_large_xlsx_chunked(tmp_path):
+    d = _make_big_data(tmp_path, n_rows=500)      # 500 行 > 400 → 分片
+    units = build_work_units(_Rec(d / "台账.xlsx"), tmp_path,
+                             payload_max_chars=60_000, xlsx_max_rows=400,
+                             chunk_rows=220, chunk_chars=30_000)
+    assert len(units) == 3                        # 220+220+59
+    assert [u.chunk_index for u in units] == [0, 1, 2]
+    assert all(u.n_chunks == 3 for u in units)
+    assert all(u.images is None for u in units)
+    assert "第1/3片" in units[0].payload and "第3/3片" in units[2].payload
+
+def test_build_work_units_unsupported_type(tmp_path):
+    import pytest
+    with pytest.raises(ValueError):
+        build_work_units(_Rec(tmp_path / "a.doc", file_type=".doc"), tmp_path,
+                         60_000, 400, 220, 30_000)
