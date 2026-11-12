@@ -56,15 +56,23 @@ def build_work_units(rec, tmpdir, payload_max_chars, xlsx_max_rows,
         return [WorkUnit("这是一张报价/价格截图，请抽取其中全部价格信息。", [rec.path], 0, 1)]
     raise ValueError(f"unsupported {rec.file_type}")
 
-def prune_missing_files(conn, root, review_rows):
+def prune_missing_files(conn, root, review_rows, n_scanned=None):
     """清理库中属于 root 之下但磁盘已不存在的源文件（级联删条目/向量）。
-    root 之外的路径（历史迁移残留等）不删除，仅计数报告。"""
+    root 之外的路径（历史迁移残留等）不删除，仅计数报告。
+    n_scanned 为本次扫描到的文件数：扫描为空而 root 内仍有库存路径时，
+    疑似 root 未挂载/不可读，跳过清理以防批量误删（安全守护）。"""
     root_path = Path(root)
+    if n_scanned == 0:
+        n_inside = sum(
+            1 for (p,) in conn.execute("SELECT DISTINCT path FROM source_files")
+            if _is_under(p, root_path))
+        if n_inside:
+            log.warning("本次扫描 0 个文件但库内 root 下仍有 %d 个源文件，"
+                        "疑似 root 未挂载或不可读，跳过 prune 以防批量误删", n_inside)
+            return
     n_pruned = n_foreign = 0
     for (p,) in conn.execute("SELECT DISTINCT path FROM source_files").fetchall():
-        try:
-            Path(p).relative_to(root_path)
-        except ValueError:
+        if not _is_under(p, root_path):
             n_foreign += 1
             continue
         if not Path(p).exists():
@@ -75,6 +83,13 @@ def prune_missing_files(conn, root, review_rows):
             log.info("prune 删除失存源文件：%s", p)
     log.info("prune 完成：删除 %d 个失存源文件；root 外保留 %d 个",
              n_pruned, n_foreign)
+
+def _is_under(path, root_path):
+    try:
+        Path(path).relative_to(root_path)
+        return True
+    except ValueError:
+        return False
 
 def build_email_map(records, tmpdir):
     """解析全部 .msg：返回 (附件名小写->EmailContent, 邮件路径->EmailContent)。"""
@@ -108,7 +123,7 @@ def run_ingestion(root, conn, client, report_path, threshold=0.7, workers=1,
     for p in skipped:  # 扫描期哈希失败的文件进报告，避免静默丢失
         review_rows.append([p, "SKIP", "无法读取文件（被占用？）"])
     if prune:  # 处理前清理：删除 root 之下磁盘已不存在的源文件（级联删条目/向量）
-        prune_missing_files(conn, root, review_rows)
+        prune_missing_files(conn, root, review_rows, n_scanned=len(records))
 
     def _extract_one(rec, unit, work_idx):
         """工作线程：解析+抽取（无 DB 访问、无共享可变状态），返回结果 dict。

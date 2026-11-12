@@ -201,13 +201,32 @@ def test_prune_removes_missing_keeps_live_and_foreign(tmp_path):
                                      "chunk_total": 1})
         sf = conn.execute("SELECT path FROM source_files "
                           "WHERE path LIKE '%冠宇%'").fetchone()
-        db.upsert_source_file(conn, {**base, "path": sf["path"] + ".gone",
-                                     "content_hash": "h", "chunk_index": 0,
-                                     "chunk_total": 1})
+        gone_id = db.upsert_source_file(conn, {**base, "path": sf["path"] + ".gone",
+                                               "content_hash": "h", "chunk_index": 0,
+                                               "chunk_total": 1})
+        db.insert_quote_items(conn, gone_id, "P", [{"product_name": "失存件"}])
+    assert db.count_items(conn) == 2             # 前置：gone 行已挂 1 条条目
     review_rows = []
     pipeline.prune_missing_files(conn, tmp_path, review_rows)
     paths = {r["path"] for r in conn.execute("SELECT path FROM source_files")}
-    assert db.count_items(conn) == 1              # 存活文件条目保留
+    assert db.count_items(conn) == 1             # gone 条目级联清零，存活条目保留
     assert not any(p.endswith(".gone") for p in paths)      # 失存路径已删
     assert "D:/elsewhere/x.xlsx" in paths         # root 外路径不动
+    assert any(r[1] == "PRUNE" for r in review_rows)
+
+def test_prune_skips_when_scan_empty_but_root_has_db_paths(tmp_path):
+    d = _make_data(tmp_path)
+    conn = db.connect(":memory:")
+    fake = FakeLLMClient(chat_responses=[XLSX_REPLY])
+    pipeline.run_ingestion(tmp_path, conn, fake, tmp_path / "review.csv")
+    (d / "冠宇报价.xlsx").unlink()               # root 内库存路径磁盘全失存
+    review_rows = []
+    # 守护：扫描 0 个文件但 root 内仍有库存路径 → 疑似未挂载，跳过不删
+    pipeline.prune_missing_files(conn, tmp_path, review_rows, n_scanned=0)
+    assert db.count_items(conn) == 1
+    paths = {r["path"] for r in conn.execute("SELECT path FROM source_files")}
+    assert any(p.endswith(".xlsx") for p in paths)
+    # 扫描非空 → 照常清理
+    pipeline.prune_missing_files(conn, tmp_path, review_rows, n_scanned=1)
+    assert db.count_items(conn) == 0
     assert any(r[1] == "PRUNE" for r in review_rows)
