@@ -32,8 +32,9 @@ def parse_json_loose(text: str) -> dict:
         return json.loads(t[start:end + 1])
 
 class LLMClient:
-    # 单次调用超时（秒）：防止大 payload 下 SDK 默认 10 分钟超时 × 重试导致整夜卡死
-    REQUEST_TIMEOUT = 180
+    # 单次调用超时（秒）：大表格（约3万字符 payload）实测需150-160s，留2倍余量；
+    # SDK 层 max_retries=1，最坏 720s/文件，防止超大表格 × 重试整夜卡死
+    REQUEST_TIMEOUT = 360
 
     def __init__(self, cfg: dict):
         if not cfg.get("api_key"):
