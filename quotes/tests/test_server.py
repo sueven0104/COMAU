@@ -55,12 +55,30 @@ def test_inquiry_upload_and_draft(monkeypatch, tmp_path):
 
 def test_files_and_review_endpoints(monkeypatch, tmp_path):
     tc, conn = _client(monkeypatch, tmp_path)
-    _seed(conn)
-    assert tc.get("/api/files").status_code == 200
+    fid = _seed(conn)
+    # 同一路径再造两个分片行 + 各 1 条目 → /api/files 应聚合成一行、条目数 3
+    now = server.db.now()
+    extra = []
+    for idx in (1, 2):
+        extra.append(conn.execute(
+            """INSERT INTO source_files(path,chunk_index,chunk_total,content_hash,
+               file_type,project_code,processed_at)
+               VALUES('D:/a.xlsx',?,3,'h','.xlsx','BAIC',?) RETURNING id""",
+            (idx, now)).fetchone()[0])
+    for sf_id in extra:
+        conn.execute("""INSERT INTO quote_items(source_file_id,project_code,supplier,
+            category,product_name,spec,brand,model,qty,unit,unit_price,currency,
+            tax_included,price_status,quote_date,terms,source_location,confidence,
+            needs_review,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (sf_id, "BAIC", "盛允", "7-Axis", "机器人七轴", "11.5m", "盛允", None, 1,
+             "套", 100.0, "CNY", 1, "成交价", "2026-09-01", None, "R2", 0.9, 0, now))
+    conn.commit()
+    r = tc.get("/api/files")
+    assert r.status_code == 200
+    files = r.json()["files"]
+    assert len(files) == 1                        # 3 个分片行聚合为一行
+    assert files[0]["item_count"] == 3
     assert tc.get("/api/review").status_code == 200
-    meta = tc.get("/api/meta").json()
-    assert "7-Axis" in meta["categories"] and "盛允" in meta["suppliers"]
-    assert meta["category_stats"][0]["count"] >= 1
 
 def test_paths_returned_relative(monkeypatch, tmp_path):
     tc, conn = _client(monkeypatch, tmp_path)

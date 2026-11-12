@@ -134,10 +134,12 @@ def api_source(path: str):
 @app.get("/api/files")
 def api_files():
     rows = get_conn().execute(
-        """SELECT sf.path, sf.project_code, sf.file_type, sf.email_subject,
-                  sf.email_date, COUNT(qi.id) AS item_count
+        """SELECT sf.path, sf.project_code, sf.file_type,
+                  MIN(sf.email_subject) AS email_subject,
+                  MIN(sf.email_date) AS email_date,
+                  COUNT(qi.id) AS item_count
            FROM source_files sf LEFT JOIN quote_items qi ON qi.source_file_id=sf.id
-           GROUP BY sf.id ORDER BY sf.project_code, sf.path""").fetchall()
+           GROUP BY sf.path ORDER BY sf.project_code, sf.path""").fetchall()
     logger.debug("文件列表查询：%d 个源文件", len(rows))
     files = []
     for r in rows:
