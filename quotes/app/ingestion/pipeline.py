@@ -177,13 +177,26 @@ def run_ingestion(root, conn, client, report_path, threshold=0.7, workers=1,
         todo = []  # (rec, unit, 序号)：unit=None 表示非 xlsx 线程内构建
         n_unchanged = 0
 
+        def _xlsx_units_or_report(rec):
+            """主线程构建 xlsx 分片单元（续跑判定需知片数）。
+            解析失败（损坏文件 BadZipFile 等）按文件记 ERROR 并返回 None，不中止整轮。"""
+            try:
+                return build_work_units(rec, Path(tmpdir) / "file_pre",
+                                        payload_max_chars, xlsx_max_rows,
+                                        xlsx_chunk_rows, xlsx_chunk_chars)
+            except Exception as e:  # 解析已从 worker 移至主线程，容错也须在此接住
+                log.error("xlsx 解析失败，跳过该文件 %s：%s", rec.path, e)
+                review_rows.append([rec.path, "ERROR",
+                                    f"{Path(rec.path).name}：{str(e)[:200]}"])
+                return None
+
         def _enqueue(rec):
             """把一个待处理文件拆成工作单元入队。xlsx 在主线程构建（分片续跑需知片数）；
             pdf/图片单元在线程内构建（渲染页图耗时，保持并行）。"""
             if rec.file_type == ".xlsx":
-                units = build_work_units(rec, Path(tmpdir) / "file_pre",
-                                         payload_max_chars, xlsx_max_rows,
-                                         xlsx_chunk_rows, xlsx_chunk_chars)
+                units = _xlsx_units_or_report(rec)
+                if units is None:
+                    return
                 for u in units:
                     todo.append((rec, u, len(todo) + 1))
             else:
@@ -199,9 +212,9 @@ def run_ingestion(root, conn, client, report_path, threshold=0.7, workers=1,
                     log.debug("内容未变化，跳过 %s", rec.path)
                     continue
                 if rec.file_type == ".xlsx":  # 同版本部分片缺失 → 只补缺的片
-                    units = build_work_units(rec, Path(tmpdir) / "file_pre",
-                                             payload_max_chars, xlsx_max_rows,
-                                             xlsx_chunk_rows, xlsx_chunk_chars)
+                    units = _xlsx_units_or_report(rec)
+                    if units is None:
+                        continue
                     for u in units:
                         if u.chunk_index not in have:
                             todo.append((rec, u, len(todo) + 1))

@@ -185,6 +185,20 @@ def test_pipeline_msg_ingests_without_error(tmp_path, monkeypatch):
     text = (tmp_path / "review.csv").read_text(encoding="utf-8-sig")
     assert "ERROR" not in text                     # 失败不得被吞进 ERROR 行
 
+def test_pipeline_corrupt_xlsx_isolated_to_review(tmp_path):
+    d = tmp_path / "CM"
+    d.mkdir(parents=True)
+    (d / "坏文件.xlsx").write_bytes(b"not xlsx")   # 损坏 xlsx（BadZipFile）
+    wb = openpyxl.Workbook(); ws = wb.active
+    ws.append(["设备", "数量", "单价"]); ws.append(["高速固定滚床", 9, 30375])
+    wb.save(d / "好文件.xlsx")
+    conn = db.connect(":memory:")
+    fake = FakeLLMClient(chat_responses=[XLSX_REPLY])
+    pipeline.run_ingestion(tmp_path, conn, fake, tmp_path / "review.csv")  # 整轮不得抛异常
+    assert db.count_items(conn) == 1               # 正常文件照常入库
+    text = (tmp_path / "review.csv").read_text(encoding="utf-8-sig")
+    assert "ERROR" in text and "坏文件" in text    # 坏文件按文件进报告
+
 def test_prune_removes_missing_keeps_live_and_foreign(tmp_path):
     d = _make_data(tmp_path)                      # BAIC/Roller bed/冠宇报价.xlsx
     conn = db.connect(":memory:")
