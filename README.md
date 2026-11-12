@@ -116,11 +116,12 @@
 检查前 10 行里是否有 Product、Qty 表头（拼写差异一般能识别，如 Descripton）。表头行之前有_merged 单元格或大标题也可能影响识别，尽量保持表头行干净。
 
 **Q：想加新项目的报价？**
-把新项目文件夹放进 `raw_data/`（或 `config.json` 里 `data_root` 指向的目录），再跑一次 `python -m app.ingestion.pipeline`，然后刷新页面。
+把新项目文件夹放进 `raw_data/`（或 `config.json` 里 `data_root` 指向的目录），再跑一次 `python -m app.ingestion.pipeline`，然后刷新页面。大 Excel（几万行）无需拆分，直接放入即可，管道会自动分片入库；若删除过源文件，可用 `--prune` 同步清理库内残留。
 
 **Q：复核报告里的 SKIP / ERROR 是什么意思？**
 - `SKIP`：当前版本不支持的格式（如 .doc / .pptx），需人工看原文件
 - `ERROR`：解析或调用模型时出错（如超时），重跑管道即可再试
+- `PRUNE`：源文件已从磁盘删除，库内对应数据已一并清理（仅 `--prune` 运行时产生）
 
 ---
 
@@ -144,6 +145,8 @@
 | `db_path` | 数据库位置 |
 | `confidence_threshold` | 低于此置信度进人工复核 |
 | `workers` | 建库并行线程数 |
+| `xlsx_chunk_rows` | 大 xlsx 分片行数预算（默认 220） |
+| `xlsx_chunk_chars` | 大 xlsx 分片字符预算（默认 30000） |
 
 ---
 
