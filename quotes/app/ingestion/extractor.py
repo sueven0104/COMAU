@@ -22,7 +22,8 @@ SYSTEM_EXTRACT = """你是采购报价数据抽取助手，从汽车焊装线设
 3. 拿不准的字段填 null，禁止编造；币种按文件注明的货币（人民币/美元/欧元）填写，未注明则填 null。
 4. 品类从"已知品类"列表中选最接近的；supplier 优先从"已知供应商"列表选最接近的，都不符合才自拟。
 5. 同一文件多 Sheet/多页都要覆盖，不要遗漏。
-6. 若内容是图片（截图/PDF扫描页），逐张图片中的表格逐行抽取，不要遗漏；source_location 写"第N张图"。"""
+6. 若内容是图片（截图/PDF扫描页），逐张图片中的表格逐行抽取，不要遗漏；source_location 写"第N张图"。
+7. 物料台账/采购记录等多列长表：每行的"供应商/Supplier"列必须写入 supplier 字段，不得留空。"""
 
 def extract_from_payload(client, file_label, payload_text, images=None,
                          known_categories=(), known_suppliers=()):
