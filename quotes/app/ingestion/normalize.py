@@ -7,6 +7,10 @@ SEED_CATEGORIES = [
     "Marking 打码", "NC Locator", "PE Stamp", "Robot 机器人", "Roller bed 滚床",
     "Room 房体", "Sealing 涂胶", "Tip Dresser 修磨器", "Tool Changer 换枪盘",
     "Vision 视觉", "Welding Gun 焊枪",
+    # 2026-11-15 扩充：原"其他"高频物项的细分品类
+    "Tooling 工具刀具", "Tightening 拧紧工具", "Cable 线缆", "RIP/HIP 单元",
+    "Shuttle/Turntable 转台", "Gauge 检具", "Spare Parts 备件维保",
+    "Commercial 商务费用",
 ]
 
 PRICE_STATUS_MAP = [

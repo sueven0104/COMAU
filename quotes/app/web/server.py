@@ -159,7 +159,8 @@ def api_meta():
         "SELECT DISTINCT COALESCE(NULLIF(item_project,''), project_code) FROM quote_items")]
     cat_stats = [{"name": r[0], "count": r[1]} for r in conn.execute(
         """SELECT category, COUNT(*) AS n FROM quote_items
-           WHERE category IS NOT NULL GROUP BY category ORDER BY n DESC LIMIT 8""")]
+           WHERE category IS NOT NULL AND category NOT IN ('其他', 'Commercial 商务费用')
+           GROUP BY category ORDER BY n DESC LIMIT 8""")]
     return {"categories": cats, "suppliers": sups, "projects": projs,
             "category_stats": cat_stats}
 

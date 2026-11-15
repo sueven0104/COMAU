@@ -157,9 +157,8 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                                        images=images,
                                        known_categories=known_categories,
                                        known_suppliers=known_suppliers)
-            log.info("[%d] 完成 %s：抽取 %d 条，耗时 %.1fs%s",
-                     work_idx, label, len(out["items"]), time.perf_counter() - t0,
-                     "，关联邮件" if email_meta else "，未关联邮件")
+            log.info("[%d] 完成 %s：抽取 %d 条，耗时 %.1fs",
+                     work_idx, label, len(out["items"]), time.perf_counter() - t0)
             return {"rec": rec, "unit": unit, "label": label, "out": out,
                     "email_meta": email_meta, "truncated": truncated}
         except Exception as e:  # 断点续跑：单单元失败记录后继续，不中断整体
@@ -291,9 +290,8 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                 done_by_path[rec.path] = done_by_path.get(rec.path, 0) + 1
                 log.info("%s 进度 %d/%d 片",
                          Path(rec.path).name, done_by_path[rec.path], unit.n_chunks)
-            if email_meta is None:  # 非 .msg 未关联到邮件，降级需可见
-                review_rows.append([rec.path, "LINK", "未关联到任何邮件，条款缺失请人工核对"])
-                log.info("未关联到任何邮件，条款缺失需人工核对：%s", rec.path)
+            # 表格类文件不做"关联邮件/人工核对"提示：邮件关联成功则静默补充条款元数据，
+            # 未关联也不产生 LINK 告警（用户确认不需要该过程）
             n_items += len(items)
 
     report_path = Path(report_path)
