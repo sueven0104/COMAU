@@ -9,6 +9,10 @@ from .. import db
 
 log = logging.getLogger(__name__)
 
+# 弱匹配参考条数上限：仅品类相同时全量返回会混入大量无关项目，
+# 只取品类内文本最相近的前 N 条作参考（稳定排序保留日期新优先）
+WEAK_TOP_K = 10
+
 @dataclass
 class MatchResult:
     line_id: int
@@ -133,14 +137,16 @@ def match_line(conn, line, client=None) -> MatchResult:
                            quote_item_ids=[c["id"] for c in similar],
                            basis=basis_of(similar),
                            explanation="；".join(filter(None, diffs + ["同品类，品牌/规格存在差异"])))
-    prices = [c["unit_price"] for c in cands if c["unit_price"] is not None]
-    log.debug("行 %d：弱匹配，仅品类相同（%s），候选 %d 条",
-              line.row_index, cat, len(cands))
+    refs = sorted(scored, key=lambda cs: -cs[1])[:WEAK_TOP_K]
+    refs = [c for c, _ in refs]
+    prices = [c["unit_price"] for c in refs if c["unit_price"] is not None]
+    log.debug("行 %d：弱匹配，仅品类相同（%s），候选 %d 条，参考最相近 %d 条",
+              line.row_index, cat, len(cands), len(refs))
     return MatchResult(line.row_index, "弱匹配",
                        suggested_price=median(prices) if prices else None,
                        price_range=(min(prices), max(prices)) if prices else None,
-                       quote_item_ids=[c["id"] for c in cands],
-                       basis=basis_of(cands),
+                       quote_item_ids=[c["id"] for c in refs],
+                       basis=basis_of(refs),
                        explanation="仅品类相同，价格区间跨度大，务必人工判断")
 
 def match_batch(conn, client, lines) -> list:

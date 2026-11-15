@@ -357,7 +357,7 @@ def main():
                   threshold=cfg["confidence_threshold"],
                   workers=args.workers or cfg.get("workers", 1),
                   payload_max_chars=args.payload_max or PAYLOAD_MAX_CHARS,
-                  xlsx_max_rows=args.xlsx_max_rows or 400,
+                  xlsx_max_rows=args.xlsx_max_rows or cfg.get("xlsx_max_rows", 400),
                   xlsx_chunk_rows=args.xlsx_chunk_rows or cfg.get("xlsx_chunk_rows", 220),
                   xlsx_chunk_chars=args.xlsx_chunk_chars or cfg.get("xlsx_chunk_chars", 30_000),
                   prune=args.prune)

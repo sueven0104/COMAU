@@ -5,6 +5,10 @@ import math
 
 log = logging.getLogger(__name__)
 
+# 语义检索最低相似度：库中无相关数据时宁可返回空（走"库中无对应数据"话术），
+# 也不把低相关度的无关联条目硬凑给用户
+MIN_SCORE = 0.3
+
 def _item_text(r) -> str:
     return " | ".join(str(x) for x in
                       (r["category"], r["product_name"], r["spec"], r["brand"]) if x)
@@ -30,7 +34,7 @@ def _cosine(a, b) -> float:
     db_ = math.sqrt(sum(y * y for y in b)) or 1.0
     return num / (da * db_)
 
-def semantic_search(conn, client, query: str, k=10):
+def semantic_search(conn, client, query: str, k=10, min_score=MIN_SCORE):
     ensure_vectors(conn, client)
     qv = client.embed([query])[0]
     rows = conn.execute(
@@ -42,9 +46,9 @@ def semantic_search(conn, client, query: str, k=10):
     scored = sorted(
         ({"row": r, "score": _cosine(qv, json.loads(r["vector"]))} for r in rows),
         key=lambda x: -x["score"])
-    top = scored[:k]
-    if top:
-        log.debug("语义检索 %r：候选 %d 条，top1 相似度 %.3f",
-                  query, len(rows), top[0]["score"])
-    log.info("语义检索命中 %d 条（候选 %d）", len(top), len(rows))
+    top = [s for s in scored[:k] if s["score"] >= min_score]
+    if scored:
+        log.debug("语义检索 %r：候选 %d 条，top1 相似度 %.3f（门槛 %.2f）",
+                  query, len(rows), scored[0]["score"], min_score)
+    log.info("语义检索命中 %d 条（候选 %d，低于门槛已过滤）", len(top), len(rows))
     return [dict(s["row"]) for s in top]

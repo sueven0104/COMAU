@@ -46,3 +46,28 @@ def test_match_batch_tiers():
     assert tiers[2] == "相似匹配"          # 无品牌信息降档
     assert tiers[3] == "相似匹配"          # 品类+产品名命中
     assert tiers[4] == "无匹配" and results[4].suggested_price is None
+
+def test_weak_match_caps_to_top_k():
+    """弱匹配不再返回全品类条目：只参考品类内最相近的前 N 条。"""
+    conn = _seed()
+    fid = conn.execute("SELECT id FROM source_files").fetchone()[0]
+    db.insert_quote_items(conn, fid, "BAIC", [
+        {"supplier": f"s{i}", "category": "Conveyor 输送", "product_name": f"无关设备{i}型",
+         "spec": None, "brand": None, "model": None, "qty": 1, "unit": "套",
+         "unit_price": 1000.0 + i, "currency": "CNY", "tax_included": True,
+         "price_status": "历史报价", "quote_date": "2026-01-01", "terms": None,
+         "source_location": None, "confidence": 0.9, "needs_review": 0}
+        for i in range(15)])
+    db.insert_quote_items(conn, fid, "BAIC", [
+        {"supplier": "滚轴厂", "category": "Conveyor 输送", "product_name": "滚轴模块支架防护罩组",
+         "spec": None, "brand": None, "model": None, "qty": 1, "unit": "套",
+         "unit_price": 5000.0, "currency": "CNY", "tax_included": True,
+         "price_status": "历史报价", "quote_date": "2026-02-01", "terms": None,
+         "source_location": None, "confidence": 0.9, "needs_review": 0}])
+    roller_id = conn.execute(
+        "SELECT id FROM quote_items WHERE product_name='滚轴模块支架防护罩组'").fetchone()[0]
+    line = InquiryLine(10, "输送滚筒", "动力滚筒输送机", None, 1)
+    (m,) = match_batch(conn, None, [line])
+    assert m.tier == "弱匹配"
+    assert len(m.quote_item_ids) == 10          # 16 条候选只截取 Top-K
+    assert m.quote_item_ids[0] == roller_id     # 最相近的排第一

@@ -145,7 +145,8 @@
 | `db_path` | 数据库位置 |
 | `confidence_threshold` | 低于此置信度进人工复核 |
 | `workers` | 建库并行线程数 |
-| `xlsx_chunk_rows` | 大 xlsx 分片行数预算（默认 220） |
+| `xlsx_max_rows` | xlsx 整表抽取判定行数：任一 sheet 超过此行数即自动分片（默认 400，当前配置 60） |
+| `xlsx_chunk_rows` | 大 xlsx 分片行数预算（默认 220，当前配置 60） |
 | `xlsx_chunk_chars` | 大 xlsx 分片字符预算（默认 30000） |
 
 ---

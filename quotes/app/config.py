@@ -15,6 +15,7 @@ DEFAULTS = {
     "data_root": "../raw_data/",
     "db_path": "data/quotes.db",
     "confidence_threshold": 0.7,
+    "xlsx_max_rows": 400,
     "xlsx_chunk_rows": 220,
     "xlsx_chunk_chars": 30_000,
 }

@@ -23,7 +23,10 @@ SYSTEM_EXTRACT = """你是采购报价数据抽取助手，从汽车焊装线设
 4. 品类从"已知品类"列表中选最接近的；supplier 优先从"已知供应商"列表选最接近的，都不符合才自拟。
 5. 同一文件多 Sheet/多页都要覆盖，不要遗漏。
 6. 若内容是图片（截图/PDF扫描页），逐张图片中的表格逐行抽取，不要遗漏；source_location 写"第N张图"。
-7. 物料台账/采购记录等多列长表：每行的"供应商/Supplier"列必须写入 supplier 字段，不得留空。"""
+7. 表格若含"Supplier/供应商"列：该列的值必须逐行写入 supplier 字段，不得留空或省略；
+   "Brand/品牌"列写 brand。两者常不同：Brand 是设备品牌，Supplier 是供应商/代理商/采购平台。
+8. 内容可能按片提供（Sheet 标题含"第k/n片"）：每片自带表头行，严格按该片表头逐列对应抽取，
+   不要因内容是分片而省略任何列。"""
 
 def extract_from_payload(client, file_label, payload_text, images=None,
                          known_categories=(), known_suppliers=()):

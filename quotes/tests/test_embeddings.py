@@ -32,7 +32,19 @@ def test_ensure_and_semantic_search():
     embeddings.ensure_vectors(conn, FakeEmb())
     hits = embeddings.semantic_search(conn, FakeEmb(), "机器人第七轴导轨", k=2)
     assert hits[0]["id"] == ids[0]      # 语义最近的排第一
-    assert len(hits) == 2
+    assert len(hits) == 1               # 正交条目（相似度 0）低于门槛被过滤，不再硬凑
+
+def test_semantic_search_all_below_threshold_returns_empty():
+    conn, _ = _seed_conn()
+    v0, v1 = [1.0, 0.0], [0.0, 1.0]
+    class FakeEmb:
+        def embed(self, texts):
+            if len(texts) == 1:
+                return [[-1.0, 0.0]]    # 与两条目反向/正交，相似度均低于门槛
+            return [v0, v1]
+    embeddings.ensure_vectors(conn, FakeEmb())
+    hits = embeddings.semantic_search(conn, FakeEmb(), "完全不相关的查询", k=5)
+    assert hits == []                   # 库中无相关数据时应返回空，而非无关联条目
 
 def test_ensure_vectors_idempotent():
     conn, ids = _seed_conn()

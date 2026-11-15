@@ -2,6 +2,7 @@
 import base64
 import json
 import logging
+import os
 import re
 import time
 from pathlib import Path
@@ -33,15 +34,18 @@ def parse_json_loose(text: str) -> dict:
 
 class LLMClient:
     # 单次调用超时（秒）：大表格（约3万字符 payload）实测需150-160s，留2倍余量；
-    # SDK 层 max_retries=1，最坏 720s/文件，防止超大表格 × 重试整夜卡死
+    # SDK 层 max_retries=1，最坏 720s/文件，防止超大表格 × 重试整夜卡死。
+    # 条目多的分件输出可达数百条 JSON，生成时间会超此上限，可用环境变量
+    # QUOTES_REQUEST_TIMEOUT 调大（如 900）适配慢服务端
     REQUEST_TIMEOUT = 360
 
     def __init__(self, cfg: dict):
         if not cfg.get("api_key"):
             raise LLMError("缺少环境变量 QUOTES_API_KEY")
         from openai import OpenAI
+        timeout = int(os.environ.get("QUOTES_REQUEST_TIMEOUT", self.REQUEST_TIMEOUT))
         self.client = OpenAI(base_url=cfg["base_url"], api_key=cfg["api_key"],
-                             timeout=self.REQUEST_TIMEOUT, max_retries=1)
+                             timeout=timeout, max_retries=1)
         self.text_model = cfg["text_model"]
         self.vision_model = cfg["vision_model"]
         self.embed_model = cfg["embed_model"]

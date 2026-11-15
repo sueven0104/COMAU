@@ -6,6 +6,7 @@
   "db_path": "data/quotes.db",
   "confidence_threshold": 0.7,
   "workers": 4,
-  "xlsx_chunk_rows": 220,
-  "xlsx_chunk_chars": 30000
+  "xlsx_chunk_rows": 60,
+  "xlsx_chunk_chars": 30000,
+  "xlsx_max_rows": 60
 }
