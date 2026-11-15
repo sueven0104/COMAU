@@ -1,6 +1,7 @@
 from app.ingestion.normalize import (normalize_price_status, clean_number,
                                      normalize_supplier, validate_item,
-                                     cross_check_totals, SEED_CATEGORIES)
+                                     cross_check_totals, SEED_CATEGORIES,
+                                     normalize_category)
 
 def test_price_status():
     assert normalize_price_status("成交价") == "成交价"
@@ -52,3 +53,11 @@ def test_cross_check_zero_total():
 
 def test_seed_categories():
     assert "7-Axis" in SEED_CATEGORIES and len(SEED_CATEGORIES) >= 15
+
+def test_normalize_category():
+    assert normalize_category("Robot") == "Robot 机器人"      # 种子双语变体
+    assert normalize_category("7 axis") == "7-Axis"           # 连字符/空格变体
+    assert normalize_category("Tool") == "Tooling 工具刀具"    # 语义别名
+    assert normalize_category("Other") == "其他"
+    assert normalize_category("Dressing") == "Dressing"       # 管线包独立，不并入修磨器
+    assert normalize_category(None) is None

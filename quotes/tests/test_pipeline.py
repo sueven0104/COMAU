@@ -199,6 +199,15 @@ def test_pipeline_corrupt_xlsx_isolated_to_review(tmp_path):
     text = (tmp_path / "review.csv").read_text(encoding="utf-8-sig")
     assert "ERROR" in text and "坏文件" in text    # 坏文件按文件进报告
 
+def test_clean_supplier():
+    assert pipeline._clean_supplier("FESTO", {"FESTO": "Festo"}) == "Festo"  # 别名存档
+    assert pipeline._clean_supplier("柯马", {}) == "Comau"                    # 语义别名
+    assert pipeline._clean_supplier("BA_summary_part010.xlsx", {}) is None   # 文件名守护
+    assert pipeline._clean_supplier("NA", {}) is None
+    assert pipeline._clean_supplier("BAIC BE22 Inquiry list",
+                                    {"BAIC BE22 Inquiry list": None}) is None  # 垃圾→null
+    assert pipeline._clean_supplier(None, {}) is None
+
 def test_prune_removes_missing_keeps_live_and_foreign(tmp_path):
     d = _make_data(tmp_path)                      # BAIC/Roller bed/冠宇报价.xlsx
     conn = db.connect(":memory:")

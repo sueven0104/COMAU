@@ -14,6 +14,7 @@ class PdfContent:
 def parse_pdf(path: Path, min_chars_per_page: int = 20) -> PdfContent:
     """逐页提取文本层。任一判定为真则 needs_vision：无页面、
     或平均每页文本少于 min_chars_per_page 字符（视为扫描版）。"""
+    path = Path(path)
     doc = fitz.open(path)
     try:
         pages = [page.get_text() for page in doc]
@@ -24,8 +25,9 @@ def parse_pdf(path: Path, min_chars_per_page: int = 20) -> PdfContent:
         log.debug("PDF 无有效文本层，转视觉模型抽取：%s（%d 页）", path.name, len(pages))
     return PdfContent(pages, needs)
 
-def render_pages_to_png(path: Path, out_dir: Path, dpi: int = 120) -> list[Path]:
+def render_pages_to_png(path: Path, out_dir: Path, dpi: int = 180) -> list[Path]:
     """整本 PDF 每页渲染为 page_N.png（needs_vision 时供视觉模型用）。"""
+    path = Path(path)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     doc = fitz.open(path)

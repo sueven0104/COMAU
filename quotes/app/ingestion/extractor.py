@@ -29,7 +29,13 @@ SYSTEM_EXTRACT = """你是采购报价数据抽取助手，从汽车焊装线设
 8. 内容可能按片提供（Sheet 标题含"第k/n片"）：每片自带表头行，严格按该片表头逐列对应抽取，
    不要因内容是分片而省略任何列。
 9. 表格若含"Project/项目"列：该列的值必须逐行写入 project 字段，不得留空或省略；
-   Configuration/配置列写 spec，禁止把项目代号混入 spec。"""
+   Configuration/配置列写 spec，禁止把项目代号混入 spec。
+10. 汇总类工作簿（如 BA汇总）的 Sheet 名本身就是品类：该 Sheet/分片所有条目的 category
+    必须直接使用 Sheet 名原文（含续片标记的取主名，如"Tool (续2)"→"Tool"），
+    不要翻译、不要映射到其他标准品类表。
+11. 价格列必须读取：无论列名是"单价""总价""含税总价""金额"，都要把该列数值写入 unit_price，
+    不得因列名为"总价"而跳过整列。若单位是"万元/万"，数值×10000 换算为元；
+    若该列为总价且另有数量列，unit_price=总价÷数量，并在 spec 注明原始总价与单位。"""
 
 def extract_from_payload(client, file_label, payload_text, images=None,
                          known_categories=(), known_suppliers=()):

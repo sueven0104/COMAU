@@ -1,7 +1,9 @@
 """建库管道编排：扫描→解析→抽取→关联邮件条款→入库（幂等/断点续跑/复核报告）。"""
 import argparse
 import csv
+import json
 import logging
+import re
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -15,12 +17,44 @@ from ..logsetup import setup_logging
 from . import chunker, msg_parser, pdf_parser, scanner, xlsx_parser
 from .extractor import extract_from_payload
 from .llm_client import LLMClient
-from .normalize import SEED_CATEGORIES, normalize_supplier
+from .normalize import (SEED_CATEGORIES, SUPPLIER_ALIASES, normalize_category,
+                        normalize_supplier)
 
 log = logging.getLogger(__name__)
 
 SKIP_TYPES = {".doc", ".pptx"}  # v1 暂不支持，进报告提示人工处理
 PAYLOAD_MAX_CHARS = 60_000      # 单文件 payload 上限：超限截断并记复核，防止超大表格拖垮 LLM
+_SUPPLIER_FILE_RE = re.compile(r"\.(xlsx|xls|pdf|docx?|pptx?|msg|eml|csv)$", re.I)
+
+
+def _load_alias_maps(conn):
+    """从 db 文件所在目录读别名存档（project/category/supplier_aliases.json）。
+    内存库无存档 → 空映射。存档由 scripts/normalize_*.py --apply 生成。"""
+    maps = {"project": {}, "category": {}, "supplier": {}}
+    main = next((r for r in conn.execute("PRAGMA database_list")
+                 if r["name"] == "main"), None)
+    if main and main["file"]:
+        d = Path(main["file"]).parent
+        for key, fname in (("project", "project_aliases.json"),
+                           ("category", "category_aliases.json"),
+                           ("supplier", "supplier_aliases.json")):
+            p = d / fname
+            if p.exists():
+                maps[key] = json.loads(p.read_text(encoding="utf-8"))
+    return maps
+
+
+def _clean_supplier(s, supplier_aliases):
+    """供应商防复发归一：别名存档（含垃圾→null）→ 语义别名 → 文件名/NA 守护。"""
+    if not s:
+        return None
+    s = supplier_aliases.get(s, s)
+    if not s:
+        return None
+    s = SUPPLIER_ALIASES.get(s, s)
+    if _SUPPLIER_FILE_RE.search(s) or s.upper() in ("NA", "N/A"):
+        return None
+    return s
 
 @dataclass
 class WorkUnit:
@@ -32,7 +66,7 @@ class WorkUnit:
     n_chunks: int
 
 def build_work_units(rec, tmpdir, payload_max_chars, xlsx_max_rows,
-                     chunk_rows, chunk_chars) -> list[WorkUnit]:
+                     chunk_rows, chunk_chars, force_vision=False) -> list[WorkUnit]:
     """按类型构造工作单元列表。xlsx 全量读取：不超限走单单元（与旧行为一致），
     超限（payload>payload_max_chars 或任一 sheet 行数>xlsx_max_rows）走内存分片。"""
     if rec.file_type == ".xlsx":
@@ -47,7 +81,8 @@ def build_work_units(rec, tmpdir, payload_max_chars, xlsx_max_rows,
         return [WorkUnit(p, None, i, len(payloads)) for i, p in enumerate(payloads)]
     if rec.file_type == ".pdf":
         pdf = pdf_parser.parse_pdf(rec.path)
-        if not pdf.needs_vision:
+        # force_vision：价格列可能不在文本层（扫描件/价格以图嵌入），强制走视觉
+        if not pdf.needs_vision and not force_vision:
             payload = "\n\n".join(f"## 第{i+1}页\n{t}" for i, t in enumerate(pdf.pages))
             return [WorkUnit(payload, None, 0, 1)]
         imgs = pdf_parser.render_pages_to_png(rec.path, Path(tmpdir) / "pdf_pages")
@@ -113,7 +148,8 @@ def build_email_map(records, tmpdir):
 
 def run_ingestion(root, conn, client, report_path, workers=1,
                   payload_max_chars=PAYLOAD_MAX_CHARS, xlsx_max_rows=400,
-                  xlsx_chunk_rows=220, xlsx_chunk_chars=30_000, prune=False):
+                  xlsx_chunk_rows=220, xlsx_chunk_chars=30_000, prune=False,
+                  force_vision=False):
     t_start = time.perf_counter()
     log.info("建库开始：root=%s workers=%d payload上限=%d xlsx行判定=%d "
              "分片预算=%d行/%d字符", root, workers, payload_max_chars,
@@ -135,7 +171,8 @@ def run_ingestion(root, conn, client, report_path, workers=1,
             if unit is None and rec.file_type != ".msg":
                 unit = build_work_units(
                     rec, Path(tmpdir) / f"file_{work_idx}", payload_max_chars,
-                    xlsx_max_rows, xlsx_chunk_rows, xlsx_chunk_chars)[0]
+                    xlsx_max_rows, xlsx_chunk_rows, xlsx_chunk_chars,
+                    force_vision=force_vision)[0]
             label = name if unit is None or unit.n_chunks == 1 else \
                 f"{name}（第{unit.chunk_index + 1}/{unit.n_chunks}片）"
             log.info("[%d] 开始处理 %s（%s）", work_idx, label, rec.file_type)
@@ -172,6 +209,7 @@ def run_ingestion(root, conn, client, report_path, workers=1,
             "SELECT DISTINCT category FROM quote_items WHERE category IS NOT NULL")]
         known_categories = sorted(set(known_categories + SEED_CATEGORIES))
         known_suppliers = sorted({r["name"] for r in conn.execute("SELECT name FROM suppliers")})
+        aliases = _load_alias_maps(conn)  # 入库即归一，防止变体随新数据复发
 
         todo = []  # (rec, unit, 序号)：unit=None 表示非 xlsx 线程内构建
         n_unchanged = 0
@@ -259,6 +297,7 @@ def run_ingestion(root, conn, client, report_path, workers=1,
             items = out["items"]
             supplier_name = normalize_supplier(out["supplier_name"], known_suppliers) \
                 if out["supplier_name"] else None
+            supplier_name = _clean_supplier(supplier_name, aliases["supplier"])
             email_terms = out["email_terms"] or (
                 email_meta.body[:200] if email_meta else None)
             for it in items:
@@ -267,6 +306,15 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                 if email_terms and not it.get("terms"):
                     it["terms"] = email_terms
                 it.setdefault("confidence", 0.9)  # 置信度仅供参考，不做复核标记
+                # 归一防复发：别名存档 + 规则（2026-11-15 全量审计后加）
+                if it.get("category"):
+                    it["category"] = normalize_category(
+                        aliases["category"].get(it["category"], it["category"]))
+                if it.get("item_project"):
+                    it["item_project"] = aliases["project"].get(
+                        it["item_project"], it["item_project"])
+                if it.get("supplier"):
+                    it["supplier"] = _clean_supplier(it["supplier"], aliases["supplier"])
             # upsert→delete→insert→清理超额分片 单事务：中途失败整体回滚
             with conn:
                 sf_id = db.upsert_source_file(conn, {
@@ -324,6 +372,8 @@ def main():
                     help="xlsx 分片行数预算（默认 220）")
     ap.add_argument("--xlsx-chunk-chars", type=int, default=None,
                     help="xlsx 分片字符预算（默认 30000）")
+    ap.add_argument("--force-vision", action="store_true",
+                    help="PDF 强制走视觉模型抽取（价格列不在文本层时用）")
     args = ap.parse_args()
     cfg = load_config()
     root = args.root or cfg["data_root_abs"]
@@ -344,7 +394,7 @@ def main():
                   xlsx_max_rows=args.xlsx_max_rows or cfg.get("xlsx_max_rows", 400),
                   xlsx_chunk_rows=args.xlsx_chunk_rows or cfg.get("xlsx_chunk_rows", 220),
                   xlsx_chunk_chars=args.xlsx_chunk_chars or cfg.get("xlsx_chunk_chars", 30_000),
-                  prune=args.prune)
+                  prune=args.prune, force_vision=args.force_vision)
 
 if __name__ == "__main__":
     main()
