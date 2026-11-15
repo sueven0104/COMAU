@@ -127,7 +127,7 @@
 - `PRUNE`：源文件已从磁盘删除，库内对应数据已一并清理（仅 `--prune` 运行时产生）
 
 **Q：品类名、项目名五花八门，想合并整理？**
-`quotes/scripts/` 下有维护脚本（先预览、加 `--apply` 才写库）：
+`quotes/scripts/` 下有维护脚本（归一化/重分类脚本先预览、加 `--apply` 才写库）：
 - `python scripts/normalize_categories.py` —— 合并品类写法变体（如 "Welding Gun"/"Welding Gun 焊枪"）
 - `python scripts/reclassify_other.py` —— 把"其他"类条目用模型重新归类到细分品类
 - `python scripts/normalize_projects.py` —— 合并项目名变体（大小写、空格、标点差异）
@@ -153,7 +153,7 @@
 | `text_model` / `vision_model` / `embed_model` | 模型名 |
 | `data_root` | 报价源文件根目录 |
 | `db_path` | 数据库位置 |
-| `confidence_threshold` | 低于此置信度进人工复核 |
+| `confidence_threshold` | 已废弃（复核机制移除后无消费方，保留仅为兼容） |
 | `workers` | 建库并行线程数 |
 | `xlsx_max_rows` | xlsx 整表抽取判定行数：任一 sheet 超过此行数即自动分片（默认 400，当前配置 60） |
 | `xlsx_chunk_rows` | 大 xlsx 分片行数预算（默认 220，当前配置 60） |
