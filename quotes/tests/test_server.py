@@ -53,7 +53,7 @@ def test_inquiry_upload_and_draft(monkeypatch, tmp_path):
     r2 = tc.get(f"/api/inquiry/{data['batch_id']}/draft.xlsx")
     assert r2.status_code == 200 and len(r2.content) > 1000
 
-def test_files_and_review_endpoints(monkeypatch, tmp_path):
+def test_files_endpoint(monkeypatch, tmp_path):
     tc, conn = _client(monkeypatch, tmp_path)
     fid = _seed(conn)
     # 同一路径再造两个分片行 + 各 1 条目 → /api/files 应聚合成一行、条目数 3
@@ -78,7 +78,6 @@ def test_files_and_review_endpoints(monkeypatch, tmp_path):
     files = r.json()["files"]
     assert len(files) == 1                        # 3 个分片行聚合为一行
     assert files[0]["item_count"] == 3
-    assert tc.get("/api/review").status_code == 200
 
 def test_paths_returned_relative(monkeypatch, tmp_path):
     tc, conn = _client(monkeypatch, tmp_path)

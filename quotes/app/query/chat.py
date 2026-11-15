@@ -1,4 +1,4 @@
-"""对话编排：意图解析 → SQL 检索 → 语义兜底 → 带溯源汇总。"""
+"""对话编排：意图解析 → SQL 检索 → 语义兜底 → 相关性过滤 → 带溯源汇总。"""
 import logging
 from datetime import date
 from statistics import median
@@ -29,6 +29,7 @@ SYSTEM_ANSWER = """采购报价分析助手。只用"检索结果"作答，禁�
 
 硬性规则：
 - 表格最多 8 行，按检索结果给的顺序自上而下取，不要自行重排；被截断时表下补一行"另有 N 条未列出"。
+- 只转写与问题相关的行；若仍见与问题明显无关的行，直接舍弃。
 - 单价、状态·日期、来源三列原样转写，禁止改数字、禁止省略 [来源:...]、禁止合并行。
 - 除上述四部分外不写任何内容。禁止：开场白、复述问题、解释检索过程、逐行点评、
   方法论说明、风险提示堆砌、总结段、"如需进一步分析"之类收尾。
@@ -50,6 +51,14 @@ SYSTEM_ANSWER = """采购报价分析助手。只用"检索结果"作答，禁�
 
 # 展示优先级：成交价最可信，未标注最次
 STATUS_PRIORITY = {"成交价": 0, "本次报价": 1, "历史报价": 2, "预估价": 3, "未标注": 4}
+
+# 最终输出前的相关性识别：兜底检索（品类归一/语义）会把相近品类整包数据带回来，
+# 排序又偏向有价行，无关项目容易混进最终表格，展示前做一次 LLM 识别剔除
+SYSTEM_RELEVANCE = """判断检索行与问题的相关性，找出明显无关的行。只输出JSON:
+{"irrelevant":[行号,...]}，行号从1开始。
+规则：只删与问题明显无关的行（如问题问七轴，行是涂胶设备）；拿不准的一律保留；
+全部相关输出空数组 []。"""
+
 TABLE_ROWS = 24   # 喂给模型的行上限：足够挑出前 8 行，同时避免超长 prompt
 ANSWER_ROWS = 8   # 回答中表格行数上限（与 SYSTEM_ANSWER 中的约束保持一致）
 PROD_CLIP = 40    # 产品/规格单元格字数上限：超长配置描述会撑爆表格
@@ -201,6 +210,40 @@ def _category_fallback(conn, client, question: str, cats: list) -> list:
     return [dict(r) for r in retriever.search(
         conn, retriever.QueryFilter(categories=cs))]
 
+def _filter_irrelevant(client, question: str, cands: list) -> list:
+    """最终输出前的相关性过滤：LLM 识别 cands 中与问题无关的行并剔除。
+
+    只作用于将要展示的行；识别失败时保留全部（宁可多展示也不误删）。
+    单行结果没有筛选意义，直接跳过。
+    """
+    if len(cands) < 2:
+        return cands
+    lines = []
+    for i, r in enumerate(cands, 1):
+        prod = _clip(f"{r.get('product_name') or ''} {r.get('spec') or ''}", PROD_CLIP) or "—"
+        lines.append(f"{i}. {r.get('project_code') or '—'} | "
+                     f"{_clip(r.get('supplier'), SUPPLIER_CLIP) or '—'} | "
+                     f"{prod} | {_fmt_status(r)}")
+    try:
+        out = client.chat_json(SYSTEM_RELEVANCE,
+                               f"问题：{question}\n检索行：\n" + "\n".join(lines))
+        raw = (out.get("irrelevant") or []) if isinstance(out, dict) else []
+        bad = set()
+        for x in raw:
+            try:
+                idx = int(x)
+            except (TypeError, ValueError):
+                continue
+            if 1 <= idx <= len(cands):
+                bad.add(idx)
+    except Exception as e:
+        log.warning("相关性过滤失败，保留全部 %d 行：%s", len(cands), e)
+        return cands
+    kept = [r for i, r in enumerate(cands, 1) if i not in bad]
+    if bad:
+        log.info("相关性过滤：展示前剔除 %d 条无关行", len(cands) - len(kept))
+    return kept
+
 def answer_question(conn, client, question: str) -> dict:
     log.info("收到提问：%s", question)
     intent = client.chat_json(
@@ -221,12 +264,14 @@ def answer_question(conn, client, question: str) -> dict:
             rows = []
     stats_txt = _stats_text(rows)
     log.info("检索汇总：%s", stats_txt)
-    # 排序 + 去重后再截取：模型拿到的前几行就是最值得展示的数据，它不必自己筛选
+    # 排序 + 去重后再截取：模型拿到的前几行就是最值得展示的数据，它不必自己筛选；
+    # 展示前再做一次相关性过滤，剔除兜底检索混入的无关项目行
     ranked = _dedupe(_rank(rows))
-    shown = ranked[:TABLE_ROWS]
+    candidates = ranked[:TABLE_ROWS]
+    shown = _filter_irrelevant(client, question, candidates)
     if shown:
         header, table = _fmt_rows(shown)
-        omitted = len(ranked) - len(shown)
+        omitted = len(ranked) - len(candidates)
         more = f"，另有 {omitted} 条未列出" if omitted > 0 else ""
         data_block = (f"检索结果（表格列名与行序照抄，共 {len(shown)} 行{more}）：\n"
                       f"{header}\n{table}")

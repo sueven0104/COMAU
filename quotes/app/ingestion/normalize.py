@@ -59,7 +59,11 @@ def _clean_tax(v):
     return None
 
 def validate_item(item: dict):
-    """清洗单条抽取记录；返回 (clean_item, warnings)。"""
+    """清洗单条抽取记录；返回 (clean_item, warnings)。
+
+    有多少字段保留多少：缺字段置空即入库，不打复核标记；
+    warnings 仅描述数据质量供参考。
+    """
     warnings = []
     price = clean_number(item.get("unit_price"))
     qty = clean_number(item.get("qty"))
@@ -67,16 +71,12 @@ def validate_item(item: dict):
                 if item.get("currency") else None)
     tax = _clean_tax(item.get("tax_included"))
     status = normalize_price_status(item.get("price_status"))
-    needs_review = False
     if price is not None:
         if currency is None:
-            needs_review = True
             warnings.append("缺少币种")
         if tax is None:
-            needs_review = True
             warnings.append("未识别含税/未税")
     if not (item.get("product_name") or item.get("spec")):
-        needs_review = True
         warnings.append("缺设备名与规格")
     clean = {
         "supplier": item.get("supplier"), "category": item.get("category"),
@@ -86,7 +86,6 @@ def validate_item(item: dict):
         "unit_price": price, "currency": currency, "tax_included": tax,
         "price_status": status, "quote_date": item.get("quote_date"),
         "terms": item.get("terms"), "source_location": item.get("source_location"),
-        "needs_review": needs_review,
     }
     return clean, warnings
 

@@ -1,6 +1,6 @@
 from app import db
 from app.query import chat
-from app.ingestion.llm_client import FakeLLMClient
+from app.ingestion.llm_client import FakeLLMClient, LLMError
 
 def _seed():
     conn = db.connect(":memory:")
@@ -48,3 +48,40 @@ def test_no_result_falls_back_to_category():
     out = chat.answer_question(conn, fake, "机器人第七轴多少钱")
     assert out["matched_count"] == 1
     assert "100" in out["answer"]
+
+def _seed2(conn):
+    """补一条与七轴无关的品类条目，制造兜底检索混入无关行的场景。"""
+    fid = conn.execute("SELECT id FROM source_files").fetchone()[0]
+    db.insert_quote_items(conn, fid, "BAIC", [
+        {"supplier": "视界", "category": "Vision", "product_name": "涂胶视觉",
+         "spec": "2D", "brand": None, "model": None, "qty": 1, "unit": "套",
+         "unit_price": 2.0, "currency": "CNY", "tax_included": True,
+         "price_status": "成交价", "quote_date": None, "terms": None,
+         "source_location": "R9", "confidence": 0.9, "needs_review": 0}])
+
+def test_relevance_filter_drops_unrelated():
+    conn = _seed()
+    _seed2(conn)
+    # 检索同时命中两品类，排序后第 2 行（涂胶视觉）与问题无关，展示前被剔除
+    fake = FakeLLMClient(chat_responses=[
+        dict(INTENT, categories=["7-Axis", "Vision"]),
+        {"irrelevant": [2]},
+        "七轴成交价 100 元/套 [来源:盛允.xlsx Tabelle1!R2]"])
+    out = chat.answer_question(conn, fake, "七轴历史价格多少")
+    axis_id = conn.execute(
+        "SELECT id FROM quote_items WHERE product_name='机器人七轴'").fetchone()[0]
+    assert out["matched_count"] == 2            # 库中命中数口径不变
+    assert len(out["citations"]) == 1           # 无关行不进回答与引用
+    assert out["citations"][0]["item_id"] == axis_id
+
+def test_relevance_filter_failure_keeps_rows():
+    conn = _seed()
+    _seed2(conn)
+    # 过滤调用失败（LLM 异常）→ 降级保留全部行，不影响正常回答
+    fake = FakeLLMClient(chat_responses=[
+        dict(INTENT, categories=["7-Axis", "Vision"]),
+        LLMError("模拟相关性识别失败"),
+        "命中 2 条"])
+    out = chat.answer_question(conn, fake, "对比这两类")
+    assert out["matched_count"] == 2
+    assert len(out["citations"]) == 2

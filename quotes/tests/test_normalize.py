@@ -18,19 +18,19 @@ def test_supplier_alias():
     assert normalize_supplier("盛允科技", ["上海盛允"]) is not None  # 无包含关系返回原名
     assert normalize_supplier("盛允", ["上海盛允机械(盛允)"]) == "上海盛允机械(盛允)"
 
-def test_validate_item_flags_missing_currency():
+def test_validate_item_keeps_partial_fields():
     item, warnings = validate_item({"supplier": "KUKA", "category": "7-Axis",
         "product_name": "七轴", "spec": "5m", "qty": "2", "unit_price": "111,375",
         "currency": None, "tax_included": None, "price_status": "成交价"})
     assert item["unit_price"] == 111375.0 and item["qty"] == 2.0
-    assert item["needs_review"] is True          # 有价格但币种/含税未识别
+    assert "needs_review" not in item            # 缺字段不阻断入库，不打复核标记
     assert any("币种" in w or "含税" in w for w in warnings)
 
 def test_validate_item_blank_currency():
     item, warnings = validate_item({"product_name": "七轴", "qty": 1,
         "unit_price": 100.0, "currency": " ", "tax_included": True,
         "price_status": "成交价"})
-    assert item["currency"] is None and item["needs_review"] is True
+    assert item["currency"] is None
     assert any("币种" in w for w in warnings)
 
 def test_validate_item_clean():
@@ -38,7 +38,7 @@ def test_validate_item_clean():
         "product_name": "七轴", "spec": "5m", "qty": 1, "unit_price": 100.0,
         "currency": "cny", "tax_included": True, "price_status": "成交价"})
     assert item["currency"] == "CNY" and item["tax_included"] is True
-    assert item["needs_review"] is False
+    assert warnings == []
 
 def test_cross_check():
     items = [{"qty": 2, "unit_price": 100.0}, {"qty": 1, "unit_price": 50.0}]

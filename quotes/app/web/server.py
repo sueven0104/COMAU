@@ -148,21 +148,6 @@ def api_files():
         files.append(d)
     return {"files": files}
 
-@app.get("/api/review")
-def api_review():
-    rows = get_conn().execute(
-        """SELECT qi.id, qi.product_name, qi.unit_price, qi.supplier,
-                  qi.source_location, sf.path
-           FROM quote_items qi JOIN source_files sf ON sf.id=qi.source_file_id
-           WHERE qi.needs_review=1 LIMIT 500""").fetchall()
-    logger.debug("复核列表查询：%d 条待复核", len(rows))
-    review = []
-    for r in rows:
-        d = dict(r)
-        d["path"] = to_relative(d["path"])
-        review.append(d)
-    return {"review": review}
-
 @app.get("/api/meta")
 def api_meta():
     conn = get_conn()

@@ -712,7 +712,6 @@
         <div class="stat-row">
           <div class="stat"><b id="heroProjects">0</b><span>历史项目</span></div>
           <div class="stat"><b id="heroSuppliers">0</b><span>供应商</span></div>
-          <div class="stat hot"><b id="heroReview">0</b><span>待人工复核</span></div>
         </div>
 
         <div class="signal">
@@ -918,7 +917,7 @@
       <div>
         <span class="eyebrow">knowledge base</span>
         <h1>数据<em>管理</em></h1>
-        <p>查看已入库文件与报价明细覆盖情况，复核低置信度或校验告警的抽取结果。新增项目目录后运行导入管道即可扩展知识库。</p>
+        <p>查看已入库文件与报价明细覆盖情况。新增项目目录后运行导入管道即可扩展知识库。</p>
       </div>
       <div class="view-head-actions">
         <button type="button" class="btn btn-ghost sm" id="refreshData">
@@ -932,15 +931,10 @@
       <div class="stat-cell"><span>历史项目</span><b id="dProjects">0</b><small>跨项目历史报价</small></div>
       <div class="stat-cell"><span>已入库文件</span><b id="dFiles">0</b><small>邮件 / 表格 / PDF / 图片</small></div>
       <div class="stat-cell accent"><span>报价条目</span><b id="dItems">0</b><small>标准化报价明细</small></div>
-      <div class="stat-cell alert"><span>待人工复核</span><b id="dReview">0</b><small>低置信度 / 校验告警</small></div>
     </div>
 
     <div class="panel panel-pad">
       <div class="panel-head" style="flex-wrap:wrap;gap:12px;margin-bottom:14px">
-        <div class="seg" id="dataTabs">
-          <button type="button" class="active" data-tab="files">已入库文件 <span class="count" id="filesCount">0</span></button>
-          <button type="button" data-tab="review">待人工复核 <span class="count" id="reviewCount">0</span></button>
-        </div>
         <div class="search">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input type="text" id="dataSearch" placeholder="搜索项目 / 文件 / 供应商" aria-label="搜索数据">
@@ -1005,10 +999,9 @@
 
     <div class="guide">
       <div class="guide-head"><span class="guide-no">03</span><h4>数据管理</h4></div>
-      <p>这里展示知识库的文件覆盖与数据质量情况。</p>
+      <p>这里展示知识库的文件覆盖情况。</p>
       <ul>
         <li>「已入库文件」显示来源文件、类型、明细数量与邮件主题</li>
-        <li>「待人工复核」汇总低置信度或校验告警的报价记录</li>
         <li>新增项目目录后可运行导入管道，刷新页面即可看到新数据</li>
       </ul>
     </div>
@@ -1047,8 +1040,8 @@
   const state = {
     view:'chat', busy:false, controller:null, file:null, uploading:false,
     batch:null, results:[], tierFilter:'全部', resultQuery:'',
-    files:[], review:[], meta:null, itemTotal:0,
-    dataTab:'files', dataQuery:''
+    files:[], meta:null, itemTotal:0,
+    dataQuery:''
   };
   let procTimer = null;
 
@@ -1609,15 +1602,14 @@
     const wrap = $('#dataTableWrap');
     if (!wrap) return;
     const q = state.dataQuery.trim().toLowerCase();
-    if (state.dataTab === 'files') {
-      const rows = state.files.filter((f) => !q ||
-        [f.project_code, f.path, f.file_type, f.email_subject].some((v) => String(v || '').toLowerCase().includes(q)));
-      if (!rows.length) {
-        wrap.innerHTML = '<div class="table-empty"><span class="mark"></span><b>' +
-          (state.files.length ? '没有匹配的文件' : '知识库暂无文件') + '</b>' +
-          (state.files.length ? '试试更换关键词' : '请先运行导入管道，将历史报价写入知识库') + '</div>';
-        return;
-      }
+    const rows = state.files.filter((f) => !q ||
+      [f.project_code, f.path, f.file_type, f.email_subject].some((v) => String(v || '').toLowerCase().includes(q)));
+    if (!rows.length) {
+      wrap.innerHTML = '<div class="table-empty"><span class="mark"></span><b>' +
+        (state.files.length ? '没有匹配的文件' : '知识库暂无文件') + '</b>' +
+        (state.files.length ? '试试更换关键词' : '请先运行导入管道，将历史报价写入知识库') + '</div>';
+      return;
+    }
       wrap.innerHTML = '<div class="table-wrap"><table class="data-table"><thead><tr>' +
         '<th>项目</th><th>来源文件</th><th>类型</th><th>明细</th><th>邮件主题</th><th>日期</th>' +
         '</tr></thead><tbody>' + rows.map((f) =>
@@ -1631,29 +1623,6 @@
             '<td class="mono dim">' + esc(String(f.email_date || '').slice(0, 10) || '—') + '</td>' +
           '</tr>'
         ).join('') + '</tbody></table></div>';
-    } else {
-      const rows = state.review.filter((r) => !q ||
-        [r.product_name, r.supplier, r.path, r.source_location].some((v) => String(v || '').toLowerCase().includes(q)));
-      if (!rows.length) {
-        wrap.innerHTML = '<div class="table-empty"><span class="mark"></span><b>' +
-          (state.review.length ? '没有匹配的复核项' : '暂无待复核项') + '</b>' +
-          (state.review.length ? '试试更换关键词' : '所有抽取结果均达到置信度阈值') + '</div>';
-        return;
-      }
-      wrap.innerHTML = '<div class="table-wrap"><table class="data-table"><thead><tr>' +
-        '<th>ID</th><th>产品</th><th>单价</th><th>供应商</th><th>位置</th><th>来源文件</th>' +
-        '</tr></thead><tbody>' + rows.map((r) =>
-          '<tr>' +
-            '<td class="mono dim">#' + esc(r.id) + '</td>' +
-            '<td><div class="prod">' + esc(r.product_name || '—') + '</div></td>' +
-            '<td class="mono price">' + num(r.unit_price) + '</td>' +
-            '<td class="muted-cell">' + esc(r.supplier || '—') + '</td>' +
-            '<td class="mono dim">' + esc(r.source_location || '—') + '</td>' +
-            '<td><div class="file-name">' + esc(basename(r.path)) + '</div><div class="file-path"><a href="/api/source?path=' +
-              encodeURIComponent(r.path) + '" target="_blank" rel="noopener" title="点击打开源文件">' + esc(r.path) + '</a></div></td>' +
-          '</tr>'
-        ).join('') + '</tbody></table></div>';
-    }
   }
 
   function renderHeroCats(stats) {
@@ -1675,12 +1644,11 @@
 
   async function loadOverview() {
     const results = await Promise.allSettled([
-      api('/api/files'), api('/api/review'), api('/api/meta')
+      api('/api/files'), api('/api/meta')
     ]);
-    const ok = results[0].status === 'fulfilled' && results[2].status === 'fulfilled';
+    const ok = results[0].status === 'fulfilled' && results[1].status === 'fulfilled';
     if (results[0].status === 'fulfilled') state.files = results[0].value.files || [];
-    if (results[1].status === 'fulfilled') state.review = results[1].value.review || [];
-    if (results[2].status === 'fulfilled') state.meta = results[2].value;
+    if (results[1].status === 'fulfilled') state.meta = results[1].value;
 
     state.itemTotal = state.files.reduce((sum, f) => sum + (Number(f.item_count) || 0), 0);
     const projectNames = Array.from(new Set(
@@ -1692,13 +1660,9 @@
 
     countUp('heroProjects', projectCount);
     countUp('heroSuppliers', supplierCount);
-    countUp('heroReview', state.review.length);
     countUp('dProjects', projectCount);
     countUp('dFiles', state.files.length);
     countUp('dItems', state.itemTotal);
-    countUp('dReview', state.review.length);
-    setText('filesCount', fmtInt.format(state.files.length));
-    setText('reviewCount', fmtInt.format(state.review.length));
     renderHeroCats(state.meta && state.meta.category_stats);
 
     const pill = $('#sysPill');
@@ -1855,13 +1819,6 @@
     });
 
     // 数据管理
-    $('#dataTabs').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-tab]');
-      if (!btn) return;
-      state.dataTab = btn.dataset.tab;
-      $$('#dataTabs button').forEach((b) => b.classList.toggle('active', b === btn));
-      renderData();
-    });
     $('#dataSearch').addEventListener('input', (e) => {
       state.dataQuery = e.target.value;
       renderData();

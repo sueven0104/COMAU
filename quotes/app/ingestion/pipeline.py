@@ -111,12 +111,12 @@ def build_email_map(records, tmpdir):
              len(meta_map), n_fail, len(att_map))
     return att_map, meta_map
 
-def run_ingestion(root, conn, client, report_path, threshold=0.7, workers=1,
+def run_ingestion(root, conn, client, report_path, workers=1,
                   payload_max_chars=PAYLOAD_MAX_CHARS, xlsx_max_rows=400,
                   xlsx_chunk_rows=220, xlsx_chunk_chars=30_000, prune=False):
     t_start = time.perf_counter()
-    log.info("建库开始：root=%s workers=%d 阈值=%.2f payload上限=%d xlsx行判定=%d "
-             "分片预算=%d行/%d字符", root, workers, threshold, payload_max_chars,
+    log.info("建库开始：root=%s workers=%d payload上限=%d xlsx行判定=%d "
+             "分片预算=%d行/%d字符", root, workers, payload_max_chars,
              xlsx_max_rows, xlsx_chunk_rows, xlsx_chunk_chars)
     records, skipped = scanner.scan_directory(root)
     review_rows, failures, n_items = [], [], 0
@@ -267,9 +267,7 @@ def run_ingestion(root, conn, client, report_path, threshold=0.7, workers=1,
                     it["supplier"] = supplier_name
                 if email_terms and not it.get("terms"):
                     it["terms"] = email_terms
-                it["confidence"] = 0.9 if not it.get("needs_review") else 0.5
-                if it.get("confidence", 1) < threshold:
-                    it["needs_review"] = True
+                it.setdefault("confidence", 0.9)  # 置信度仅供参考，不做复核标记
             # upsert→delete→insert→清理超额分片 单事务：中途失败整体回滚
             with conn:
                 sf_id = db.upsert_source_file(conn, {
@@ -296,17 +294,6 @@ def run_ingestion(root, conn, client, report_path, threshold=0.7, workers=1,
             if email_meta is None:  # 非 .msg 未关联到邮件，降级需可见
                 review_rows.append([rec.path, "LINK", "未关联到任何邮件，条款缺失请人工核对"])
                 log.info("未关联到任何邮件，条款缺失需人工核对：%s", rec.path)
-            n_review_file = 0
-            for it in items:
-                if it.get("needs_review"):
-                    reason = ("置信度低于阈值"
-                              if it.get("confidence", 1) < threshold else "需复核")
-                    review_rows.append([rec.path, it.get("source_location", ""),
-                                        f"{it.get('product_name','')} "
-                                        f"{it.get('unit_price','')} {reason}"])
-                    n_review_file += 1
-            if n_review_file:
-                log.debug("%s 有 %d 条需复核", label, n_review_file)
             n_items += len(items)
 
     report_path = Path(report_path)
@@ -354,7 +341,6 @@ def main():
     conn = db.connect(db_path)
     client = LLMClient(cfg)
     run_ingestion(root, conn, client, report,
-                  threshold=cfg["confidence_threshold"],
                   workers=args.workers or cfg.get("workers", 1),
                   payload_max_chars=args.payload_max or PAYLOAD_MAX_CHARS,
                   xlsx_max_rows=args.xlsx_max_rows or cfg.get("xlsx_max_rows", 400),
