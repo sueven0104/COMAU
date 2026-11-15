@@ -79,6 +79,8 @@ def validate_item(item: dict):
     if not (item.get("product_name") or item.get("spec")):
         warnings.append("缺设备名与规格")
     clean = {
+        "item_project": ((str(item["project"]).strip() or None)
+                         if item.get("project") else None),
         "supplier": item.get("supplier"), "category": item.get("category"),
         "product_name": item.get("product_name"), "spec": item.get("spec"),
         "brand": item.get("brand"), "model": item.get("model"),

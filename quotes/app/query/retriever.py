@@ -31,11 +31,16 @@ def _where(f: QueryFilter):
     # 列名全限定：JOIN source_files 后两表均有 project_code，裸列名会歧义
     q, args = " WHERE 1=1", []
     for col, vals in (("LOWER(quote_items.category)", f.categories),
-                      ("LOWER(quote_items.supplier)", f.suppliers),
-                      ("LOWER(quote_items.project_code)", f.projects)):
+                      ("LOWER(quote_items.supplier)", f.suppliers)):
         if vals:
             q += f" AND {col} IN ({','.join('?' * len(vals))})"
             args += [v.lower() for v in vals]
+    if f.projects:
+        # 条目级真实项目优先，folder 级 project_code 兜底：两者任一命中即可
+        vals = [v.lower() for v in f.projects]
+        q += (f" AND (LOWER(COALESCE(quote_items.item_project,'')) IN ({','.join('?' * len(vals))})"
+              f" OR LOWER(quote_items.project_code) IN ({','.join('?' * len(vals))}))")
+        args += vals + vals
     if f.price_status:
         q += " AND quote_items.price_status=?"; args.append(f.price_status)
     if f.date_from:

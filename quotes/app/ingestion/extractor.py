@@ -9,7 +9,8 @@ log = logging.getLogger(__name__)
 SYSTEM_EXTRACT = """你是采购报价数据抽取助手，从汽车焊装线设备询价/报价内容中抽取每一条报价明细。
 只输出 JSON，不要任何解释。格式：
 {"items":[
-  {"supplier":"供应商","category":"品类","product_name":"设备名称","spec":"规格/配置描述",
+  {"project":"本项目所属项目代号，如 VW Qingdao431；源内容无项目列则填 null",
+   "supplier":"供应商","category":"品类","product_name":"设备名称","spec":"规格/配置描述",
    "brand":"品牌","model":"型号","qty":数字或null,"unit":"台/套/m/条等",
    "unit_price":数字或null,"currency":"CNY/USD/EUR等，拿不准填null","tax_included":true/false/null,
    "price_status":"成交价/本次报价/历史报价/预估价/未标注","quote_date":"YYYY-MM-DD或null",
@@ -26,7 +27,9 @@ SYSTEM_EXTRACT = """你是采购报价数据抽取助手，从汽车焊装线设
 7. 表格若含"Supplier/供应商"列：该列的值必须逐行写入 supplier 字段，不得留空或省略；
    "Brand/品牌"列写 brand。两者常不同：Brand 是设备品牌，Supplier 是供应商/代理商/采购平台。
 8. 内容可能按片提供（Sheet 标题含"第k/n片"）：每片自带表头行，严格按该片表头逐列对应抽取，
-   不要因内容是分片而省略任何列。"""
+   不要因内容是分片而省略任何列。
+9. 表格若含"Project/项目"列：该列的值必须逐行写入 project 字段，不得留空或省略；
+   Configuration/配置列写 spec，禁止把项目代号混入 spec。"""
 
 def extract_from_payload(client, file_label, payload_text, images=None,
                          known_categories=(), known_suppliers=()):

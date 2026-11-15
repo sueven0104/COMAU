@@ -156,7 +156,7 @@ def api_meta():
     sups = [r[0] for r in conn.execute(
         "SELECT DISTINCT supplier FROM quote_items WHERE supplier IS NOT NULL")]
     projs = [r[0] for r in conn.execute(
-        "SELECT DISTINCT project_code FROM quote_items")]
+        "SELECT DISTINCT COALESCE(NULLIF(item_project,''), project_code) FROM quote_items")]
     cat_stats = [{"name": r[0], "count": r[1]} for r in conn.execute(
         """SELECT category, COUNT(*) AS n FROM quote_items
            WHERE category IS NOT NULL GROUP BY category ORDER BY n DESC LIMIT 8""")]

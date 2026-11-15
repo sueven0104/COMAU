@@ -128,3 +128,45 @@ def test_delete_extra_chunks_cascades_items():
         "SELECT chunk_index FROM source_files WHERE path='D:/x/g.xlsx'")}
     assert left == {0, 1}
     assert db.count_items(conn) == 0              # 条目随分片行级联删除
+
+def test_migrate_readds_item_project(tmp_path):
+    p = tmp_path / "m.db"
+    conn = db.connect(p)
+    conn.execute("ALTER TABLE quote_items DROP COLUMN item_project")
+    conn.commit(); conn.close()
+    conn2 = db.connect(p)                         # 重连应自动补列
+    cols = [r[1] for r in conn2.execute("PRAGMA table_info(quote_items)")]
+    assert "item_project" in cols
+
+def test_backfill_item_project(tmp_path):
+    """按 source_location（四种写法）从源表 Project 列精确回填。"""
+    import openpyxl
+    xlsx = tmp_path / "part1.xlsx"
+    wb = openpyxl.Workbook(); ws = wb.active; ws.title = "0 point"
+    ws.append(["Brand", "Project", "Configuration", "Final Price"])
+    ws.append(["桥田", "VW Qingdao431", "锁紧单元", 8360])       # R2
+    ws.append(["Schunk", "JAC SUV", "拉钉", 2658])               # R3
+    ws.append(["品胜", None, "快换模块", 100])                    # R4 Project 为空
+    ws.append([])                                                # R5 空行
+    ws2 = wb.create_sheet("Tool")
+    ws2.append(["Brand", "Project", "Configuration", "Final Price"])
+    ws2.append(["郝晨", None, "对讲机", 2916])                   # R2
+    wb.save(xlsx)
+    conn = _conn()
+    fid = db.upsert_source_file(conn, {
+        "path": str(xlsx), "content_hash": "h", "file_type": ".xlsx",
+        "project_code": "BA汇总", "email_subject": None, "email_from": None,
+        "email_date": None, "email_body": None, "processed_at": db.now()})
+    db.insert_quote_items(conn, fid, "BA汇总", [
+        {**ITEM, "product_name": "A", "source_location": "Sheet 0 point!R2"},
+        {**ITEM, "product_name": "B", "source_location": "0 point!Row 3"},
+        {**ITEM, "product_name": "C", "source_location": "Sheet 0 point!第4行"},
+        {**ITEM, "product_name": "D", "source_location": "Sheet 0 point!R9"},   # 越界行
+        {**ITEM, "product_name": "E", "source_location": "Sheet Tool!Row 2"},   # 源 Project 为空
+    ])
+    filled, missed = db.backfill_item_project(conn, "BA汇总")
+    assert (filled, missed) == (2, 3)   # C/D/E 源表 Project 为空或越界 → 未命中
+    vals = {r["product_name"]: r["item_project"] for r in conn.execute(
+        "SELECT product_name, item_project FROM quote_items")}
+    assert vals["A"] == "VW Qingdao431" and vals["B"] == "JAC SUV"
+    assert vals["C"] is None and vals["D"] is None and vals["E"] is None

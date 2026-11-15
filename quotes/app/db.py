@@ -1,5 +1,6 @@
 """SQLite 访问层：建表、source_files/quote_items 读写、检索。"""
 import logging
+import re
 import sqlite3
 from datetime import datetime, timezone
 
@@ -22,6 +23,7 @@ CREATE TABLE IF NOT EXISTS quote_items(
   id INTEGER PRIMARY KEY,
   source_file_id INTEGER NOT NULL REFERENCES source_files(id) ON DELETE CASCADE,
   project_code TEXT NOT NULL,
+  item_project TEXT,
   supplier TEXT, category TEXT, product_name TEXT, spec TEXT,
   brand TEXT, model TEXT,
   qty REAL, unit TEXT, unit_price REAL, currency TEXT, tax_included INTEGER,
@@ -80,6 +82,14 @@ def _migrate_source_files(conn):
     finally:
         conn.execute("PRAGMA foreign_keys=ON")
 
+def _migrate_quote_items(conn):
+    """旧库无 item_project 列时补列：条目级真实项目（如 BA汇总源表 Project 列），
+    空值回退到 folder 级 project_code。"""
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(quote_items)")]
+    if cols and "item_project" not in cols:
+        conn.execute("ALTER TABLE quote_items ADD COLUMN item_project TEXT")
+        log.info("迁移 quote_items：新增 item_project 列")
+
 def connect(db_path) -> sqlite3.Connection:
     # check_same_thread=False：Web 服务（线程池）与测试 TestClient 需跨线程用同一连接；
     # 本地单用户、低并发场景下安全
@@ -89,6 +99,7 @@ def connect(db_path) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
     _migrate_source_files(conn)
+    _migrate_quote_items(conn)
     return conn
 
 def now() -> str:
@@ -119,7 +130,8 @@ def chunks_for_file(conn, path: str, content_hash: str) -> list:
         "SELECT id, chunk_index, chunk_total FROM source_files "
         "WHERE path=? AND content_hash=?", (path, content_hash)).fetchall()
 
-ITEM_COLUMNS = ["supplier", "category", "product_name", "spec", "brand", "model",
+ITEM_COLUMNS = ["item_project", "supplier", "category", "product_name", "spec",
+                "brand", "model",
                 "qty", "unit", "unit_price", "currency", "tax_included",
                 "price_status", "quote_date", "terms", "source_location",
                 "confidence", "needs_review"]
@@ -145,6 +157,58 @@ def delete_items_for_file(conn, source_file_id: int):
     # 不在函数内 commit：与 upsert/insert 由调用方包在同一事务中，保证原子性
     conn.execute("DELETE FROM quote_items WHERE source_file_id=?", (source_file_id,))
 
+def backfill_item_project(conn, project_code: str) -> tuple:
+    """从源 xlsx 按条目 source_location（Sheet 名!R行号）精确回填 item_project。
+
+    适用源表含 Project 列的场景（如 BA汇总分片：列头 Brand|Project|Configuration|...）。
+    返回 (回填条数, 未能回填条数)。
+    """
+    import openpyxl
+    from pathlib import Path
+    filled = missed = 0
+    files = conn.execute(
+        "SELECT id, path FROM source_files WHERE project_code=?", (project_code,)).fetchall()
+    for f in files:
+        path = Path(f["path"])
+        if not path.is_file():
+            log.warning("回填跳过（源文件缺失）：%s", path)
+            continue
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        sheet_proj = {}
+        for ws in wb.worksheets:
+            rows = list(ws.iter_rows(values_only=True))
+            header = rows[0] if rows else ()
+            pcol = next((j for j, c in enumerate(header)
+                         if c and str(c).strip().lower() == "project"), None)
+            if pcol is None:
+                continue
+            proj = {}
+            for rn, r in enumerate(rows[1:], start=2):
+                v = r[pcol] if pcol < len(r) else None
+                if v is not None and str(v).strip():
+                    proj[rn] = str(v).strip()
+            if proj:
+                sheet_proj[ws.title] = proj
+        wb.close()
+        with conn:
+            for it in conn.execute(
+                    """SELECT id, source_location FROM quote_items
+                       WHERE source_file_id=? AND (item_project IS NULL OR item_project='')""",
+                    (f["id"],)):
+                loc = str(it["source_location"] or "").strip()
+                # 兼容四种写法：Sheet X!R2 / X!R2 / Sheet X!Row 2 / Sheet X!第2行
+                m = re.match(r"(?:Sheet\s+)?(.+)!(?:R(?:ow)?\s*(\d+)|第(\d+)行)$", loc)
+                rn = int((m.group(2) or m.group(3))) if m else None
+                proj = sheet_proj.get(m.group(1), {}).get(rn) if m and rn else None
+                if proj:
+                    conn.execute("UPDATE quote_items SET item_project=? WHERE id=?",
+                                 (proj, it["id"]))
+                    filled += 1
+                else:
+                    missed += 1
+    log.info("item_project 回填完成（%s）：成功 %d，未命中 %d", project_code, filled, missed)
+    return filled, missed
+
 def delete_extra_chunks(conn, path: str, keep_total: int) -> int:
     """删除同路径下 chunk_index >= keep_total 的分片行（分片数变少/切回单文件后清理旧行），
     条目与向量随外键级联删除。不在函数内 commit：调用方包在同一事务中。"""
@@ -164,11 +228,16 @@ def search_items(conn, categories=None, suppliers=None, projects=None,
                  price_status=None, keyword=None, limit=500):
     q = "SELECT * FROM quote_items WHERE 1=1"
     args = []
-    for col, vals in (("LOWER(category)", categories), ("LOWER(supplier)", suppliers),
-                      ("LOWER(project_code)", projects)):
+    for col, vals in (("LOWER(category)", categories), ("LOWER(supplier)", suppliers)):
         if vals:
             q += f" AND {col} IN ({','.join('?' * len(vals))})"
             args += [str(v).lower() for v in vals]
+    if projects:
+        # 条目级真实项目优先，folder 级 project_code 兜底：两者任一命中即可
+        vals = [str(v).lower() for v in projects]
+        q += (f" AND (LOWER(COALESCE(item_project,'')) IN ({','.join('?' * len(vals))})"
+              f" OR LOWER(project_code) IN ({','.join('?' * len(vals))}))")
+        args += vals + vals
     if price_status:
         q += " AND price_status=?"
         args.append(price_status)

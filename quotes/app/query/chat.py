@@ -113,13 +113,13 @@ def _fmt_rows(rows) -> tuple:
     模型只需照抄，不必自己从长串字段里挑列，这是减少冗余输出的关键。
     跨项目查询时才补"项目"列，单项目查询保持表格精简。
     """
-    multi_proj = len({r.get("project_code") for r in rows}) > 1
+    multi_proj = len({(r.get("item_project") or r.get("project_code")) for r in rows}) > 1
     header = ("项目 | " if multi_proj else "") + \
         "供应商 | 产品/规格 | 单价 | 状态·日期 | 来源"
     lines = []
     for r in rows:
         prod = _clip(f"{r.get('product_name') or ''} {r.get('spec') or ''}", PROD_CLIP) or "—"
-        cells = ([r.get("project_code") or "—"] if multi_proj else []) + [
+        cells = ([(r.get("item_project") or r.get("project_code") or "—")] if multi_proj else []) + [
             _clip(r.get("supplier"), SUPPLIER_CLIP) or "—", prod,
             _fmt_price(r), _fmt_status(r), _fmt_cite(r)]
         lines.append(" | ".join(cells))
@@ -185,7 +185,7 @@ def _vocab(conn) -> str:
     sups = [r[0] for r in conn.execute(
         "SELECT DISTINCT supplier FROM quote_items WHERE supplier IS NOT NULL")]
     projs = [r[0] for r in conn.execute(
-        "SELECT DISTINCT project_code FROM quote_items")]
+        "SELECT DISTINCT COALESCE(NULLIF(item_project,''), project_code) FROM quote_items")]
     return (f"品类：{'、'.join(cats)}\n"
             f"供应商：{'、'.join(sups)}\n"
             f"项目：{'、'.join(projs)}")
