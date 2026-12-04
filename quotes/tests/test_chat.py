@@ -38,6 +38,32 @@ def test_no_result_falls_back_to_semantic():
     out = chat.answer_question(conn, fake, "机器人第七轴多少钱")
     assert out["matched_count"] >= 1
 
+def test_rank_prefers_keyword_relevance_over_price():
+    conn = _seed()
+    fid = conn.execute("SELECT id FROM source_files").fetchone()[0]
+    # 清洗机：更便宜、更旧，但与"清洗 胶泵"两个词都相关（name+spec 命中"清洗"）
+    # 涂胶泵：更贵、更新、成交价，但只命中"胶泵"——旧排序会把它排前面
+    db.insert_quote_items(conn, fid, "BAIC", [
+        {"supplier": "SCA", "category": "Sealing 涂胶", "product_name": "涂胶清洗机",
+         "spec": "200L单泵清洗机", "brand": None, "model": None, "qty": 1, "unit": "套",
+         "unit_price": 51000.0, "currency": "CNY", "tax_included": True,
+         "price_status": "成交价", "quote_date": "2024-09-13", "terms": None,
+         "source_location": "R3", "confidence": 0.9, "needs_review": 0},
+        {"supplier": "Durr", "category": "Sealing 涂胶", "product_name": "自动涂胶泵",
+         "spec": "单泵双枪", "brand": None, "model": None, "qty": 1, "unit": "套",
+         "unit_price": 335000.0, "currency": "CNY", "tax_included": True,
+         "price_status": "成交价", "quote_date": "2025-06-01", "terms": None,
+         "source_location": "R5", "confidence": 0.9, "needs_review": 0}])
+    fake = FakeLLMClient(chat_responses=[
+        dict(INTENT, categories=None, keyword="清洗 胶泵"),
+        {"irrelevant": []},
+        "清洗机 51,000 元为当前最低成交价"])
+    out = chat.answer_question(conn, fake, "清洗胶泵什么价格")
+    clean_id = conn.execute(
+        "SELECT id FROM quote_items WHERE product_name='涂胶清洗机'").fetchone()[0]
+    assert out["matched_count"] == 2
+    assert out["citations"][0]["item_id"] == clean_id   # 相关行排到首位
+
 def test_no_result_falls_back_to_keyword_expansion():
     conn = _seed()
     fid = conn.execute("SELECT id FROM source_files").fetchone()[0]

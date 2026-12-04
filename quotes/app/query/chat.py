@@ -1,5 +1,6 @@
 """对话编排：意图解析 → SQL 检索 → 关键词扩展兜底 → 品类兜底 → 语义兜底 → 相关性过滤 → 带溯源汇总。"""
 import logging
+import re
 from datetime import date
 from statistics import median
 
@@ -128,14 +129,36 @@ def _fmt_rows(rows) -> tuple:
         lines.append(" | ".join(cells))
     return header, "\n".join(lines)
 
-def _rank(rows) -> list:
-    """排序：有价格 > 非汇总行 > 有供应商 > 成交价 > 日期新。
+def _rel_score(r, terms) -> int:
+    """行与关键词的相关性：命中词数加权求和。产品名权重最高（最能代表条目），
+    规格与品牌次之；大小写不敏感（兼容英文品牌词）。"""
+    name = (r.get("product_name") or "").lower()
+    spec = (r.get("spec") or "").lower()
+    brand = (r.get("brand") or "").lower()
+    score = 0
+    for t in terms:
+        t = t.lower()
+        if t in name:
+            score += 2
+        if t in spec:
+            score += 1
+        if t in brand:
+            score += 1
+    return score
+
+def _rank(rows, terms=()) -> list:
+    """排序：与关键词更相关 > 有价格 > 非汇总行 > 有供应商 > 成交价 > 日期新。
+
+    相关性放最前：兜底检索（关键词扩展/品类）会拉回宽结果集，比价的行未必是
+    用户问的行（如问"清洗胶泵"，涂胶泵有价但不及清洗机相关）；无关键词或全部
+    0 分时退化为原有的比价性排序，行为与旧版一致。
 
     真实库里无价格的子件行（减速机/拖链等）与区域小计行占比很高，不降权会占满
     表格前几行，导致回答看不出重点；先按可比价性排序，模型取前 N 行即最有价值的数据。
     """
     by_date = sorted(rows, key=lambda r: r.get("quote_date") or "", reverse=True)
     return sorted(by_date, key=lambda r: (
+        -_rel_score(r, terms),
         0 if _has_price(r) else 1,
         1 if _is_summary(r) else 0,
         0 if r.get("supplier") else 1,
@@ -193,10 +216,11 @@ def _vocab(conn) -> str:
             f"供应商：{'、'.join(sups)}\n"
             f"项目：{'、'.join(projs)}")
 
-def _keyword_fallback(conn, client, question: str, keyword: str) -> list:
+def _keyword_fallback(conn, client, question: str, keyword: str) -> tuple:
     """关键词 0 命中时的扩展兜底：复合设备名（如"清洗胶泵"）在数据里往往是拆散的
     写法（"清洗机"、"胶管清洗"、"双组份清洗"），整词 LIKE 永远匹配不上。
-    让 LLM 生成库中可能逐字出现的同义/成分词后 OR 重查（多词空格分隔即 OR）。"""
+    让 LLM 生成库中可能逐字出现的同义/成分词后 OR 重查（多词空格分隔即 OR）。
+    返回 (命中行, 扩展词列表)，扩展词供相关性排序使用。"""
     try:
         out = client.chat_json(
             "把搜索关键词扩展为若干个可能逐字出现在采购报价数据中的搜索词："
@@ -207,13 +231,14 @@ def _keyword_fallback(conn, client, question: str, keyword: str) -> list:
         terms = [str(t).strip() for t in (out.get("terms") or []) if str(t).strip()]
     except Exception as e:
         log.warning("关键词扩展兜底失败：%s", e)
-        return []
+        return [], []
     if not terms:
         log.debug("关键词扩展未产出可用词")
-        return []
+        return [], []
     log.info("关键词扩展：%r → %s 后重查", keyword, terms)
-    return [dict(r) for r in retriever.search(
+    rows = [dict(r) for r in retriever.search(
         conn, retriever.QueryFilter(keyword=" ".join(terms)))]
+    return rows, terms
 
 def _category_fallback(conn, client, question: str, cats: list) -> list:
     """0 命中时的品类兜底：让 LLM 把口语品类词归一到库内标准品类后重查。"""
@@ -278,8 +303,10 @@ def answer_question(conn, client, question: str) -> dict:
     f = retriever.filter_from_dict(intent)
     rows = [dict(r) for r in retriever.search(conn, f)]
     log.info("结构化检索命中 %d 条", len(rows))
+    rel_terms = [t for t in re.split(r"\s+", (f.keyword or "").strip()) if t]
     if not rows and f.keyword:  # 关键词兜底：复合词整词匹配不上（拆成分词重查）
-        rows = _keyword_fallback(conn, client, question, f.keyword)
+        rows, kw_terms = _keyword_fallback(conn, client, question, f.keyword)
+        rel_terms += [t for t in kw_terms if t not in rel_terms]
     if not rows:  # 品类兜底：口语词与标准品类不一致（如"激光打码"→"Marking 打码"）
         rows = _category_fallback(conn, client, question, _cats(conn))
     if not rows:  # 语义兜底
@@ -293,7 +320,7 @@ def answer_question(conn, client, question: str) -> dict:
     log.info("检索汇总：%s", stats_txt)
     # 排序 + 去重后再截取：模型拿到的前几行就是最值得展示的数据，它不必自己筛选；
     # 展示前再做一次相关性过滤，剔除兜底检索混入的无关项目行
-    ranked = _dedupe(_rank(rows))
+    ranked = _dedupe(_rank(rows, rel_terms))
     candidates = ranked[:TABLE_ROWS]
     shown = _filter_irrelevant(client, question, candidates)
     if shown:
