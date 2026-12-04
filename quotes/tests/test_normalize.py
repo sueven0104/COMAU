@@ -59,5 +59,5 @@ def test_normalize_category():
     assert normalize_category("7 axis") == "7-Axis"           # 连字符/空格变体
     assert normalize_category("Tool") == "Tooling 工具刀具"    # 语义别名
     assert normalize_category("Other") == "其他"
-    assert normalize_category("Dressing") == "Dressing"       # 管线包独立，不并入修磨器
+    assert normalize_category("Dressing") == "Dressing 管线包"  # 加中文名，仍独立不并入修磨器
     assert normalize_category(None) is None

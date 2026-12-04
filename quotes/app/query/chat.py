@@ -1,4 +1,4 @@
-"""对话编排：意图解析 → SQL 检索 → 语义兜底 → 相关性过滤 → 带溯源汇总。"""
+"""对话编排：意图解析 → SQL 检索 → 关键词扩展兜底 → 品类兜底 → 语义兜底 → 相关性过滤 → 带溯源汇总。"""
 import logging
 from datetime import date
 from statistics import median
@@ -11,7 +11,10 @@ log = logging.getLogger(__name__)
 SYSTEM_INTENT = """把用户关于历史采购/报价的问题转成 JSON 查询条件。字段：
 categories(品类列表), suppliers(供应商列表), projects(项目代号列表),
 date_from, date_to("YYYY-MM-DD"或null), price_status("成交价/本次报价/历史报价/预估价"或null),
-keyword(自由文本关键词或null), metrics(["count","min","max","median","table"]中若干)。
+keyword(自由文本关键词或null；复合设备名词要拆成独立词以空格分隔，如"清洗胶泵"→"清洗 胶泵"，
+因为数据描述里这些词往往是分开出现的，整词匹配会漏掉数据), metrics(["count","min","max","median","table"]中若干)。
+price_status 仅在用户明确说出"成交价/本次报价/历史报价/预估价"等状态词时才设置，
+否则一律 null（不要自行猜测价格状态，否则会漏掉其他状态的数据）。
 今天是{today}。只输出 JSON。
 
 知识库当前可选值（用户口语词必须映射到其中最接近的标准值，
@@ -190,6 +193,28 @@ def _vocab(conn) -> str:
             f"供应商：{'、'.join(sups)}\n"
             f"项目：{'、'.join(projs)}")
 
+def _keyword_fallback(conn, client, question: str, keyword: str) -> list:
+    """关键词 0 命中时的扩展兜底：复合设备名（如"清洗胶泵"）在数据里往往是拆散的
+    写法（"清洗机"、"胶管清洗"、"双组份清洗"），整词 LIKE 永远匹配不上。
+    让 LLM 生成库中可能逐字出现的同义/成分词后 OR 重查（多词空格分隔即 OR）。"""
+    try:
+        out = client.chat_json(
+            "把搜索关键词扩展为若干个可能逐字出现在采购报价数据中的搜索词："
+            "同义词、用途词、部件词、把复合设备名拆开的成分词"
+            "（如\"清洗胶泵\"→\"清洗\"、\"清洗机\"、\"胶泵\"）。"
+            '只输出JSON:{"terms":["..."]}；无合适词则输出空数组。',
+            f"关键词：{keyword}\n问题：{question}")
+        terms = [str(t).strip() for t in (out.get("terms") or []) if str(t).strip()]
+    except Exception as e:
+        log.warning("关键词扩展兜底失败：%s", e)
+        return []
+    if not terms:
+        log.debug("关键词扩展未产出可用词")
+        return []
+    log.info("关键词扩展：%r → %s 后重查", keyword, terms)
+    return [dict(r) for r in retriever.search(
+        conn, retriever.QueryFilter(keyword=" ".join(terms)))]
+
 def _category_fallback(conn, client, question: str, cats: list) -> list:
     """0 命中时的品类兜底：让 LLM 把口语品类词归一到库内标准品类后重查。"""
     if not cats:
@@ -253,6 +278,8 @@ def answer_question(conn, client, question: str) -> dict:
     f = retriever.filter_from_dict(intent)
     rows = [dict(r) for r in retriever.search(conn, f)]
     log.info("结构化检索命中 %d 条", len(rows))
+    if not rows and f.keyword:  # 关键词兜底：复合词整词匹配不上（拆成分词重查）
+        rows = _keyword_fallback(conn, client, question, f.keyword)
     if not rows:  # 品类兜底：口语词与标准品类不一致（如"激光打码"→"Marking 打码"）
         rows = _category_fallback(conn, client, question, _cats(conn))
     if not rows:  # 语义兜底

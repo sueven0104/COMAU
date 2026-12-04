@@ -3,7 +3,7 @@ import re
 
 SEED_CATEGORIES = [
     "7-Axis", "AGV", "Air Chuck", "APC Conveyor", "Arc Welding", "Deburring",
-    "EMS", "Exhaust 除尘", "Hemming 滚边", "Hoist 吊具", "Laser 激光",
+    "Dressing 管线包", "EMS", "Exhaust 除尘", "Hemming 滚边", "Hoist 吊具", "Laser 激光",
     "Marking 打码", "NC Locator", "PE Stamp", "Robot 机器人", "Roller bed 滚床",
     "Room 房体", "Sealing 涂胶", "Tip Dresser 修磨器", "Tool Changer 换枪盘",
     "Vision 视觉", "Welding Gun 焊枪",
@@ -17,8 +17,11 @@ SEED_CATEGORIES = [
 ]
 
 # 2026-11-15 全量审计经用户确认的语义品类别名（归一脚本与入库管道共用）。
-# 注意 Dressing 实为管线包、SIC(华普)≠西刻 等已核实不合并，勿加入。
+# 注意 SIC(华普)≠西刻 等已核实不合并，勿加入。
+# Dressing 实为管线包：2026-11-16 经用户确认改名 Dressing 管线包（仅加中文名，
+# 仍独立品类，不并入修磨器/线缆；纯英文名曾导致意图解析把"管线包"误映射到 Cable 线缆）
 CATEGORY_ALIASES = {
+    "Dressing": "Dressing 管线包",
     "HIP RIP": "RIP/HIP 单元",
     "Roller bed_Roller bed": "Roller bed 滚床",
     "Gun": "Welding Gun 焊枪",

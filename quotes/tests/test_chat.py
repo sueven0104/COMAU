@@ -38,6 +38,25 @@ def test_no_result_falls_back_to_semantic():
     out = chat.answer_question(conn, fake, "机器人第七轴多少钱")
     assert out["matched_count"] >= 1
 
+def test_no_result_falls_back_to_keyword_expansion():
+    conn = _seed()
+    fid = conn.execute("SELECT id FROM source_files").fetchone()[0]
+    db.insert_quote_items(conn, fid, "BAIC", [
+        {"supplier": "SCA", "category": "Sealing 涂胶", "product_name": "涂胶清洗机",
+         "spec": "200L单泵", "brand": None, "model": None, "qty": 1, "unit": "套",
+         "unit_price": 51000.0, "currency": "CNY", "tax_included": True,
+         "price_status": "成交价", "quote_date": "2024-09-13", "terms": None,
+         "source_location": "R3", "confidence": 0.9, "needs_review": 0}])
+    # 整词"清洗胶泵"在数据中不连续出现 → 结构化检索 0 命中，
+    # 关键词扩展兜底拆成"清洗 胶泵"后 OR 命中清洗机条目
+    fake = FakeLLMClient(chat_responses=[
+        dict(INTENT, categories=None, keyword="清洗胶泵"),
+        {"terms": ["清洗", "胶泵"]},
+        "清洗机成交价 51,000 元"])
+    out = chat.answer_question(conn, fake, "清洗胶泵什么价格")
+    assert out["matched_count"] == 1
+    assert out["citations"][0]["source_path"].endswith("盛允.xlsx")
+
 def test_no_result_falls_back_to_category():
     conn = _seed()
     # 意图无命中 -> 品类兜底把口语词归一到库内品类 -> 命中
