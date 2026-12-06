@@ -43,6 +43,98 @@ CREATE TABLE IF NOT EXISTS item_vectors(
   text TEXT NOT NULL,
   vector TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sap_po_files(
+  id INTEGER PRIMARY KEY,
+  path TEXT NOT NULL UNIQUE,
+  file_name TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  purchasing_group TEXT,
+  row_count INTEGER,
+  imported_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sap_po_items(
+  id INTEGER PRIMARY KEY,
+  sap_file_id INTEGER NOT NULL REFERENCES sap_po_files(id) ON DELETE CASCADE,
+  row_no INTEGER,
+  purchase_order TEXT, po_item TEXT,
+  material TEXT, material_desc TEXT,
+  manufacturer TEXT, manufacturer_part_no TEXT,
+  wbs_element TEXT,
+  po_qty REAL, order_unit TEXT,
+  purchasing_group TEXT,
+  vendor_code TEXT, vendor_name TEXT,
+  po_date TEXT, pr_no TEXT, pr_item TEXT,
+  sched_date TEXT, qty_delivered REAL,
+  orig_confirm_date TEXT, confirm_date TEXT,
+  company_code TEXT, plant TEXT, open_qty REAL,
+  requisitioner TEXT, release_status TEXT,
+  net_price REAL, order_value REAL, currency TEXT,
+  delivery_date TEXT, gr_date TEXT, on_time INTEGER,
+  category TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sap_items_file ON sap_po_items(sap_file_id);
+CREATE INDEX IF NOT EXISTS idx_sap_items_vendor ON sap_po_items(vendor_name);
+CREATE INDEX IF NOT EXISTS idx_sap_items_date ON sap_po_items(po_date);
+CREATE INDEX IF NOT EXISTS idx_sap_items_po ON sap_po_items(purchase_order);
+"""
+
+# 统一检索数据源：报价条目 + SAP 采购订单行，字段语义对齐，供问答检索使用。
+# 用子查询而非 VIEW：避免视图依赖阻塞历史库的列迁移（如 DROP COLUMN item_project）。
+ALL_ITEMS_SQL = """
+SELECT
+  'quote' AS origin,
+  'q:' || qi.id AS uid,
+  qi.id AS id,
+  qi.project_code AS project_code,
+  qi.item_project AS item_project,
+  qi.supplier AS supplier,
+  qi.category AS category,
+  qi.product_name AS product_name,
+  qi.spec AS spec,
+  qi.brand AS brand,
+  qi.model AS model,
+  qi.qty AS qty,
+  qi.unit AS unit,
+  qi.unit_price AS unit_price,
+  qi.currency AS currency,
+  qi.tax_included AS tax_included,
+  qi.price_status AS price_status,
+  qi.quote_date AS quote_date,
+  qi.terms AS terms,
+  qi.source_location AS source_location,
+  qi.confidence AS confidence,
+  qi.needs_review AS needs_review,
+  sf.path AS source_path
+FROM quote_items qi
+LEFT JOIN source_files sf ON sf.id = qi.source_file_id
+UNION ALL
+SELECT
+  'sap' AS origin,
+  's:' || s.id AS uid,
+  s.id AS id,
+  'SAP' AS project_code,
+  NULL AS item_project,
+  s.vendor_name AS supplier,
+  s.category AS category,
+  s.material_desc AS product_name,
+  COALESCE(NULLIF(s.manufacturer_part_no, ''), s.material) AS spec,
+  s.manufacturer AS brand,
+  s.material AS model,
+  s.po_qty AS qty,
+  s.order_unit AS unit,
+  s.net_price AS unit_price,
+  s.currency AS currency,
+  0 AS tax_included,          -- PO Net Price 为未税净价
+  '成交价' AS price_status,     -- 已下 PO，按成交价参与比价
+  s.po_date AS quote_date,
+  NULL AS terms,
+  'PO ' || s.purchase_order || '/' || s.po_item || ' 行' || s.row_no AS source_location,
+  1.0 AS confidence,
+  0 AS needs_review,
+  f.path AS source_path
+FROM sap_po_items s
+JOIN sap_po_files f ON f.id = s.sap_file_id
 """
 
 def _migrate_source_files(conn):

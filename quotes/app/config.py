@@ -13,6 +13,7 @@ DEFAULTS = {
     "vision_model": "qwen-vl-max",
     "embed_model": "text-embedding-v3",
     "data_root": "../raw_data/",
+    "sap_root": "../SAP/",
     "db_path": "data/quotes.db",
     "confidence_threshold": 0.7,
     "xlsx_max_rows": 400,
@@ -54,5 +55,6 @@ def load_config(path=None) -> dict:
     cfg["base_url"] = os.environ.get(
         "QUOTES_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1")
     cfg["data_root_abs"] = (ROOT / cfg["data_root"]).resolve()
+    cfg["sap_root_abs"] = (ROOT / cfg["sap_root"]).resolve()
     cfg["db_path_abs"] = (ROOT / cfg["db_path"]).resolve()
     return cfg

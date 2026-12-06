@@ -4,6 +4,8 @@ import re
 from dataclasses import dataclass
 from statistics import median
 
+from .. import db
+
 log = logging.getLogger(__name__)
 
 @dataclass
@@ -28,42 +30,42 @@ def filter_from_dict(d: dict) -> QueryFilter:
         keyword=d.get("keyword") or None)
 
 def _where(f: QueryFilter):
-    # 列名全限定：JOIN source_files 后两表均有 project_code，裸列名会歧义
+    # 统一数据源已把报价与 SAP 采购行对齐，列名全限定避免歧义
     q, args = " WHERE 1=1", []
-    for col, vals in (("LOWER(quote_items.category)", f.categories),
-                      ("LOWER(quote_items.supplier)", f.suppliers)):
+    for col, vals in (("LOWER(v.category)", f.categories),
+                      ("LOWER(v.supplier)", f.suppliers)):
         if vals:
             q += f" AND {col} IN ({','.join('?' * len(vals))})"
             args += [v.lower() for v in vals]
     if f.projects:
         # 条目级真实项目优先，folder 级 project_code 兜底：两者任一命中即可
         vals = [v.lower() for v in f.projects]
-        q += (f" AND (LOWER(COALESCE(quote_items.item_project,'')) IN ({','.join('?' * len(vals))})"
-              f" OR LOWER(quote_items.project_code) IN ({','.join('?' * len(vals))}))")
+        q += (f" AND (LOWER(COALESCE(v.item_project,'')) IN ({','.join('?' * len(vals))})"
+              f" OR LOWER(v.project_code) IN ({','.join('?' * len(vals))}))")
         args += vals + vals
     if f.price_status:
-        q += " AND quote_items.price_status=?"; args.append(f.price_status)
+        q += " AND v.price_status=?"; args.append(f.price_status)
     if f.date_from:
-        q += " AND quote_items.quote_date>=?"; args.append(f.date_from)
+        q += " AND v.quote_date>=?"; args.append(f.date_from)
     if f.date_to:
-        q += " AND quote_items.quote_date<=?"; args.append(f.date_to)
+        q += " AND v.quote_date<=?"; args.append(f.date_to)
     if f.keyword:
         # 多词 keyword 按空格分词 OR 匹配：词可能分布在不同列（如 brand=Fronius + name=CMT）
         terms = [t for t in re.split(r"\s+", f.keyword.strip()) if t] or [f.keyword]
         conds = []
         for t in terms:
-            conds.append("(quote_items.product_name LIKE ? OR quote_items.spec LIKE ? "
-                         "OR quote_items.brand LIKE ?)")
-            args += [f"%{t}%"] * 3
+            # model 承载 SAP 的 Material 物料号，是 SAP 侧最主要的查询入口
+            conds.append("(v.product_name LIKE ? OR v.spec LIKE ? OR v.brand LIKE ? "
+                         "OR v.model LIKE ?)")
+            args += [f"%{t}%"] * 4
         q += " AND (" + " OR ".join(conds) + ")"
     return q, args
 
 def search(conn, f: QueryFilter, limit=200):
     q, args = _where(f)
     rows = conn.execute(
-        "SELECT quote_items.*, source_files.path AS source_path FROM quote_items "
-        "LEFT JOIN source_files ON source_files.id=source_file_id"
-        + q + " ORDER BY quote_date DESC LIMIT ?", (*args, limit)).fetchall()
+        "SELECT v.* FROM (" + db.ALL_ITEMS_SQL + ") v" + q +
+        " ORDER BY v.quote_date DESC LIMIT ?", (*args, limit)).fetchall()
     log.debug("检索条件=%s 命中 %d 条（上限 %d）", f, len(rows), limit)
     return rows
 

@@ -1,8 +1,9 @@
 {
-  "text_model": "qwen3.8-flash",
-  "vision_model": "qwen3.8-flash",
+  "text_model": "deepseek-v4.1-flash-1017",
+  "vision_model": "deepseek-v4.1-flash-1017",
   "embed_model": "text-embedding-v3",
   "data_root": "../raw_data/",
+  "sap_root": "../SAP/",
   "db_path": "data/quotes.db",
   "confidence_threshold": 0.7,
   "workers": 4,

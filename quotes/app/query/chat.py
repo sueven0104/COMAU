@@ -4,6 +4,7 @@ import re
 from datetime import date
 from statistics import median
 
+from .. import db, masking
 from . import retriever
 from .embeddings import semantic_search
 
@@ -13,7 +14,8 @@ SYSTEM_INTENT = """把用户关于历史采购/报价的问题转成 JSON 查询
 categories(品类列表), suppliers(供应商列表), projects(项目代号列表),
 date_from, date_to("YYYY-MM-DD"或null), price_status("成交价/本次报价/历史报价/预估价"或null),
 keyword(自由文本关键词或null；复合设备名词要拆成独立词以空格分隔，如"清洗胶泵"→"清洗 胶泵"，
-因为数据描述里这些词往往是分开出现的，整词匹配会漏掉数据), metrics(["count","min","max","median","table"]中若干)。
+因为数据描述里这些词往往是分开出现的，整词匹配会漏掉数据；SAP 物料号/型号代码原样放入),
+metrics(["count","min","max","median","table"]中若干)。
 price_status 仅在用户明确说出"成交价/本次报价/历史报价/预估价"等状态词时才设置，
 否则一律 null（不要自行猜测价格状态，否则会漏掉其他状态的数据）。
 今天是{today}。只输出 JSON。
@@ -66,6 +68,7 @@ SYSTEM_RELEVANCE = """判断检索行与问题的相关性，找出明显无关�
 TABLE_ROWS = 24   # 喂给模型的行上限：足够挑出前 8 行，同时避免超长 prompt
 ANSWER_ROWS = 8   # 回答中表格行数上限（与 SYSTEM_ANSWER 中的约束保持一致）
 PROD_CLIP = 40    # 产品/规格单元格字数上限：超长配置描述会撑爆表格
+MATERIAL_CLIP = 22  # SAP Material 物料号字数上限
 FILE_CLIP = 24    # 来源文件名字数上限
 SUPPLIER_CLIP = 16  # 供应商字数上限：全称过长会挤占表格宽度
 # 汇总行特征词：这类行是整包/区域合计，单价与单台设备不可比，
@@ -118,12 +121,16 @@ def _fmt_rows(rows) -> tuple:
     跨项目查询时才补"项目"列，单项目查询保持表格精简。
     """
     multi_proj = len({(r.get("item_project") or r.get("project_code")) for r in rows}) > 1
+    show_material = any(r.get("origin") == "sap" for r in rows)
     header = ("项目 | " if multi_proj else "") + \
+        ("物料号 | " if show_material else "") + \
         "供应商 | 产品/规格 | 单价 | 状态·日期 | 来源"
     lines = []
     for r in rows:
         prod = _clip(f"{r.get('product_name') or ''} {r.get('spec') or ''}", PROD_CLIP) or "—"
-        cells = ([(r.get("item_project") or r.get("project_code") or "—")] if multi_proj else []) + [
+        material = _clip(r.get("model"), MATERIAL_CLIP) if r.get("origin") == "sap" else None
+        cells = ([(r.get("item_project") or r.get("project_code") or "—")] if multi_proj else []) + \
+            ([material or "—"] if show_material else []) + [
             _clip(r.get("supplier"), SUPPLIER_CLIP) or "—", prod,
             _fmt_price(r), _fmt_status(r), _fmt_cite(r)]
         lines.append(" | ".join(cells))
@@ -135,6 +142,7 @@ def _rel_score(r, terms) -> int:
     name = (r.get("product_name") or "").lower()
     spec = (r.get("spec") or "").lower()
     brand = (r.get("brand") or "").lower()
+    model = (r.get("model") or "").lower()  # SAP Material 物料号
     score = 0
     for t in terms:
         t = t.lower()
@@ -144,6 +152,8 @@ def _rel_score(r, terms) -> int:
             score += 1
         if t in brand:
             score += 1
+        if t in model:
+            score += 2
     return score
 
 def _rank(rows, terms=()) -> list:
@@ -187,7 +197,9 @@ def _stats_text(rows) -> str:
     """
     priced = [r for r in rows if _has_price(r) and not _is_summary(r)]
     sups = len({r.get("supplier") for r in rows if r.get("supplier")})
-    head = f"命中 {len(rows)} 条（供应商 {sups} 家）"
+    sap_n = sum(1 for r in rows if r.get("origin") == "sap")
+    head = (f"命中 {len(rows)} 条（供应商 {sups} 家"
+            f"{'，SAP 采购 ' + str(sap_n) + ' 条' if sap_n else ''}）")
     if not priced:
         return head + "；无可比价的设备单价"
     prices = [r["unit_price"] for r in priced]
@@ -209,9 +221,11 @@ def _vocab(conn) -> str:
     cats = [r[0] for r in conn.execute(
         "SELECT DISTINCT category FROM quote_items WHERE category IS NOT NULL")]
     sups = [r[0] for r in conn.execute(
-        "SELECT DISTINCT supplier FROM quote_items WHERE supplier IS NOT NULL")]
+        "SELECT DISTINCT supplier FROM (" + db.ALL_ITEMS_SQL + ") v "
+        "WHERE supplier IS NOT NULL")]
     projs = [r[0] for r in conn.execute(
-        "SELECT DISTINCT COALESCE(NULLIF(item_project,''), project_code) FROM quote_items")]
+        "SELECT DISTINCT COALESCE(NULLIF(item_project,''), project_code) "
+        "FROM (" + db.ALL_ITEMS_SQL + ") v")]
     return (f"品类：{'、'.join(cats)}\n"
             f"供应商：{'、'.join(sups)}\n"
             f"项目：{'、'.join(projs)}")
@@ -294,7 +308,9 @@ def _filter_irrelevant(client, question: str, cands: list) -> list:
         log.info("相关性过滤：展示前剔除 %d 条无关行", len(cands) - len(kept))
     return kept
 
-def answer_question(conn, client, question: str) -> dict:
+def answer_question(conn, client, question: str, on_delta=None, on_meta=None) -> dict:
+    """回答问题。on_delta 流式回调答案增量；on_meta 在检索完成、生成开始前
+    回调命中数与溯源信息，便于前端提前展示表格和溯源按钮。"""
     log.info("收到提问：%s", question)
     intent = client.chat_json(
         SYSTEM_INTENT.format(today=date.today().isoformat(), vocab=_vocab(conn)),
@@ -316,6 +332,9 @@ def answer_question(conn, client, question: str) -> dict:
         except Exception as e:
             log.warning("语义检索失败：%s", e)
             rows = []
+    # 最终结果统一脱敏：统计、排序、表格与模型输入都基于脱敏后的值，
+    # 避免回答里混入真实价格或完整供应商名称
+    rows = masking.mask_rows(rows)
     stats_txt = _stats_text(rows)
     log.info("检索汇总：%s", stats_txt)
     # 排序 + 去重后再截取：模型拿到的前几行就是最值得展示的数据，它不必自己筛选；
@@ -331,15 +350,23 @@ def answer_question(conn, client, question: str) -> dict:
                       f"{header}\n{table}")
     else:
         data_block = "检索结果：无"
-    answer = client.chat(
-        SYSTEM_ANSWER,
-        f"问题：{question}\n统计：{stats_txt}\n"
-        f"表格最多 {ANSWER_ROWS} 行。\n{data_block}")
+    result_meta = {"matched_count": len(rows),
+                   "citations": [{"item_id": r["id"],
+                                  "source_path": r.get("source_path"),
+                                  "source_location": r.get("source_location")}
+                                 for r in shown[:ANSWER_ROWS]]}
+    if on_meta:
+        on_meta(result_meta)
+    answer_prompt = (f"问题：{question}\n统计：{stats_txt}\n"
+                     f"表格最多 {ANSWER_ROWS} 行。\n{data_block}")
+    if on_delta is None:
+        answer = client.chat(SYSTEM_ANSWER, answer_prompt)
+    else:
+        parts = []
+        for piece in client.chat_stream(SYSTEM_ANSWER, answer_prompt):
+            parts.append(piece)
+            on_delta(piece)
+        answer = "".join(parts)
     log.info("回答完成：命中 %d 条，展示 %d 行，回答 %d 字",
              len(rows), len(shown), len(answer or ""))
-    return {"answer": answer,
-            "matched_count": len(rows),
-            "citations": [{"item_id": r["id"],
-                           "source_path": r.get("source_path"),
-                           "source_location": r.get("source_location")}
-                          for r in shown[:ANSWER_ROWS]]}
+    return {"answer": answer, **result_meta}

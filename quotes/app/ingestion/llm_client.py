@@ -77,6 +77,31 @@ class LLMClient:
                   model, len(out or ""), time.perf_counter() - t0)
         return out
 
+    def chat_stream(self, system: str, user: str):
+        """流式生成：逐段 yield 文本增量，供 SSE 推送使用。"""
+        t0 = time.perf_counter()
+        total = 0
+        try:
+            resp = self.client.chat.completions.create(
+                model=self.text_model, temperature=0,
+                extra_body={"enable_thinking": False},
+                messages=[{"role": "system", "content": system},
+                          {"role": "user", "content": user}],
+                stream=True)
+            for chunk in resp:
+                if not chunk.choices:
+                    continue
+                text = getattr(chunk.choices[0].delta, "content", None)
+                if text:
+                    total += len(text)
+                    yield text
+        except Exception as e:
+            log.error("LLM 流式调用失败 model=%s（耗时 %.1fs）：%s",
+                      self.text_model, time.perf_counter() - t0, e)
+            raise
+        log.debug("LLM 流式响应 model=%s 输出 %d 字符 耗时 %.1fs",
+                  self.text_model, total, time.perf_counter() - t0)
+
     def chat_json(self, system: str, user: str, images=None) -> dict:
         try:
             return parse_json_loose(self.chat(system, user, images))
@@ -106,6 +131,11 @@ class FakeLLMClient:
 
     def chat(self, system, user, images=None):
         return str(self._pop())
+
+    def chat_stream(self, system, user, images=None):
+        text = str(self._pop())
+        for i in range(0, len(text), 8):
+            yield text[i:i + 8]
 
     def chat_json(self, system, user, images=None):
         r = self._pop()
