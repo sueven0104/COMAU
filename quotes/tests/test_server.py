@@ -38,9 +38,10 @@ def test_chat_endpoint(monkeypatch, tmp_path):
 
 def test_query_llm_splits_chat_and_embed(monkeypatch):
     from app.ingestion.llm_client import SplitLLMClient
+    # api_key 显式补齐：测试不依赖本机 .env，无 .env 的机器（新克隆/CI）也能跑
     monkeypatch.setattr(server, "CFG", dict(server.CFG, query_model="local-model",
         query_base_url="http://localhost:11434/v1", query_api_key="ollama",
-        query_extra_body={"reasoning_effort": "none"}))
+        query_extra_body={"reasoning_effort": "none"}, api_key="test-key"))
     monkeypatch.setattr(server, "_QUERY_LLM", None)
     monkeypatch.setattr(server, "_LLM", None)
     client = server.get_query_llm()
