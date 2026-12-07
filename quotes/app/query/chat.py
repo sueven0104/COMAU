@@ -236,10 +236,12 @@ def _keyword_fallback(conn, client, question: str, keyword: str) -> tuple:
     让 LLM 生成库中可能逐字出现的同义/成分词后 OR 重查（多词空格分隔即 OR）。
     返回 (命中行, 扩展词列表)，扩展词供相关性排序使用。"""
     try:
+        # 限定数量与字数：开放式枚举下本地小模型（temperature=0）会无限生成直至撑满上下文
         out = client.chat_json(
             "把搜索关键词扩展为若干个可能逐字出现在采购报价数据中的搜索词："
             "同义词、用途词、部件词、把复合设备名拆开的成分词"
             "（如\"清洗胶泵\"→\"清洗\"、\"清洗机\"、\"胶泵\"）。"
+            "最多 8 个，每个不超过 6 个字。"
             '只输出JSON:{"terms":["..."]}；无合适词则输出空数组。',
             f"关键词：{keyword}\n问题：{question}")
         terms = [str(t).strip() for t in (out.get("terms") or []) if str(t).strip()]
