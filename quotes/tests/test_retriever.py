@@ -26,6 +26,19 @@ def test_filter_from_dict_ignores_garbage():
     assert f.categories == ["7-axis"] and f.date_from == "2026-01-01"
     assert f.suppliers is None
 
+def test_filter_from_dict_normalizes_llm_shapes():
+    # 小模型偶尔不按约定类型输出：keyword 给数组、列表字段给单个字符串、标量给数组
+    f = retriever.filter_from_dict({"categories": "7-Axis", "keyword": ["桁架", " 机械手 ", ""],
+                                    "price_status": ["本次报价"], "date_from": []})
+    assert f.categories == ["7-Axis"]
+    assert f.keyword == "桁架 机械手"
+    assert f.price_status == "本次报价" and f.date_from is None
+    assert retriever.filter_from_dict({"keyword": "七轴"}).keyword == "七轴"
+    assert retriever.filter_from_dict({"keyword": []}).keyword is None
+    rows = retriever.search(_seed(), retriever.filter_from_dict(
+        {"categories": ["7-Axis"], "keyword": ["盛允", "11.5m"]}))
+    assert [r["supplier"] for r in rows] == ["盛允"]
+
 def test_search_case_insensitive_and_dates():
     conn = _seed()
     f = retriever.QueryFilter(categories=["7-AXIS"])

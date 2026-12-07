@@ -19,15 +19,31 @@ class QueryFilter:
     keyword: str = None
 
 def filter_from_dict(d: dict) -> QueryFilter:
+    def clean(v):
+        # 模型偶尔不按约定类型输出（标量给数组、keyword 给词列表），统一归一成去空白的字符串或 None
+        if v is None:
+            return None
+        if isinstance(v, list):
+            v = v[0] if v else None
+            if v is None:
+                return None
+        return str(v).strip() or None
+
     def lst(k):
         v = d.get(k)
-        return [str(x) for x in v] if isinstance(v, list) and v else None
+        v = [v] if isinstance(v, str) else v
+        if not isinstance(v, list):
+            return None
+        return [c for c in (clean(x) for x in v) if c] or None
+
+    kw = d.get("keyword")
+    if isinstance(kw, list):  # 词数组拼成空格分隔串，_where 按词 OR 匹配
+        kw = " ".join(c for c in (clean(x) for x in kw) if c)
     return QueryFilter(
         categories=lst("categories"), suppliers=lst("suppliers"),
-        projects=lst("projects"), date_from=d.get("date_from") or None,
-        date_to=d.get("date_to") or None,
-        price_status=d.get("price_status") or None,
-        keyword=d.get("keyword") or None)
+        projects=lst("projects"), date_from=clean(d.get("date_from")),
+        date_to=clean(d.get("date_to")), price_status=clean(d.get("price_status")),
+        keyword=clean(kw))
 
 def _where(f: QueryFilter):
     # 统一数据源已把报价与 SAP 采购行对齐，列名全限定避免歧义
