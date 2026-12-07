@@ -1,3 +1,5 @@
 # bat 必须保持 CRLF + ANSI(GBK) 编码，cmd 才能正确解析中文
 *.bat text eol=crlf working-tree-encoding=GBK
 *.cmd text eol=crlf working-tree-encoding=GBK
+# shell 脚本必须保持 LF，否则 macOS/Linux 上会报 bad interpreter
+*.sh text eol=lf

@@ -7,6 +7,8 @@
 quotes/data/
 quotes/wheels/
 quotes/quotes.egg-info/
+quotes/.venv/
+**/.DS_Store
 quotes/__pycache__/
 **/__pycache__/
 *.pyc
