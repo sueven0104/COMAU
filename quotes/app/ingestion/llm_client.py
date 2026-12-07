@@ -46,11 +46,20 @@ class LLMClient:
         timeout = int(os.environ.get("QUOTES_REQUEST_TIMEOUT", self.REQUEST_TIMEOUT))
         self.client = OpenAI(base_url=cfg["base_url"], api_key=cfg["api_key"],
                              timeout=timeout, max_retries=1)
+        # embedding 可指向另一套端点（如本地向量模型）；索引构建与查询向量都走它，保证同一向量空间
+        self.embed_client = self.client
+        if cfg.get("embed_base_url"):
+            self.embed_client = OpenAI(base_url=cfg["embed_base_url"],
+                                       api_key=cfg.get("embed_api_key") or cfg["api_key"],
+                                       timeout=timeout, max_retries=1)
         self.text_model = cfg["text_model"]
         self.vision_model = cfg["vision_model"]
         self.embed_model = cfg["embed_model"]
-        log.info("LLM 客户端就绪：text=%s vision=%s embed=%s base_url=%s",
-                 self.text_model, self.vision_model, self.embed_model, cfg["base_url"])
+        # 关闭思考模式的字段因服务商而异：DashScope 用 enable_thinking，Ollama 用 reasoning_effort
+        self.chat_extra_body = cfg.get("chat_extra_body") or {"enable_thinking": False}
+        log.info("LLM 客户端就绪：text=%s vision=%s embed=%s base_url=%s%s",
+                 self.text_model, self.vision_model, self.embed_model, cfg["base_url"],
+                 f" embed_base_url={cfg['embed_base_url']}" if cfg.get("embed_base_url") else "")
 
     def chat(self, system: str, user: str, images=None) -> str:
         content = [{"type": "text", "text": user}]
@@ -65,7 +74,7 @@ class LLMClient:
         try:
             resp = self.client.chat.completions.create(
                 model=model, temperature=0,
-                extra_body={"enable_thinking": False},  # 思考模型关闭思考，加快抽取
+                extra_body=self.chat_extra_body,  # 思考模型关闭思考，加快抽取
                 messages=[{"role": "system", "content": system},
                           {"role": "user", "content": content}])
         except Exception as e:
@@ -84,7 +93,7 @@ class LLMClient:
         try:
             resp = self.client.chat.completions.create(
                 model=self.text_model, temperature=0,
-                extra_body={"enable_thinking": False},
+                extra_body=self.chat_extra_body,
                 messages=[{"role": "system", "content": system},
                           {"role": "user", "content": user}],
                 stream=True)
@@ -112,8 +121,25 @@ class LLMClient:
     def embed(self, texts) -> list:
         items = list(texts)
         log.debug("embedding %d 段文本 model=%s", len(items), self.embed_model)
-        resp = self.client.embeddings.create(model=self.embed_model, input=items)
+        resp = self.embed_client.embeddings.create(model=self.embed_model, input=items)
         return [d.embedding for d in resp.data]
+
+class SplitLLMClient:
+    """对话与 embedding 分走两个客户端：查询模型与建库模型不同时，向量仍须由建库模型生成。"""
+    def __init__(self, chat: LLMClient, embed: LLMClient):
+        self.chat_client, self.embed_client = chat, embed
+
+    def chat(self, system: str, user: str, images=None) -> str:
+        return self.chat_client.chat(system, user, images)
+
+    def chat_stream(self, system: str, user: str):
+        return self.chat_client.chat_stream(system, user)
+
+    def chat_json(self, system: str, user: str, images=None) -> dict:
+        return self.chat_client.chat_json(system, user, images)
+
+    def embed(self, texts) -> list:
+        return self.embed_client.embed(texts)
 
 class FakeLLMClient:
     """测试替身：按顺序弹出预设响应；Exception 实例则抛出。"""

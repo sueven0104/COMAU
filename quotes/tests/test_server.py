@@ -30,11 +30,25 @@ def test_chat_endpoint(monkeypatch, tmp_path):
     _seed(conn)
     fake = FakeLLMClient(chat_responses=[
         {"categories": ["7-Axis"]}, "七轴成交价100元 [来源:a.xlsx R2]"])
-    monkeypatch.setattr(server, "get_llm", lambda: fake)
+    monkeypatch.setattr(server, "get_query_llm", lambda: fake)
     r = tc.post("/api/chat", json={"question": "七轴价格"})
     assert r.status_code == 200
     body = r.json()
     assert "100" in body["answer"] and body["matched_count"] == 1
+
+def test_query_llm_splits_chat_and_embed(monkeypatch):
+    from app.ingestion.llm_client import SplitLLMClient
+    monkeypatch.setattr(server, "CFG", dict(server.CFG, query_model="local-model",
+        query_base_url="http://localhost:11434/v1", query_api_key="ollama",
+        query_extra_body={"reasoning_effort": "none"}))
+    monkeypatch.setattr(server, "_QUERY_LLM", None)
+    monkeypatch.setattr(server, "_LLM", None)
+    client = server.get_query_llm()
+    assert isinstance(client, SplitLLMClient)
+    assert client.chat_client.text_model == "local-model"
+    assert str(client.chat_client.client.base_url).rstrip("/") == "http://localhost:11434/v1"
+    assert client.chat_client.chat_extra_body == {"reasoning_effort": "none"}
+    assert client.embed_client is server.get_llm() and server.get_llm().text_model != "local-model"
 
 def test_inquiry_upload_and_draft(monkeypatch, tmp_path):
     tc, conn = _client(monkeypatch, tmp_path)

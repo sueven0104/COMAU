@@ -54,6 +54,15 @@ def load_config(path=None) -> dict:
     log.debug("API 密钥%s", "已从环境变量读取" if cfg["api_key"] else "未设置（QUOTES_API_KEY）")
     cfg["base_url"] = os.environ.get(
         "QUOTES_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1")
+    # 对话查询与 embedding 可各自指向一套端点（如本地模型服务）；未设置时与建库共用同一客户端。
+    # 注意：向量索引与查询向量必须出自同一 embed_model，换模型后需清空 item_vectors 重建
+    cfg["query_model"] = os.environ.get("QUOTES_QUERY_MODEL", "")
+    cfg["query_base_url"] = os.environ.get("QUOTES_QUERY_BASE_URL", "")
+    cfg["query_api_key"] = os.environ.get("QUOTES_QUERY_API_KEY", "")
+    extra = os.environ.get("QUOTES_QUERY_EXTRA_BODY", "").strip()
+    cfg["query_extra_body"] = json.loads(extra) if extra else None
+    cfg["embed_base_url"] = os.environ.get("QUOTES_EMBED_BASE_URL", "")
+    cfg["embed_api_key"] = os.environ.get("QUOTES_EMBED_API_KEY", "")
     cfg["data_root_abs"] = (ROOT / cfg["data_root"]).resolve()
     cfg["sap_root_abs"] = (ROOT / cfg["sap_root"]).resolve()
     cfg["db_path_abs"] = (ROOT / cfg["db_path"]).resolve()

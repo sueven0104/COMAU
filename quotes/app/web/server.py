@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from .. import db, masking
 from ..config import load_config
-from ..ingestion.llm_client import LLMClient, LLMError
+from ..ingestion.llm_client import LLMClient, LLMError, SplitLLMClient
 from ..logsetup import setup_logging
 from ..relpath import resolve_relative, to_relative
 from ..query import chat as chat_mod
@@ -27,9 +27,9 @@ logger = logging.getLogger(__name__)
 app = FastAPI(title="AI 报价查询系统")
 CFG = load_config()
 setup_logging()
-logger.info("服务初始化：db=%s text=%s vision=%s embed=%s",
+logger.info("服务初始化：db=%s text=%s vision=%s embed=%s query=%s",
             CFG["db_path_abs"], CFG["text_model"], CFG["vision_model"],
-            CFG["embed_model"])
+            CFG["embed_model"], CFG["query_model"] or CFG["text_model"])
 
 # 内存态：batch_id -> (lines, matches)
 BATCHES = {}
@@ -51,6 +51,19 @@ def get_llm():
     if _LLM is None:
         _LLM = LLMClient(CFG)
     return _LLM
+
+_QUERY_LLM = None
+
+def get_query_llm():
+    """对话查询客户端：配置了 query_model 则对话走该模型，embedding 仍走 get_llm()。"""
+    global _QUERY_LLM
+    if CFG["query_model"] and _QUERY_LLM is None:
+        qcfg = dict(CFG, text_model=CFG["query_model"],
+                    base_url=CFG["query_base_url"] or CFG["base_url"],
+                    api_key=CFG["query_api_key"] or CFG["api_key"],
+                    chat_extra_body=CFG["query_extra_body"])
+        _QUERY_LLM = SplitLLMClient(LLMClient(qcfg), embed=get_llm())
+    return _QUERY_LLM or get_llm()
 
 class ChatIn(BaseModel):
     question: str
@@ -75,7 +88,7 @@ def api_chat(body: ChatIn):
         raise HTTPException(400, "问题不能为空")
     t0 = time.perf_counter()
     try:
-        out = chat_mod.answer_question(get_conn(), get_llm(), body.question)
+        out = chat_mod.answer_question(get_conn(), get_query_llm(), body.question)
         # 溯源路径一律返回 raw_data 相对路径（库内存的是建库机的绝对路径）
         for c in out.get("citations", []):
             c["source_path"] = to_relative(c.get("source_path") or "",
@@ -111,7 +124,7 @@ def api_chat_stream(body: ChatIn):
     def worker():
         try:
             out = chat_mod.answer_question(
-                get_conn(), get_llm(), body.question,
+                get_conn(), get_query_llm(), body.question,
                 on_delta=lambda text: events.put(("delta", text)),
                 # 检索完成即推送命中数和溯源，前端可先渲染溯源按钮
                 on_meta=lambda meta: events.put(("meta", rel_paths(meta))))

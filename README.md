@@ -45,6 +45,12 @@
 
 > 手动启动方式：`python -m uvicorn app.web.server:app --port 8000`
 
+**macOS / Linux**：在 `quotes/` 目录执行 `./start.sh`（可跟端口号，默认 8000），流程与 `start.bat` 相同：校验 `.env`、数据库、依赖 → 清理旧实例 → 启动服务 → 自动打开浏览器；`Ctrl+C` 停止。脚本优先使用项目内的 `.venv`，首次使用先创建：
+
+```
+python3 -m venv .venv && .venv/bin/pip install -e .
+```
+
 ---
 
 ## 四、界面怎么用
@@ -143,6 +149,9 @@
 |---|---|
 | `QUOTES_API_KEY` | 模型 API Key（必填） |
 | `QUOTES_BASE_URL` | 模型服务地址（可选） |
+| `QUOTES_QUERY_MODEL` / `QUOTES_QUERY_BASE_URL` / `QUOTES_QUERY_API_KEY` | 查询对话单独使用的模型与端点（可选，如本地 LM Studio；建库、清单匹配仍走上面的模型） |
+| `QUOTES_QUERY_EXTRA_BODY` | 查询对话附带的请求体 JSON（可选；qwen3.5 关闭思考填 `{"reasoning_effort":"none"}`） |
+| `QUOTES_EMBED_MODEL` / `QUOTES_EMBED_BASE_URL` / `QUOTES_EMBED_API_KEY` | 向量模型及其端点（可选，如本地 LM Studio）；索引构建与语义检索都用它，换模型需清空 `item_vectors` 重建 |
 | `QUOTES_LOG_LEVEL` | 日志级别，排查问题时设 `DEBUG`（可选） |
 | `QUOTES_LOG_FILE` | 额外日志文件路径（可选） |
 
@@ -165,7 +174,8 @@
 
 ```
 quotes/
-├── start.bat              ← 双击启动
+├── start.bat              ← 双击启动（Windows）
+├── start.sh               ← 终端启动（macOS / Linux）
 ├── .env                   ← 你的密钥（不进 git）
 ├── config.json            ← 系统配置
 ├── data/
