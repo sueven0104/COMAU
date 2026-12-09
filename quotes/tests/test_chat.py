@@ -258,3 +258,41 @@ def test_supplier_comparison_keeps_separate_groups(monkeypatch):
     result = chat.answer_question(conn, fake, "七轴各家供应商报价对比")
     assert {group["supplier"]: group["min"]["amount"]
             for group in result["price_summaries"]} == {"盛允": 100, "另一供应商": 300}
+
+
+def test_median_sources_include_both_displayed_amounts(monkeypatch):
+    monkeypatch.setattr(chat.masking, "_enabled", False)
+    conn = _seed()
+    fid = conn.execute("SELECT id FROM source_files").fetchone()["id"]
+    db.insert_quote_items(conn, fid, "BAIC", [
+        {"supplier": "另一供应商", "category": "7-Axis", "product_name": "另一套七轴",
+         "unit_price": 300, "currency": "CNY", "tax_included": True, "unit": "套",
+         "source_location": "R2"}
+    ])
+    client = FakeLLMClient(chat_responses=[dict(INTENT, metrics=["median"]), {"irrelevant": []},
+                                          "按报价记录核对。"])
+    result = chat.answer_question(conn, client, "七轴中位价")
+    middle = result["price_summaries"][0]["median"]
+    assert middle["amount"] == 200
+    assert [source["amount"] for source in middle["sources"]] == [100, 300]
+    assert middle["sources"][1]["source_location"] == "R2"
+    assert middle["sources"][1]["product"] == "另一套七轴"
+
+
+def test_followup_removes_only_project_and_reuses_other_filters(monkeypatch):
+    monkeypatch.setattr(chat.masking, "_enabled", False)
+    conn = _seed()
+    intent = dict(INTENT, projects=["BAIC"], keyword="七轴", date_from="2026-01-01")
+    first = chat.answer_question(conn, FakeLLMClient(chat_responses=[intent, "核对配置。"]), "项目报价")
+    action, deal = first["followups"]
+    assert action["query"] == {
+        "categories": ["7-Axis"], "keyword": "七轴", "date_from": "2026-01-01", "metrics": ["table"]
+    }
+    assert deal["query"]["projects"] == ["BAIC"]
+    assert deal["query"]["price_status"] == "成交价"
+    result = chat.answer_question(conn, FakeLLMClient(chat_responses=["核对配置。"]),
+                                  action["label"], explicit_query=action["query"])
+    assert result["matched_count"] == 1
+    assert result["query_filters"] == {
+        "categories": ["7-Axis"], "keyword": "七轴", "date_from": "2026-01-01"
+    }
