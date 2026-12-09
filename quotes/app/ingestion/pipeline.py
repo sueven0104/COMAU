@@ -1,6 +1,7 @@
 """建库管道编排：扫描→解析→抽取→关联邮件条款→入库（幂等/断点续跑/复核报告）。"""
 import argparse
 import csv
+import hashlib
 import json
 import logging
 import re
@@ -113,6 +114,8 @@ def prune_missing_files(conn, root, review_rows, n_scanned=None):
         if not Path(p).exists():
             with conn:
                 conn.execute("DELETE FROM source_files WHERE path=?", (p,))
+                conn.execute("DELETE FROM pending_quote_chunks WHERE path=?", (p,))
+                conn.execute("DELETE FROM previous_quote_versions WHERE path=?", (p,))
             review_rows.append([p, "PRUNE", "源文件已不在磁盘，库内数据已删除"])
             n_pruned += 1
             log.info("prune 删除失存源文件：%s", p)
@@ -162,6 +165,83 @@ def _linked_email(rec, by_hash, names, messages):
     return None, "多封邮件含相同附件，无法唯一确定条款来源"
 
 
+def _published_chunks(conn, path):
+    return [(dict(source), [dict(item) for item in conn.execute(
+        "SELECT * FROM quote_items WHERE source_file_id=? ORDER BY id", (source["id"],))], None)
+            for source in conn.execute(
+                "SELECT * FROM source_files WHERE path=? ORDER BY chunk_index", (path,))]
+
+
+def _remember_previous(conn, path, chunks):
+    conn.execute("INSERT OR REPLACE INTO previous_quote_versions VALUES(?,?)",
+                 (path, json.dumps(chunks, ensure_ascii=False)))
+
+
+def _replace_published(conn, path, chunks):
+    for record, items, supplier in chunks:
+        source_id = db.upsert_source_file(conn, record)
+        db.delete_items_for_file(conn, source_id)
+        db.insert_quote_items(conn, source_id, record["project_code"], items)
+        if supplier:
+            conn.execute("INSERT OR IGNORE INTO suppliers(name) VALUES(?)", (supplier,))
+    db.delete_extra_chunks(conn, path, len(chunks))
+
+
+def rollback_quote_file(conn, path):
+    """交换当前版本与上一发布版本，单文件原子操作。"""
+    with conn:
+        # 先获取写锁，避免回滚与另一次发布之间交换了不同的版本。
+        previous = conn.execute(
+            "UPDATE previous_quote_versions SET payload=payload WHERE path=? RETURNING payload",
+            (path,)).fetchone()
+        if not previous:
+            raise ValueError("该文件没有可回退的版本")
+        chunks = json.loads(previous[0])
+        _remember_previous(conn, path, _published_chunks(conn, path))
+        _replace_published(conn, path, chunks)
+        conn.execute("DELETE FROM pending_quote_chunks WHERE path=?", (path,))
+
+
+
+def _stage_chunk(conn, source, items, supplier, revision):
+    """持久化已完成的分片，在完整版本就绪时原子替换可检索版本。"""
+    path, index, total = (source[k] for k in ("path", "chunk_index", "chunk_total"))
+    with conn:
+        conn.execute(
+            "INSERT INTO pending_quote_chunks VALUES(?,?,?,?,?) "
+            "ON CONFLICT(path, revision, chunk_index) DO UPDATE SET payload=excluded.payload",
+            (path, revision, index, total,
+             json.dumps((source, items, supplier), ensure_ascii=False)))
+        pending = conn.execute(
+            "SELECT chunk_index,payload FROM pending_quote_chunks "
+            "WHERE path=? AND revision=? AND chunk_total=? ORDER BY chunk_index",
+            (path, revision, total)).fetchall()
+        if [r["chunk_index"] for r in pending] != list(range(total)):
+            return None
+        chunks = [json.loads(r["payload"]) for r in pending]
+        if scanner.file_hash(Path(path)) != source["content_hash"]:
+            raise ValueError("抽取过程中源文件发生变更，保留已发布版本")
+        item_count = sum(len(chunk_items) for _, chunk_items, _ in chunks)
+        if not item_count and conn.execute(
+            "SELECT 1 FROM quote_items qi JOIN source_files sf ON sf.id=qi.source_file_id "
+            "WHERE sf.path=? LIMIT 1", (path,)).fetchone():
+            raise ValueError("重导未抽取到任何报价，保留已发布版本")
+        previous = _published_chunks(conn, path)
+        comparable_keys = ("content_hash", "project_code", "email_subject", "email_from",
+                           "email_date", "email_body", "chunk_index", "chunk_total")
+        previous_keys = [tuple(record[k] for k in comparable_keys) for record, _, _ in previous]
+        current_keys = [tuple(record[k] for k in comparable_keys) for record, _, _ in chunks]
+        if previous_keys == current_keys:
+            conn.execute("DELETE FROM pending_quote_chunks WHERE path=? AND revision=?",
+                         (path, revision))
+            return None
+        if previous:
+            _remember_previous(conn, path, previous)
+        _replace_published(conn, path, chunks)
+        conn.execute("DELETE FROM pending_quote_chunks WHERE path=?", (path,))
+        return item_count
+
+
 def run_ingestion(root, conn, client, report_path, workers=1,
                   payload_max_chars=PAYLOAD_MAX_CHARS, xlsx_max_rows=400,
                   xlsx_chunk_rows=220, xlsx_chunk_chars=30_000, prune=False,
@@ -205,7 +285,7 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                 email_meta = linked.get(rec.path)
             truncated = len(payload) > payload_max_chars
             if truncated:
-                payload = payload[:payload_max_chars]
+                return {"rec": rec, "unit": unit, "label": label, "truncated": True}
             out = extract_from_payload(client, label, payload,
                                        images=images,
                                        known_categories=known_categories,
@@ -213,7 +293,7 @@ def run_ingestion(root, conn, client, report_path, workers=1,
             log.info("[%d] 完成 %s：抽取 %d 条，耗时 %.1fs",
                      work_idx, label, len(out["items"]), time.perf_counter() - t0)
             return {"rec": rec, "unit": unit, "label": label, "out": out,
-                    "email_meta": email_meta, "truncated": truncated}
+                    "email_meta": email_meta}
         except Exception as e:  # 断点续跑：单单元失败记录后继续，不中断整体
             log.error("[%d] 处理失败 %s（耗时 %.1fs）：%s",
                       work_idx, name, time.perf_counter() - t0, e)
@@ -252,48 +332,39 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                                     f"{Path(rec.path).name}：{str(e)[:200]}"])
                 return None
 
-        def _enqueue(rec):
-            """把一个待处理文件拆成工作单元入队。xlsx 在主线程构建（分片续跑需知片数）；
-            pdf/图片单元在线程内构建（渲染页图耗时，保持并行）。"""
-            if rec.file_type == ".xlsx":
-                units = _xlsx_units_or_report(rec)
-                if units is None:
-                    return
-                for u in units:
-                    todo.append((rec, u, len(todo) + 1))
-            else:
-                todo.append((rec, None, len(todo) + 1))
-
+        revisions = {}
         for rec in records:
-            done = db.chunks_for_file(conn, rec.path, rec.content_hash)
             email = linked.get(rec.path)
-            if done and (email or rec.path in review_links):
-                expected = (email.subject, email.sender, email.date, email.body or None) if email else (None,) * 4
-                columns = ("email_subject", "email_from", "email_date", "email_body")
+            expected = ((email.subject, email.sender, email.date, email.body or None)
+                        if email else (None,) * 4)
+            columns = ("email_subject", "email_from", "email_date", "email_body")
+            done = db.chunks_for_file(conn, rec.path, rec.content_hash)
+            if rec.file_type != ".msg":
                 done = [chunk for chunk in done if tuple(chunk[k] for k in columns) == expected]
-            if done:
-                n_total = done[0]["chunk_total"]
-                have = {r["chunk_index"] for r in done}
-                if have >= set(range(n_total)):
-                    n_unchanged += 1  # 幂等：该哈希下所有片已完成
-                    log.debug("内容未变化，跳过 %s", rec.path)
-                    continue
-                if rec.file_type == ".xlsx":  # 同版本部分片缺失 → 只补缺的片
-                    units = _xlsx_units_or_report(rec)
-                    if units is None:
-                        continue
-                    for u in units:
-                        if u.chunk_index not in have:
-                            todo.append((rec, u, len(todo) + 1))
-                    continue
-                # 非 xlsx 理论上片齐全，缺失则全量重跑
-                _enqueue(rec)
+            if done and {r["chunk_index"] for r in done} == set(range(done[0]["chunk_total"])):
+                n_unchanged += 1
                 continue
             if rec.file_type in SKIP_TYPES:
                 review_rows.append([rec.path, "SKIP", "v1 暂不支持该格式，请人工处理"])
-                log.info("暂不支持格式，跳过 %s", rec.path)
                 continue
-            _enqueue(rec)
+            version_inputs = (rec.content_hash, rec.project_code, expected, aliases,
+                              payload_max_chars, xlsx_max_rows, xlsx_chunk_rows,
+                              xlsx_chunk_chars, force_vision)
+            revision = hashlib.sha256(json.dumps(version_inputs, sort_keys=True).encode()).hexdigest()
+            revisions[rec.path] = revision
+            if rec.file_type == ".xlsx":
+                units = _xlsx_units_or_report(rec)
+                if units is None:
+                    continue
+                staged = {r[0] for r in conn.execute(
+                    "SELECT chunk_index FROM pending_quote_chunks "
+                    "WHERE path=? AND revision=? AND chunk_total=?",
+                    (rec.path, revision, len(units)))}
+                for u in units:
+                    if u.chunk_index not in staged:
+                        todo.append((rec, u, len(todo) + 1))
+            else:
+                todo.append((rec, None, len(todo) + 1))
         log.info("待处理 %d 个工作单元（未变化跳过 %d 个文件，不支持格式 %d 个）",
                  len(todo), n_unchanged,
                  sum(1 for r in review_rows if r[1] == "SKIP" and r[2].startswith("v1")))
@@ -309,7 +380,6 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                     for f in futures:
                         yield f.result()
 
-        done_by_path: dict[str, int] = {}
         for res in _run_all():
             rec = res["rec"]
             unit = res["unit"]
@@ -318,10 +388,12 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                 failures.append((rec.path, res["error"]))
                 review_rows.append([rec.path, "ERROR", f"{label}：{res['error'][:200]}"])
                 continue
-            if res["truncated"]:
-                review_rows.append([rec.path, "TRUNCATED",
-                                    f"内容超 {payload_max_chars} 字符已截断，可能遗漏后半部分条目"])
-                log.warning("内容超限已截断，可能遗漏条目：%s", rec.path)
+            if res.get("truncated"):
+                message = f"内容超 {payload_max_chars} 字符，需分片或调整限制后重导"
+                review_rows.append([rec.path, "TRUNCATED", message])
+                failures.append((rec.path, message))
+                log.warning("%s：%s", rec.path, message)
+                continue
             out = res["out"]
             email_meta = res["email_meta"]
             items = out["items"]
@@ -345,32 +417,24 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                         it["item_project"], it["item_project"])
                 if it.get("supplier"):
                     it["supplier"] = _clean_supplier(it["supplier"], aliases["supplier"])
-            # upsert→delete→insert→清理超额分片 单事务：中途失败整体回滚
-            with conn:
-                sf_id = db.upsert_source_file(conn, {
-                    "path": rec.path, "content_hash": rec.content_hash,
-                    "chunk_index": unit.chunk_index, "chunk_total": unit.n_chunks,
-                    "file_type": rec.file_type, "project_code": rec.project_code,
-                    "email_subject": email_meta.subject if email_meta else None,
-                    "email_from": email_meta.sender if email_meta else None,
-                    "email_date": email_meta.date if email_meta else None,
-                    "email_body": (email_meta.body or None) if email_meta else None,
-                    "processed_at": db.now()})
-                db.delete_items_for_file(conn, sf_id)
-                db.insert_quote_items(conn, sf_id, rec.project_code, items)
-                db.delete_extra_chunks(conn, rec.path, unit.n_chunks)
-                if supplier_name:
-                    conn.execute("INSERT OR IGNORE INTO suppliers(name) VALUES(?)",
-                                 (supplier_name,))
-            log.debug("入库 %s：文件 id=%d，条目 %d 条，供应商=%s",
-                      label, sf_id, len(items), supplier_name)
-            if unit.n_chunks > 1:
-                done_by_path[rec.path] = done_by_path.get(rec.path, 0) + 1
-                log.info("%s 进度 %d/%d 片",
-                         Path(rec.path).name, done_by_path[rec.path], unit.n_chunks)
-            # 表格类文件不做"关联邮件/人工核对"提示：邮件关联成功则静默补充条款元数据，
-            # 有歧义的关联已在预解析阶段记入复核报告。
-            n_items += len(items)
+            source = {
+                "path": rec.path, "content_hash": rec.content_hash,
+                "chunk_index": unit.chunk_index, "chunk_total": unit.n_chunks,
+                "file_type": rec.file_type, "project_code": rec.project_code,
+                "email_subject": email_meta.subject if email_meta else None,
+                "email_from": email_meta.sender if email_meta else None,
+                "email_date": email_meta.date if email_meta else None,
+                "email_body": (email_meta.body or None) if email_meta else None,
+                "processed_at": db.now()}
+            try:
+                published = _stage_chunk(conn, source, items, supplier_name, revisions[rec.path])
+            except (ValueError, OSError) as exc:
+                failures.append((rec.path, str(exc)))
+                review_rows.append([rec.path, "ERROR", f"{label}：{exc}"])
+                continue
+            if published is not None:
+                n_items += published
+                log.info("已发布 %s：%d 片，%d 条", rec.path, unit.n_chunks, published)
 
     report_path = Path(report_path)
     report_path.parent.mkdir(parents=True, exist_ok=True)
@@ -389,6 +453,7 @@ def main():
     ap = argparse.ArgumentParser(description="报价数据建库管道")
     ap.add_argument("--root", default=None)
     ap.add_argument("--db", default=None)
+    ap.add_argument("--rollback-file", help="回退单份报价文件，传入库中记录的完整路径")
     ap.add_argument("--report", default=None)
     ap.add_argument("--workers", type=int, default=None,
                     help="并行抽取线程数（默认取 config 的 workers，缺省 1）")
@@ -417,6 +482,15 @@ def main():
     log.info("运行参数：root=%s db=%s report=%s workers=%s",
              root, db_path, report, args.workers or cfg.get("workers", 1))
     conn = db.connect(db_path)
+    if args.rollback_file:
+        try:
+            rollback_quote_file(conn, args.rollback_file)
+        except ValueError as exc:
+            ap.exit(1, f"{exc}\n")
+        finally:
+            conn.close()
+        log.info("报价文件已回退：%s", args.rollback_file)
+        return
     client = LLMClient(cfg)
     run_ingestion(root, conn, client, report,
                   workers=args.workers or cfg.get("workers", 1),

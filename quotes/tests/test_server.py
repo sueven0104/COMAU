@@ -34,7 +34,7 @@ def test_chat_endpoint(monkeypatch, tmp_path):
     r = tc.post("/api/chat", json={"question": "七轴价格"})
     assert r.status_code == 200
     body = r.json()
-    assert "100" in body["answer"] and body["matched_count"] == 1
+    assert body["price_summaries"][0]["currency"] == "CNY" and body["matched_count"] == 1
 
 def test_query_llm_splits_chat_and_embed(monkeypatch):
     from app.ingestion.llm_client import SplitLLMClient
@@ -52,6 +52,9 @@ def test_query_llm_splits_chat_and_embed(monkeypatch):
     assert client.embed_client is server.get_llm() and server.get_llm().text_model != "local-model"
 
 def test_inquiry_upload_and_draft(monkeypatch, tmp_path):
+    from app import masking
+    monkeypatch.setattr(masking, "_enabled", True)
+    monkeypatch.setattr(masking, "_coefficient", 0.8)
     tc, conn = _client(monkeypatch, tmp_path)
     _seed(conn)
     from app.ingestion.llm_client import FakeLLMClient
@@ -65,8 +68,19 @@ def test_inquiry_upload_and_draft(monkeypatch, tmp_path):
     assert r.status_code == 200
     data = r.json()
     assert data["results"][0]["tier"] == "精确匹配"
+    assert data["masked"]
+    tc.post("/api/masking", json={"enabled": False})
+    with conn:
+        conn.execute("UPDATE source_files SET path='D:/renamed.xlsx', content_hash='next'")
+        conn.execute("UPDATE quote_items SET source_location='R99', unit_price=900")
     r2 = tc.get(f"/api/inquiry/{data['batch_id']}/draft.xlsx")
     assert r2.status_code == 200 and len(r2.content) > 1000
+    with io.BytesIO(r2.content) as stream:
+        draft = openpyxl.load_workbook(stream)
+        assert draft.active["F2"].value == data["results"][0]["suggested_price"] == 80
+        assert draft.active["P2"].value == "演示金额"
+        assert list(draft["溯源明细"].values)[1][2:] == ("D:/a.xlsx", "R2", "h")
+        draft.close()
 
 def test_files_endpoint(monkeypatch, tmp_path):
     tc, conn = _client(monkeypatch, tmp_path)
@@ -168,3 +182,47 @@ def test_slow_inquiry_upload_keeps_other_routes_responsive(monkeypatch, tmp_path
             assert response.status_code == 422
 
     asyncio.run(check())
+
+
+def test_sap_project_is_consistent_in_meta_and_chat(monkeypatch, tmp_path):
+    from app import masking
+    from app.ingestion.llm_client import FakeLLMClient
+    tc, conn = _client(monkeypatch, tmp_path)
+    with conn:
+        fid = conn.execute(
+            "INSERT INTO sap_po_files(path,file_name,content_hash,imported_at) "
+            "VALUES ('D:/COMAU/SAP/po.xlsx','po.xlsx','h',?) RETURNING id", (db.now(),)
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO sap_po_items(sap_file_id,wbs_element,material_desc,net_price,"
+            "currency,order_unit,created_at,purchase_order,po_item,row_no) "
+            "VALUES (?,'WBS123-A1','驱动器',99,'CNY','套',?,'123','10',3)", (fid, db.now()))
+    monkeypatch.setattr(masking, "_enabled", False)
+    monkeypatch.setattr(server, "get_query_llm", lambda: FakeLLMClient(
+        chat_responses=[{"projects": ["WBS123"]}, "可核对订单约定。"]))
+    assert "WBS123" in tc.get("/api/meta").json()["projects"]
+    result = tc.post("/api/chat", json={"question": "WBS123 驱动器价格"}).json()
+    assert result["matched_count"] == 1
+    assert result["price_summaries"][0]["min"]["amount"] == 99
+    assert result["citations"][0]["source_path"] == "SAP/po.xlsx"
+
+
+def test_stream_publishes_structured_prices_even_if_explanation_fails(monkeypatch, tmp_path):
+    import json
+    from app import masking
+    from app.ingestion.llm_client import FakeLLMClient, LLMError
+
+    tc, conn = _client(monkeypatch, tmp_path)
+    _seed(conn)
+    monkeypatch.setattr(masking, "_enabled", False)
+    monkeypatch.setattr(server, "get_query_llm", lambda: FakeLLMClient(
+        chat_responses=[{"projects": ["BAIC"]}, LLMError("模型暂不可用")]))
+    response = tc.post("/api/chat/stream", json={"question": "BAIC 七轴价格"})
+    assert response.status_code == 200
+    payloads = {}
+    for message in response.text.strip().split("\n\n"):
+        event, data = message.splitlines()
+        payloads[event.removeprefix("event: ")] = json.loads(data.removeprefix("data: "))
+    assert payloads["meta"]["price_summaries"] == payloads["done"]["price_summaries"]
+    assert payloads["done"]["price_summaries"][0]["min"]["amount"] == 100
+    assert not payloads["done"]["explanation"]

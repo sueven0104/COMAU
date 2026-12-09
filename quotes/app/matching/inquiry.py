@@ -17,6 +17,7 @@ class InquiryLine:
     qty: float = None
     unit: str = None
     category: str = None
+    model: str = None
 
 # 表头别名：列表顺序 = 优先级（category 优先于 commodity 列；含真实清单的 Descripton 拼写）
 ALIASES = {
@@ -25,8 +26,9 @@ ALIASES = {
     "qty": ["qty.", "qty", "数量"],
     "category": ["category", "品类", "commodity"],
     "brand": ["brand", "品牌", "vendor list"],
+    "unit": ["unit", "单位", "uom"],
+    "model": ["model", "型号", "part no.", "物料号"],
 }
-HEADER_KEYS = ["product", "spec", "qty", "category", "brand"]
 NUM = "0123456789."
 NOT_BRAND = {"推荐", "tbd", "无", "/"}
 
@@ -69,7 +71,7 @@ def _parse_workbook(wb):
         header_row, mapping = None, None
         for i, row in enumerate(islice(rows, 10)):
             m = _map_header(row)
-            if sum(1 for k in HEADER_KEYS if k in m) >= need:
+            if {"product", "qty"} <= m.keys() and len(m) >= need:
                 header_row, mapping = i, m
                 break
         if header_row is None:
@@ -91,11 +93,15 @@ def _parse_workbook(wb):
             brand = str(brand_raw).strip() if brand_raw else None
             if brand and _norm(brand) in NOT_BRAND:
                 brand = None  # "推荐"等占位值不是品牌
+            def text(field):
+                value = get(field)
+                return str(value).strip() if value is not None else None
+
             lines.append(InquiryLine(
                 row_index=i, product=str(product).strip() if product else None,
                 spec=str(spec).strip() if spec else None,
                 brand=brand, qty=_to_num(get("qty")),
-                unit=None, category=str(get("category")).strip() if get("category") else None))
+                unit=text("unit"), category=text("category"), model=text("model")))
         if lines:
             log.info("询价清单解析完成：sheet %r 第 %d 行表头，共 %d 行清单",
                      ws.title, header_row + 1, len(lines))

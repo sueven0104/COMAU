@@ -26,7 +26,10 @@ def to_relative(path: str, sap_root=None) -> str:
             rel = Path(path).resolve().relative_to(Path(sap_root).resolve())
             return SAP_PREFIX + rel.as_posix()
         except ValueError:
-            pass
+            # 兼容数据库中其他机器上的 SAP 绝对路径。
+            idx = low.rfind("/sap/")
+            if idx >= 0:
+                return SAP_PREFIX + p[idx + len("/sap/"):]
     return p
 
 def resolve_relative(rel: str, data_root, sap_root=None) -> Path:

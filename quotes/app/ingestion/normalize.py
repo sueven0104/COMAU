@@ -139,8 +139,14 @@ def validate_item(item: dict):
     warnings = []
     price = clean_number(item.get("unit_price"))
     qty = clean_number(item.get("qty"))
+    source_amount = clean_number(item.get("source_amount"))
+    basis = clean_number(item.get("price_basis_qty"))
+    source_currency = str(item.get("source_currency") or "").strip().upper() or None
+    if price is None and source_amount is not None and basis is not None and basis > 0:
+        price = source_amount / basis
     currency = ((str(item["currency"]).strip().upper() or None)
                 if item.get("currency") else None)
+    currency = currency or source_currency
     tax = _clean_tax(item.get("tax_included"))
     status = normalize_price_status(item.get("price_status"))
     if price is not None:
@@ -158,7 +164,8 @@ def validate_item(item: dict):
         "brand": item.get("brand"), "model": item.get("model"),
         "qty": qty, "unit": item.get("unit"),
         "unit_price": price, "currency": currency, "tax_included": tax,
-        "price_status": status, "quote_date": item.get("quote_date"),
+        "source_amount": source_amount, "source_currency": source_currency,
+        "price_basis_qty": basis, "price_status": status, "quote_date": item.get("quote_date"),
         "terms": item.get("terms"), "source_location": item.get("source_location"),
     }
     return clean, warnings

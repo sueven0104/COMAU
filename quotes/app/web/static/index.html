@@ -1300,7 +1300,8 @@
     const s = String(p || '').replace(/\\/g, '/');
     return s.split('/').filter(Boolean).pop() || '—';
   };
-  const num = (v) => (v == null || v === '' || Number.isNaN(Number(v))) ? '—' : fmtInt.format(Math.round(Number(v)));
+  const fmtAmount = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 8});
+  const num = v => v == null || v === '' || !Number.isFinite(Number(v)) ? '—' : fmtAmount.format(v);
   const tierKey = (t) => {
     const hit = TIERS.find((x) => x.name === t);
     return hit ? hit.key : 'none';
@@ -1576,12 +1577,63 @@
     return el;
   }
 
+  function priceScope(row) {
+    const tax = row.tax_included == null ? '税况未知' : (row.tax_included ? '含税' : '未税');
+    return [row.currency || '币种未标注', row.unit || '单位未标注', tax].join(' · ');
+  }
+
+  function evidenceLink(source, label) {
+    if (!source?.source_path) return esc(label);
+    return '<button type="button" class="cite-ref" data-cite="' +
+      encodeURIComponent(JSON.stringify(source)) + '" title="' +
+      esc([source.source_path, source.source_location].filter(Boolean).join(' · ')) +
+      '">' + esc(label) + '</button>';
+  }
+
+  function evidenceTable(headers, rows) {
+    return '<div class="md-table-wrap"><table class="md-table"><thead><tr>' +
+      headers.map(h => '<th>' + esc(h) + '</th>').join('') +
+      '</tr></thead><tbody>' + rows.map(row => '<tr>' +
+        row.map(cell => '<td>' + cell + '</td>').join('') + '</tr>').join('') +
+      '</tbody></table></div>';
+  }
+
+  function renderEvidence(data) {
+    if (!data.matched_count || !Array.isArray(data.evidence_rows)) return '';
+    const groups = data.price_summaries || [];
+    const scope = '初步命中 ' + fmtInt.format(data.matched_count) + ' 条 · 参与比价 ' +
+      fmtInt.format(data.compared_count || 0) + ' 条' +
+      (data.comparison_limited ? '（限已筛选候选）' : '') + (data.masked ? ' · 演示金额' : '');
+    const summary = groups.length ? evidenceTable(['计价口径', '条数', '最低', '中位', '最高'],
+      groups.map(group => [esc(priceScope(group)), fmtInt.format(group.count),
+        ...['min', 'median', 'max'].map(metric => {
+          const {amount, sources} = group[metric];
+          return sources.length === 1 ? evidenceLink(sources[0], num(amount)) :
+            esc(num(amount)) + ' ' + sources.map((source, i) =>
+              evidenceLink(source, '依据 ' + (i + 1))).join(' ');
+        })
+      ])) : '<p>当前范围内没有可用于比价的单价。</p>';
+    const rows = data.evidence_rows;
+    const detail = rows.length ? evidenceTable(['供应商', '产品/规格', '单价', '计价口径', '状态·日期', '来源'],
+      rows.map((row, i) => [esc(row.supplier || '—'), esc(row.product || '—'),
+        row.unit_price == null ? '—' : esc(num(row.unit_price)), esc(priceScope(row)),
+        esc(row.status), evidenceLink(data.citations?.[i], '查看')])) : '';
+    return '<p>' + esc(scope) + '</p>' + summary + detail;
+  }
+
+  function renderChatResult(data, answer) {
+    if (!data?.matched_count || !Array.isArray(data.evidence_rows)) {
+      return renderAnswer(answer, data?.citations);
+    }
+    return renderEvidence(data) + (answer ? '<p>' + esc(answer) + '</p>' : '');
+  }
+
   function buildBotMessage(data, secs) {
     const el = document.createElement('div');
     el.className = 'msg bot';
     const matched = data.matched_count == null ? 0 : data.matched_count;
     el.innerHTML = '<div class="avatar"><span class="mark" aria-hidden="true"></span></div><div class="stack">' +
-      '<div class="bubble">' + renderAnswer(data.answer, data.citations) + '</div>' +
+      '<div class="bubble">' + renderChatResult(data, data.explanation ?? data.answer) + '</div>' +
       '<div class="msg-meta"><span class="ok">已完成</span><span>命中 ' + fmtInt.format(matched) + ' 条</span><span>' + secs + 's</span></div>' +
       citesHTML(data.citations) +
     '</div>';
@@ -1685,6 +1737,7 @@
     let bubble = null;
     let streamText = '';
     let cites = [];
+    let evidence = null;
     let scrollQueued = false;
     let renderQueued = false;
     const scheduleScroll = () => {
@@ -1705,7 +1758,7 @@
     };
     const renderStream = () => {
       if (!bubble) return;
-      bubble.innerHTML = renderAnswer(streamText, cites) || '<p>正在整理结果…</p>';
+      bubble.innerHTML = renderChatResult(evidence, streamText) || '<p>正在整理结果…</p>';
       scheduleScroll();
     };
     const scheduleRender = () => {
@@ -1716,6 +1769,7 @@
     try {
       await streamChat(question, {
         onMeta(meta) {
+          evidence = meta;
           cites = meta.citations || [];
           ensureBubble();
           const metaEl = streamEl.querySelector('.stream-meta');
@@ -1866,6 +1920,7 @@
     try {
       const data = await api('/api/inquiry/upload', {method:'POST', body: fd});
       state.batch = data.batch_id;
+      state.batchMasked = data.masked;
       state.results = Array.isArray(data.results) ? data.results : [];
       state.tierFilter = '全部';
       state.resultQuery = '';
@@ -1898,7 +1953,7 @@
     rs.forEach((r) => { counts[r.tier] = (counts[r.tier] || 0) + 1; });
 
     $('#resultStats').innerHTML =
-      '<div class="stat-cell"><span>清单行数</span><b>' + fmtInt.format(total) + '</b><small>已完成全部匹配</small></div>' +
+      '<div class="stat-cell"><span>清单行数</span><b>' + fmtInt.format(total) + '</b><small>' + (state.batchMasked ? '演示金额' : '原始金额') + '</small></div>' +
       TIERS.map((t) => {
         const c = counts[t.name] || 0;
         const pct = total ? Math.round(c / total * 100) : 0;
@@ -1938,12 +1993,12 @@
     body.innerHTML = list.map(({r, i}) => {
       const groups = r.currency_prices?.length ? r.currency_prices : [r];
       const price = groups.map(g => g.suggested_price == null ? '—' :
-        num(g.suggested_price) + ' ' + esc(g.currency || '币种未标注')).join('<br>');
+        num(g.suggested_price) + ' · ' + esc(priceScope(g))).join('<br>');
       const range = groups.map(g => g.price_range ?
-        num(g.price_range[0]) + ' ~ ' + num(g.price_range[1]) + ' ' + esc(g.currency || '币种未标注') : '—').join('<br>');
+        num(g.price_range[0]) + ' ~ ' + num(g.price_range[1]) + ' · ' + esc(priceScope(g)) : '—').join('<br>');
       const k = tierKey(r.tier);
       const warn = k === 'none' ? ' none' : (k === 'weak' ? ' weak' : '');
-      const confirmText = r.tier === '精确匹配'
+      const confirmText = !r.needs_confirmation
         ? '可直接引用，建议复核报价日期与商务条款'
         : (r.tier === '无匹配' ? '无历史依据，需发起新询价并人工确认' : '该行为参考估算，报价前必须人工确认');
       return '<tr class="res-row' + warn + '" data-row="' + i + '">' +
@@ -2058,9 +2113,10 @@
   }
 
   /* ---------- 溯源 ---------- */
-  function openSource(path) {
+  function openSource(path, version) {
     if (!path) { toast('该来源没有可打开的文件', 'error'); return; }
-    window.open('/api/source?path=' + encodeURIComponent(path), '_blank', 'noopener');
+    window.open('/api/source?path=' + encodeURIComponent(path) +
+      (version ? '&version=' + encodeURIComponent(version) : ''), '_blank', 'noopener');
   }
 
   function openHelp() {
@@ -2142,7 +2198,7 @@
       if (!chip) return;
       let c = {};
       try { c = JSON.parse(decodeURIComponent(chip.getAttribute('data-cite') || '')); } catch (err) { c = {}; }
-      openSource(c.source_path);
+      openSource(c.source_path, c.source_version);
     });
 
     // 清单匹配

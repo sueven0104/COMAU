@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from .. import db, masking
 from ..config import load_config
+from ..ingestion.scanner import file_hash
 from ..ingestion.llm_client import LLMClient, LLMError, SplitLLMClient
 from ..logsetup import setup_logging
 from ..relpath import resolve_relative, to_relative
@@ -83,6 +84,17 @@ def api_masking_toggle(body: MaskIn):
     logger.info("数据脱敏开关切换：%s", st)
     return st
 
+def _relative_sources(payload):
+    sources = list(payload.get("citations", []))
+    for group in payload.get("price_summaries", []):
+        for metric in ("min", "median", "max"):
+            sources.extend(group[metric]["sources"])
+    for source in sources:
+        source["source_path"] = to_relative(source.get("source_path") or "",
+                                            CFG["sap_root_abs"])
+    return payload
+
+
 @app.post("/api/chat")
 def api_chat(body: ChatIn):
     if not body.question.strip():
@@ -91,10 +103,7 @@ def api_chat(body: ChatIn):
     t0 = time.perf_counter()
     try:
         out = chat_mod.answer_question(get_conn(), get_query_llm(), body.question)
-        # 溯源路径一律返回 raw_data 相对路径（库内存的是建库机的绝对路径）
-        for c in out.get("citations", []):
-            c["source_path"] = to_relative(c.get("source_path") or "",
-                                           CFG["sap_root_abs"])
+        _relative_sources(out)
         logger.info("对话接口完成：耗时 %.1fs，命中 %d 条",
                     time.perf_counter() - t0, out["matched_count"])
         return out
@@ -116,21 +125,14 @@ def api_chat_stream(body: ChatIn):
     t0 = time.perf_counter()
     events: "queue.Queue[tuple[str, object]]" = queue.Queue()
 
-    def rel_paths(payload):
-        # 与 /api/chat 保持一致：溯源路径统一转成 raw_data 相对路径
-        for c in payload.get("citations", []):
-            c["source_path"] = to_relative(c.get("source_path") or "",
-                                           CFG["sap_root_abs"])
-        return payload
-
     def worker():
         try:
             out = chat_mod.answer_question(
                 get_conn(), get_query_llm(), body.question,
                 on_delta=lambda text: events.put(("delta", text)),
                 # 检索完成即推送命中数和溯源，前端可先渲染溯源按钮
-                on_meta=lambda meta: events.put(("meta", rel_paths(meta))))
-            rel_paths(out)
+                on_meta=lambda meta: events.put(("meta", _relative_sources(meta))))
+            _relative_sources(out)
             events.put(("done", out))
             logger.info("流式对话完成：耗时 %.1fs，命中 %d 条",
                         time.perf_counter() - t0, out["matched_count"])
@@ -189,37 +191,42 @@ def api_inquiry_upload(file: UploadFile = File(...)):
         logger.error("清单匹配 LLM 错误：%s", exc)
         raise HTTPException(503, str(exc)) from exc
     batch_id = uuid4().hex
-    BATCHES[batch_id] = (lines, matches)
+    display = masking.DisplayMask()
+    matches = masking.mask_matches(matches, display)
+    BATCHES[batch_id] = (lines, matches, display.enabled)
     logger.info("清单上传完成：%r 共 %d 行，批次 %s…，耗时 %.1fs",
                 file.filename, len(lines), batch_id[:8],
                 time.perf_counter() - t0)
     return {"batch_id": batch_id,
-            "count": len(lines),
+            "count": len(lines), "masked": display.enabled,
             "results": [{"row_index": ln.row_index, "product": ln.product,
                          "tier": m.tier, "suggested_price": m.suggested_price,
                          "price_range": m.price_range, "currency": m.currency,
+                         "unit": m.unit, "tax_included": m.tax_included,
+                         "needs_confirmation": m.needs_confirmation,
                          "currency_prices": [{"currency": g.currency, "suggested_price": g.suggested_price,
-                                              "price_range": g.price_range} for g in m.currency_prices],
+                                              "price_range": g.price_range, "unit": g.unit,
+                                              "tax_included": g.tax_included} for g in m.currency_prices],
                          "basis": m.basis,
                          "explanation": m.explanation}
-                        for ln, m in zip(lines, masking.mask_matches(matches))]}
+                        for ln, m in zip(lines, matches)]}
 
 @app.get("/api/inquiry/{batch_id}/draft.xlsx")
 def api_inquiry_draft(batch_id: str):
     if batch_id not in BATCHES:
         logger.warning("草稿下载失败：批次 %s… 不存在或已过期", batch_id[:8])
         raise HTTPException(404, "批次不存在或已过期，请重新上传")
-    lines, matches = BATCHES[batch_id]
+    lines, matches, masked = BATCHES[batch_id]
     out = BytesIO()
-    draft_mod.export_draft(get_conn(), lines, masking.mask_matches(matches), out,
-                           data_root=CFG["data_root_abs"])
+    draft_mod.export_draft(None, lines, matches, out,
+                           data_root=CFG["data_root_abs"], masked=masked)
     filename = quote("报价建议草稿.xlsx")
     return Response(out.getvalue(),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})
 
 @app.get("/api/source")
-def api_source(path: str):
+def api_source(path: str, version: str | None = None):
     """按相对路径返回 raw_data 内的源文件，浏览器可直接预览 PDF/图片。"""
     try:
         real = resolve_relative(path, CFG["data_root_abs"], CFG["sap_root_abs"])
@@ -229,6 +236,13 @@ def api_source(path: str):
     if not real.is_file():
         logger.warning("源文件不存在：%s", real)
         raise HTTPException(404, "文件不存在或已被移动")
+    if version:
+        try:
+            current = file_hash(real)
+        except OSError as exc:
+            raise HTTPException(404, "来源文件当前无法读取") from exc
+        if version != current:
+            raise HTTPException(409, "当前文件与报价引用的版本不同")
     return FileResponse(real, filename=real.name, content_disposition_type="inline")
 
 @app.get("/api/files")
@@ -260,14 +274,7 @@ def api_meta():
              SELECT supplier FROM quote_items WHERE supplier IS NOT NULL
              UNION SELECT vendor_name AS supplier FROM sap_po_items
               WHERE vendor_name IS NOT NULL)""")]
-    projs = [r[0] for r in conn.execute(
-        """SELECT DISTINCT project FROM (
-             SELECT COALESCE(NULLIF(item_project,''), project_code) AS project FROM quote_items
-             UNION SELECT CASE WHEN instr(wbs_element,'-') > 1
-                    THEN substr(wbs_element, 1, instr(wbs_element,'-') - 1)
-                    ELSE wbs_element END
-               FROM sap_po_items
-              WHERE wbs_element IS NOT NULL AND wbs_element <> '')""")]
+    projs = db.project_names(conn)
     cat_stats = [{"name": r[0], "count": r[1]} for r in conn.execute(
         """SELECT category, SUM(n) AS n FROM (
              SELECT category, COUNT(*) AS n FROM quote_items

@@ -54,11 +54,9 @@ def _where(f: QueryFilter):
             q += f" AND {col} IN ({','.join('?' * len(vals))})"
             args += [v.lower() for v in vals]
     if f.projects:
-        # 条目级真实项目优先，folder 级 project_code 兜底：两者任一命中即可
         vals = [v.lower() for v in f.projects]
-        q += (f" AND (LOWER(COALESCE(v.item_project,'')) IN ({','.join('?' * len(vals))})"
-              f" OR LOWER(v.project_code) IN ({','.join('?' * len(vals))}))")
-        args += vals + vals
+        q += f" AND LOWER({db.PROJECT_SQL}) IN ({','.join('?' * len(vals))})"
+        args += vals
     if f.price_status:
         q += " AND v.price_status=?"; args.append(f.price_status)
     if f.date_from:

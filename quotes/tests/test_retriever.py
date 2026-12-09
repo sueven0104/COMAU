@@ -60,14 +60,13 @@ def test_projects_filter_no_ambiguous_column():
     assert all(r["source_path"] == "D:/a.xlsx" for r in rows)
 
 def test_projects_filter_matches_item_project():
-    # 条目级真实项目优先：item_project 或 folder project_code 任一命中即可
+    # 条目级真实项目优先，缺失时才用文件夹项目
     conn = _seed()
     conn.execute("UPDATE quote_items SET item_project='VW Qingdao431' "
                  "WHERE product_name='机器人七轴' AND supplier='盛允'")
     conn.commit()
     assert len(retriever.search(conn, retriever.QueryFilter(projects=["VW Qingdao431"]))) == 1
-    # folder 名仍可召回全部（含已有条目级项目的行）
-    assert len(retriever.search(conn, retriever.QueryFilter(projects=["BAIC"]))) == 2
+    assert len(retriever.search(conn, retriever.QueryFilter(projects=["BAIC"]))) == 1
     assert len(retriever.search(conn, retriever.QueryFilter(projects=["Tesla"]))) == 0
 
 def test_keyword_terms_or_match():

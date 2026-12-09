@@ -1,6 +1,6 @@
 """LLM 结构化抽取：任意格式内容 → 统一 quote_items 记录（含重试）。"""
-import json
 import logging
+from math import isfinite
 from .llm_client import LLMError
 from .normalize import validate_item
 
@@ -16,7 +16,8 @@ SYSTEM_EXTRACT = """你是采购报价数据抽取助手，从汽车焊装线设
    "price_status":"成交价/本次报价/历史报价/预估价/未标注","quote_date":"YYYY-MM-DD或null",
    "terms":"付款/交付等商务条款","source_location":"来源位置，如 Sheet名!R行号 或 第N页"}],
  "email_terms":"邮件正文中的商务条款汇总，无则null",
- "supplier_name":"本文件/邮件所属供应商，判断不出则null"}
+ "supplier_name":"本文件/邮件所属供应商，判断不出则null",
+ "no_quotes_reason":"仅在明确没有报价且 items 为空时填写原因，否则 null"}
 规则：
 1. 价格一律转纯数字（去掉货币符号、千分位）；百分比、编号不是价格。
 2. 汇总行/合计行/设计费管理费等非设备行也要抽取（product_name 写明"机械设计费"等），便于总价核对。
@@ -33,9 +34,10 @@ SYSTEM_EXTRACT = """你是采购报价数据抽取助手，从汽车焊装线设
 10. 汇总类工作簿（如 BA汇总）的 Sheet 名本身就是品类：该 Sheet/分片所有条目的 category
     必须直接使用 Sheet 名原文（含续片标记的取主名，如"Tool (续2)"→"Tool"），
     不要翻译、不要映射到其他标准品类表。
-11. 价格列必须读取：无论列名是"单价""总价""含税总价""金额"，都要把该列数值写入 unit_price，
-    不得因列名为"总价"而跳过整列。若单位是"万元/万"，数值×10000 换算为元；
-    若该列为总价且另有数量列，unit_price=总价÷数量，并在 spec 注明原始总价与单位。"""
+11. 单价、行总额分别写入 unit_price、source_amount，原金额币种写入 source_currency。
+    价格数值统一为基础货币单位（万元乘 10000）。没有单价但有行总额及对应数量时，
+    填写 price_basis_qty 并把 unit_price 留空，由程序换算；计价基数未知时单价留空。
+    不在 spec 重复写入价格。"""
 
 def extract_from_payload(client, file_label, payload_text, images=None,
                          known_categories=(), known_suppliers=()):
@@ -47,12 +49,34 @@ def extract_from_payload(client, file_label, payload_text, images=None,
     for attempt in range(1, max_tries + 1):  # 初次 + 2 次重试
         try:
             data = client.chat_json(SYSTEM_EXTRACT, hint, images=images)
-            items = [validate_item(it)[0] for it in (data.get("items") or [])]
+            raw = data["items"]
+            if not isinstance(raw, list):
+                raise ValueError("items 必须是数组")
+            for key in ("supplier_name", "email_terms", "no_quotes_reason"):
+                if data.get(key) is not None and not isinstance(data[key], str):
+                    raise ValueError(f"{key} 必须是文本或 null")
+            if not raw and not (data.get("no_quotes_reason") or "").strip():
+                raise ValueError("空明细必须明确说明没有报价的原因")
+            for it in raw:
+                if not isinstance(it, dict) or not any(
+                    isinstance(it.get(key), str) and it[key].strip()
+                    for key in ("product_name", "spec")
+                ):
+                    raise ValueError("每条明细必须有设备名称或规格")
+                for key in ("project", "supplier", "category", "product_name", "spec",
+                            "brand", "model", "unit", "quote_date", "terms", "source_location"):
+                    if it.get(key) is not None and not isinstance(it[key], str):
+                        raise ValueError(f"报价字段 {key} 必须是文本或 null")
+            items = [validate_item(it)[0] for it in raw]
+            if any(not isfinite(it[key]) for it in items for key in
+                   ("unit_price", "qty", "source_amount", "price_basis_qty")
+                   if it[key] is not None):
+                raise ValueError("金额或数量超出可处理范围")
             log.debug("抽取 %s：原始条目 %d 条", file_label, len(items))
             return {"items": items,
                     "email_terms": data.get("email_terms"),
                     "supplier_name": data.get("supplier_name")}
-        except (json.JSONDecodeError, LLMError, KeyError, TypeError, AttributeError) as e:
+        except (ValueError, LLMError, KeyError, TypeError, AttributeError) as e:
             last_err = e
             if attempt < max_tries:
                 log.warning("抽取解析失败（第 %d/%d 次），重试 %s：%s",
