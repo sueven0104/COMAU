@@ -18,7 +18,11 @@ categories(品类列表), suppliers(供应商列表), projects(项目代号列�
 date_from, date_to("YYYY-MM-DD"或null), price_status("成交价/本次报价/历史报价/预估价"或null),
 keyword(自由文本关键词或null；复合设备名词要拆成独立词以空格分隔，如"清洗胶泵"→"清洗 胶泵"，
 因为数据描述里这些词往往是分开出现的，整词匹配会漏掉数据；SAP 物料号/型号代码原样放入),
-metrics(["count","min","max","median","table"]中若干)。
+metrics(["count","min","max","median","table","supplier_compare"]中若干)。
+问明细条数时填 count；问最低、最高或中位价时填对应指标；
+明确比较多家供应商时填 supplier_compare。报价事件次数与明细条数含义不同。
+“历史报价明细”可泛指库内报价记录，只有用户明确指定价格状态时才设置 price_status。
+显式给出的项目、型号、供应商、时间范围须保留；不要用相似型号替换指定型号。
 price_status 仅在用户明确说出"成交价/本次报价/历史报价/预估价"等状态词时才设置，
 否则一律 null（不要自行猜测价格状态，否则会漏掉其他状态的数据）。
 供应商或项目使用带【】的替代标识时，须原样填入对应字段。
@@ -30,7 +34,8 @@ price_status 仅在用户明确说出"成交价/本次报价/历史报价/预估
 {vocab}"""
 
 SYSTEM_ANSWER = """你是采购报价分析助手。用一到两句说明已给出记录的适用范围或规格差异。
-后台会独立展示统计、报价和引用。请勿生成价格、数字、表格、来源标识或 Markdown 链接。
+型号、尺寸和数量只可按输入证据原文引用。
+金额、币种、统计数字和来源由页面展示。说明里不要报价格、统计数字、表格或链接。
 证据不足时说明需要人工核对。只依据输入中的记录，不推断缺失信息。"""
 
 # 展示优先级：成交价最可信，未标注最次
@@ -159,8 +164,8 @@ def _query_rows(conn, filters):
     return chain((first,), records) if first is not None else ()
 
 
-def _summarize(rows, rel_terms, privacy):
-    count = 0
+def _summarize(rows, rel_terms, privacy, by_supplier=False):
+    counts = {"quote": 0, "sap": 0}
     groups, candidates = defaultdict(list), []
     for page in batched(rows, 512):
         chunk = []
@@ -168,24 +173,30 @@ def _summarize(rows, rel_terms, privacy):
             row = dict(record)
             if privacy:
                 row["unit_price"] = privacy.price(row["unit_price"])
-            count += 1
+            counts[row.get("origin", "quote")] += 1
             chunk.append(row)
             if pricing.comparable(row):
-                groups[pricing.price_key(row)].append((
+                key = pricing.price_key(row)
+                supplier = row.get("supplier")
+                if by_supplier:
+                    key = (*key, supplier)
+                groups[key].append((
                     row["unit_price"], row.get("uid", str(row["id"])),
                     row["id"], row.get("source_path"), row.get("source_location"),
                     row.get("source_version")))
         candidates = _first_distinct(_rank(candidates + chunk, rel_terms), TABLE_ROWS)
-    return count, groups, candidates
+    return counts, groups, candidates
 
 
-def _price_summaries(groups):
+def _price_summaries(groups, masked=False):
     summaries = []
-    for (currency, unit, tax), values in sorted(groups.items(), key=lambda group: str(group[0])):
+    for (currency, unit, tax, *supplier), values in sorted(groups.items(), key=lambda group: str(group[0])):
         values.sort(key=lambda row: (row[0], row[1]))
         middle = (len(values) - 1) // 2
         median_rows = values[middle:len(values) // 2 + 1]
         summary = {"currency": currency, "unit": unit, "tax_included": tax, "count": len(values)}
+        if supplier:
+            summary["supplier"] = masking.mask_supplier(supplier[0], masked) or "供应商未标注"
         for key, evidence in (("min", [values[0]]), ("median", median_rows), ("max", [values[-1]])):
             summary[key] = {
                 "amount": median([row[0] for row in evidence]),
@@ -348,10 +359,20 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
         except Exception as e:
             log.warning("语义检索失败：%s", e)
             rows = []
-    count, groups, candidates = _summarize(rows, rel_terms, privacy)
+    raw_metrics = intent.get("metrics")
+    metrics = [m for m in ("count", "min", "max", "median", "table", "supplier_compare")
+               if isinstance(raw_metrics, list) and m in raw_metrics]
+    by_supplier = "supplier_compare" in metrics
+    filters = {key: (masking.redact_amounts(value) if privacy and key == "keyword" else value)
+               for key in ("categories", "suppliers", "projects", "date_from", "date_to",
+                           "price_status", "keyword") if (value := getattr(f, key))}
+    if privacy and "suppliers" in filters:
+        filters["suppliers"] = [masking.mask_supplier(name, True) for name in filters["suppliers"]]
+    counts, groups, candidates = _summarize(rows, rel_terms, privacy, by_supplier)
+    count = sum(counts.values())
     if not count:
         result = {"matched_count": 0, "compared_count": 0, "price_summaries": [],
-                  "evidence_rows": [], "citations": []}
+                  "evidence_rows": [], "citations": [], "query_filters": filters, "metrics": metrics}
         answer = "当前查询条件下没有找到对应的历史记录。"
         if on_meta:
             on_meta(result)
@@ -368,8 +389,8 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
         selected = shown = _filter_irrelevant(client, question, candidates)
     narrowed = approximate or len(shown) != len(candidates)
     if narrowed:
-        _, groups, _ = _summarize(shown, (), None)
-    summaries = _price_summaries(groups)
+        _, groups, _ = _summarize(shown, (), None, by_supplier)
+    summaries = _price_summaries(groups, display.enabled)
     compared_count = sum(group["count"] for group in summaries)
     stats_txt = f"初步命中 {count} 条，参与比价 {compared_count} 条"
     if narrowed:
@@ -393,19 +414,21 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
     evidence = [{"uid": r.get("uid"), "supplier": masking.mask_supplier(r.get("supplier"), display.enabled) if privacy else r.get("supplier"),
                  "product": (masking.redact_amounts(f"{r.get('product_name') or ''} {r.get('spec') or ''}")
                              if privacy else f"{r.get('product_name') or ''} {r.get('spec') or ''}"),
-                 "unit_price": r.get("unit_price"), "currency": r.get("currency"),
+                 "project": r.get("item_project") or r.get("project_code"),
+                 "origin": r.get("origin"), "unit_price": r.get("unit_price"), "currency": r.get("currency"),
                  "unit": r.get("unit"), "tax_included": r.get("tax_included"),
                  "status": _fmt_status(r)}
                 for r in visible]
     result_meta = {"matched_count": count, "compared_count": compared_count,
                    "masked": display.enabled, "comparison_limited": narrowed, "price_summaries": summaries,
-                   "evidence_rows": evidence, "citations": citations}
+                   "evidence_rows": evidence, "citations": citations, "query_filters": filters,
+                   "metrics": metrics, "origin_counts": counts}
     if on_meta:
         on_meta(result_meta)
     answer_prompt = (f"问题：{question}\n统计：{stats_txt}\n"
                      f"检索结果：\n{header}\n{table}")
     explanation = ""
-    if visible:
+    if visible and metrics != ["count"]:
         try:
             if on_delta is None:
                 explanation = client.chat(SYSTEM_ANSWER, answer_prompt)
@@ -414,12 +437,24 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
         except Exception:
             log.warning("模型说明生成失败，保留结构化报价", exc_info=True)
     explanation = (explanation or "").strip()
-    if re.search(r"[\d|]|来源[:：]|[一二两三四五六七八九十百千万亿]+\s*(?:元|美元|欧元|人民币)",
-                 explanation) or len(explanation) > 220:
+    numeric_tokens = re.compile(r"[A-Za-z0-9]+(?:[.\-_/][A-Za-z0-9]+)*")
+    def numbers(text):
+        return {token.casefold() for token in numeric_tokens.findall(text)
+                if any(char.isdigit() for char in token)}
+    allowed = set().union(*(numbers(" ".join(str(row.get(key) or "")
+                                             for key in ("product_name", "spec", "model", "qty")))
+                            for row in model_rows))
+    if (numbers(explanation) - allowed or masking.redact_amounts(explanation) != explanation
+            or re.search(r"\||来源[:：]|https?://|[一二两三四五六七八九十百千万亿]+\s*(?:元|美元|欧元|人民币)",
+                         explanation) or len(explanation) > 220):
         explanation = ""
     if on_delta and explanation:
         on_delta(explanation)
     answer = (stats_txt + "\n" + explanation).strip()
+    if metrics == ["count"]:
+        answer = f"初步命中报价明细 {counts['quote']} 条，SAP 采购明细 {counts['sap']} 条。"
+        if narrowed:
+            answer += "包含尚待核对的记录。"
     log.info("回答完成：命中 %d 条，展示 %d 行，回答 %d 字",
              count, len(shown), len(answer or ""))
     return {"answer": answer, "explanation": explanation, **result_meta}

@@ -278,10 +278,6 @@
   .console-title b{font-size:15.5px;font-weight:500;letter-spacing:.01em;display:block;line-height:1.2}
   .console-title small{display:block;font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:var(--mute);text-transform:uppercase;margin-top:2px}
   .console-tools{display:flex;align-items:center;gap:8px}
-  .chip-static{
-    font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--violet-3);
-    border:1px solid rgba(165,180,252,.3);background:rgba(165,180,252,.09);border-radius:var(--pill);padding:5px 11px;white-space:nowrap;
-  }
 
   .chat-log{flex:1;min-height:0;overflow-y:auto;padding:24px;display:flex;flex-direction:column;gap:22px;scroll-behavior:smooth}
   .empty{margin:auto;width:100%;max-width:540px;text-align:center}
@@ -375,24 +371,11 @@
   .think-head{display:flex;align-items:center;gap:10px;font-size:14px;color:#d8e4f5}
   .think-time{margin-left:auto;font-family:var(--mono);font-size:11.5px;color:var(--mute)}
   .spinner{width:13px;height:13px;flex:none;border-radius:50%;border:1.5px solid rgba(165,180,252,.25);border-top-color:var(--violet-2);animation:spin .8s linear infinite}
-  .phases{display:flex;flex-direction:column;gap:7px;margin-top:12px;padding-top:11px;border-top:1px solid var(--line)}
-  .phase{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--mute);transition:.2s}
-  .phase i{width:5px;height:5px;flex:none;border-radius:50%;background:rgba(219,230,246,.22)}
-  .phase.running{color:var(--violet-3)}
-  .phase.running i{background:var(--violet-2);box-shadow:0 0 10px var(--violet-2);animation:blink 1.3s infinite}
-  .phase.done{color:var(--dim)}
-  .phase.done i{background:var(--violet-2)}
   .bubble.error-bubble{border-color:rgba(255,111,145,.34);background:rgba(255,111,145,.07)}
   .bubble.error-bubble b{color:#ffadbf;font-size:14px}
   .bubble.error-bubble p{font-size:13px;color:#d8b6c0;margin-top:5px}
 
   .composer{padding:12px 16px 11px;border-top:1px solid var(--glass-line);background:linear-gradient(180deg,rgba(10,15,22,.34),rgba(10,15,22,.56));-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
-  .quick-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:9px}
-  .quick-chip{
-    padding:5px 12px;border-radius:var(--pill);border:1px solid var(--line);background:rgba(219,230,246,.03);
-    color:var(--mute);font-size:12px;cursor:pointer;transition:.2s;
-  }
-  .quick-chip:hover{color:#fff;border-color:var(--violet-2);background:rgba(165,180,252,.1)}
   .composer-bar{
     display:flex;align-items:flex-end;gap:10px;padding:7px 7px 7px 18px;border-radius:26px;
     border:1px solid var(--glass-line);
@@ -514,12 +497,6 @@
   .proc-mark::after{content:'';position:absolute;inset:12px;border-radius:50%;background:radial-gradient(circle,rgba(165,180,252,.3),transparent 70%);filter:blur(7px)}
   .proc-mark .mark{width:44px;height:44px;position:relative;z-index:1;animation:breathe 2.6s ease-in-out infinite}
   .proc-title{font-size:17px;letter-spacing:-.01em;color:#eaf2fc}
-  .proc-steps{display:flex;align-items:center;gap:18px;margin-top:2px}
-  .proc-steps .ps{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#5c6878;transition:.25s}
-  .proc-steps .ps i{font-family:var(--mono);font-style:normal;font-size:9px;letter-spacing:.08em}
-  .proc-steps .ps.active{color:var(--violet-3)}
-  .proc-steps .ps.done{color:var(--dim)}
-  .proc-steps .ps.done i{color:var(--violet-2)}
   .proc-line{width:min(320px,80%);height:2px;border-radius:2px;background:rgba(219,230,246,.1);overflow:hidden;position:relative;margin-top:6px}
   .proc-line::after{content:'';position:absolute;inset:0;width:36%;background:linear-gradient(90deg,transparent,var(--violet-2),transparent);animation:sweep 1.5s ease-in-out infinite}
   .proc-elapsed{font-family:var(--mono);font-size:10px;color:var(--mute)}
@@ -767,8 +744,6 @@
   .icon-btn:hover{transform:translateY(-1px) rotate(-4deg);box-shadow:0 6px 18px rgba(99,102,241,.18)}
   .brand .mark{transition:transform .35s cubic-bezier(.2,.8,.2,1),filter .35s}
   .brand:hover .mark{transform:rotate(-6deg) scale(1.08);filter:brightness(1.25)}
-  .quick-chip:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(99,102,241,.22),inset 0 1px 0 rgba(255,255,255,.1)}
-  .quick-chip:active{transform:translateY(0) scale(.96)}
   .cite-chip:hover,.cite-ref:hover{transform:translateY(-1px)}
   .send-btn:hover:not(:disabled){box-shadow:0 8px 30px rgba(99,102,241,.65),0 0 0 5px rgba(99,102,241,.12)}
   .send-btn:active:not(:disabled){transform:scale(.94)}
@@ -895,6 +870,14 @@
     .detail-item.wide{grid-column:auto}
     .brand-text b{font-size:13px}
   }
+  .quote-lead{font-size:clamp(18px,3vw,24px);font-weight:700;color:var(--text)}
+  .query-scope,.price-note{font-size:12px;color:var(--mute)}
+  .price-note{display:block;margin-top:4px;white-space:normal}
+  .md-table .cite-ref,.quote-lead + p + p .cite-ref{min-height:28px;height:auto;padding:4px 7px;vertical-align:baseline;font-size:inherit}
+  button.row-toggle{cursor:pointer;background:transparent;border:1px solid var(--line);padding:4px 8px;border-radius:6px}
+  #sourceDialog{width:min(540px,calc(100% - 28px));color:var(--text);background:#141c2d;overflow-wrap:anywhere}
+  #sourceDialog::backdrop{background:rgba(5,8,14,.7)}
+  .source-actions{display:flex;gap:8px;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -953,34 +936,16 @@
           </div>
         </div>
 
-        <div class="intro-divider"></div>
-        <div class="label"><b>提问技巧</b><span>三步问清楚</span></div>
-        <div class="tips">
-          <div class="tip-row"><i>01</i><div><b>带上项目与品类</b><p>如「BE22 七轴」「Tesla 吊具」，检索范围更聚焦。</p></div></div>
-          <div class="tip-row"><i>02</i><div><b>明确想要的结果</b><p>对比 / 最低价 / 报价次数 / 价格区间，一句话说清。</p></div></div>
-          <div class="tip-row"><i>03</i><div><b>关注溯源标签</b><p>每个价格都标注来源文件，点击可直接打开源文件。</p></div></div>
-        </div>
-
-        <div class="label mt"><b>术语映射</b><span>自动归一</span></div>
-        <div class="terms">
-          <span>七轴<i>→</i>7-Axis</span>
-          <span>滚床<i>→</i>Roller bed</span>
-          <span>涂胶<i>→</i>Sealing</span>
-          <span>打码<i>→</i>Marking</span>
-          <span>换枪盘<i>→</i>Tool Changer</span>
-          <span>修磨器<i>→</i>Tip Dresser</span>
-          <span>吊具<i>→</i>Hoist</span>
-        </div>
       </aside>
 
       <section class="console">
         <header class="console-head">
           <div class="console-title">
             <span class="pip" aria-hidden="true"></span>
-            <div><b>报价分析终端</b><small>rag · 溯源可查 · 本地知识库</small></div>
+            <div><b>报价分析终端</b><small>历史报价与采购记录</small></div>
           </div>
           <div class="console-tools">
-            <span class="chip-static">AI 智能解析</span>
+
             <button type="button" class="icon-btn" id="clearChat" title="清空会话" aria-label="清空会话">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>
             </button>
@@ -995,18 +960,12 @@
             <div class="empty-list">
               <button type="button" data-q="涂胶（Sealing）各家供应商报价对比？"><i>01</i><span><b>涂胶各家报价对比？</b><small>多供应商横向比较</small></span><em>→</em></button>
               <button type="button" data-q="滚床（Roller bed）历史最低价是多少？"><i>02</i><span><b>滚床最低价是多少？</b><small>极值与中位数统计</small></span><em>→</em></button>
-              <button type="button" data-q="工具刀具（Tooling）报过几次价？"><i>03</i><span><b>工具刀具报过几次价？</b><small>品类报价记录统计</small></span><em>→</em></button>
-              <button type="button" data-q="焊枪（Welding Gun）供应商报价区间？"><i>04</i><span><b>焊枪价格区间？</b><small>品类价格分布</small></span><em>→</em></button>
+              <button type="button" data-q="工具刀具有多少条历史报价明细？"><i>03</i><span><b>工具刀具有多少条历史报价明细？</b><small>品类报价记录统计</small></span><em>→</em></button>
             </div>
           </div>
         </div>
 
         <div class="composer">
-          <div class="quick-chips">
-            <button type="button" class="quick-chip" data-q="7-Axis 历史最低价是多少？">7-Axis 最低价</button>
-            <button type="button" class="quick-chip" data-q="协作机器人（Cobot）报价情况？">协作机器人报价</button>
-            <button type="button" class="quick-chip" data-q="碳纤维（Carbon fiber）报价情况？">碳纤维报价</button>
-          </div>
           <div class="composer-bar">
             <textarea id="chatInput" rows="1" placeholder="例如：涂胶各家报价对比？" aria-label="输入问题"></textarea>
             <button type="button" class="send-btn" id="sendBtn" aria-label="发送问题">
@@ -1015,7 +974,7 @@
           </div>
           <div class="composer-foot">
             <span><kbd>Enter</kbd> 发送 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 换行</span>
-            <span>答案均标注来源 · 建议价需人工确认</span>
+            <span>历史价格依据可核对 · 建议价需人工确认</span>
           </div>
         </div>
       </section>
@@ -1047,7 +1006,7 @@
     <div class="inquiry-grid" id="uploadStage">
       <div class="panel panel-pad">
         <div class="panel-head"><h3>上传询价清单</h3><span class="tag">.xlsx</span></div>
-        <p class="panel-desc">拖拽文件或点击选择。系统会自动定位 Inquiry 工作表，并容错识别中英文表头。</p>
+        <p class="panel-desc">拖拽文件或点击选择。优先读取 Inquiry 工作表。普通工作表也支持产品和数量两列表头。</p>
         <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="选择或拖拽询价清单">
           <input type="file" id="fileInput" accept=".xlsx" hidden>
           <span class="dz-mark mark" aria-hidden="true"></span>
@@ -1061,7 +1020,7 @@
             开始匹配
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
           </button>
-          <span class="hint">匹配会调用云端模型，行数较多时需要等待数十秒</span>
+          <span class="hint">遇到无法识别的品类时，系统可能调用已配置的模型。</span>
         </div>
       </div>
 
@@ -1075,13 +1034,15 @@
             <tr><td>数量</td><td><code>Qty.</code> <code>Qty</code> <code>数量</code></td><td><span class="req">必需</span></td></tr>
             <tr><td>规格</td><td><code>Descripton</code> <code>Description</code> <code>规格</code></td><td><span class="opt">建议</span></td></tr>
             <tr><td>品类</td><td><code>Category</code> <code>Commodity</code> <code>品类</code></td><td><span class="opt">建议</span></td></tr>
-            <tr><td>品牌</td><td><code>Brand</code> <code>Vendor list</code> <code>品牌</code></td><td><span class="opt">可选</span></td></tr>
+            <tr><td>品牌</td><td><code>Brand</code> <code>品牌</code></td><td>可选</td></tr>
+            <tr><td>型号</td><td><code>Model</code> <code>Part No.</code> <code>型号</code></td><td>优先查同款</td></tr>
+            <tr><td>单位</td><td><code>Unit</code> <code>UOM</code> <code>单位</code></td><td>核对计价口径</td></tr>
           </tbody>
         </table>
 
         <div class="label"><b>匹配档位</b><span>由高到低</span></div>
         <div class="tier-legend">
-          <div><span class="tier-dot exact"></span><b>精确匹配</b><small>同品类同品牌规格相近，直接引用</small></div>
+          <div><span class="tier-dot exact"></span><b>精确匹配</b><small>型号一致或同品牌规格相近</small></div>
           <div><span class="tier-dot similar"></span><b>相似匹配</b><small>同品类，品牌或规格存在差异</small></div>
           <div><span class="tier-dot weak"></span><b>弱匹配</b><small>仅品类相同，参考价格区间</small></div>
           <div><span class="tier-dot none"></span><b>无匹配</b><small>无历史数据，建议发起新询价</small></div>
@@ -1093,11 +1054,6 @@
     <div class="panel processing" id="processingStage" hidden>
       <div class="proc-mark" aria-hidden="true"><span class="ring"></span><span class="ring r2"></span><span class="mark"></span></div>
       <div class="proc-title">正在分析询价清单</div>
-      <div class="proc-steps" id="procSteps">
-        <span class="ps active"><i>01</i>读取清单</span>
-        <span class="ps"><i>02</i>逐行匹配</span>
-        <span class="ps"><i>03</i>生成草稿</span>
-      </div>
       <div class="proc-line" aria-hidden="true"></div>
       <div class="proc-elapsed" id="procElapsed">0.0s</div>
     </div>
@@ -1174,7 +1130,7 @@
       <div class="panel-head" style="flex-wrap:wrap;gap:12px;margin-bottom:14px">
         <div class="search">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input type="text" id="dataSearch" placeholder="搜索项目 / 文件 / 供应商" aria-label="搜索数据">
+          <input type="text" id="dataSearch" placeholder="搜索项目、文件名或邮件主题" aria-label="搜索数据">
         </div>
       </div>
       <div id="dataTableWrap">
@@ -1187,9 +1143,9 @@
 <footer class="foot">
   <span class="foot-word mark-word" aria-hidden="true"></span>
   <span class="sep" aria-hidden="true"></span>
-  <span>quote intel · 报价决策中枢</span>
+  <span>报价查询</span>
   <span class="sep hide-sm" aria-hidden="true"></span>
-  <span class="hide-sm">本地知识库 · 数据不出本机</span>
+  <span class="hide-sm">报价库存储在本地 · AI 使用已配置的模型端点</span>
   <span class="grow"></span>
   <span>v0.1</span>
 </footer>
@@ -1212,14 +1168,32 @@
       <div class="guide-head"><span class="guide-no">01</span><h4>对话查询</h4></div>
       <p>像询问同事一样描述需求，系统会自动解析品类、供应商、项目与时间范围，并基于库内数据回答。</p>
       <ul>
-        <li>支持报价对比、最低价、报价次数、价格区间等问题</li>
+        <li>支持报价对比、最低价、明细条数、价格区间等问题</li>
         <li>口语词自动映射到标准品类，如「七轴」→ 7-Axis</li>
         <li>点击答案下方的溯源标签，可查看源文件与具体位置</li>
       </ul>
+        <div class="intro-divider"></div>
+        <div class="label"><b>提问技巧</b><span>三步问清楚</span></div>
+        <div class="tips">
+          <div class="tip-row"><i>01</i><div><b>带上项目与品类</b><p>如「BE22 七轴」「Tesla 吊具」，检索范围更聚焦。</p></div></div>
+          <div class="tip-row"><i>02</i><div><b>明确想要的结果</b><p>对比 / 最低价 / 明细条数 / 价格区间，一句话说清。</p></div></div>
+          <div class="tip-row"><i>03</i><div><b>关注溯源标签</b><p>每个价格都标注来源文件，点击可直接打开源文件。</p></div></div>
+        </div>
+
+        <div class="label mt"><b>术语映射</b><span>自动归一</span></div>
+        <div class="terms">
+          <span>七轴<i>→</i>7-Axis</span>
+          <span>滚床<i>→</i>Roller bed</span>
+          <span>涂胶<i>→</i>Sealing</span>
+          <span>打码<i>→</i>Marking</span>
+          <span>换枪盘<i>→</i>Tool Changer</span>
+          <span>修磨器<i>→</i>Tip Dresser</span>
+          <span>吊具<i>→</i>Hoist</span>
+        </div>
       <div class="samples">
         <button type="button" data-q="涂胶（Sealing）各家供应商报价对比？">涂胶各家报价对比？</button>
         <button type="button" data-q="滚床（Roller bed）历史最低价是多少？">滚床最低价是多少？</button>
-        <button type="button" data-q="工具刀具（Tooling）报过几次价？">工具刀具报过几次价？</button>
+        <button type="button" data-q="工具刀具有多少条历史报价明细？">工具刀具有多少条历史报价明细？</button>
       </div>
     </div>
 
@@ -1257,6 +1231,17 @@
 
 <!-- 溯源：点击来源标签经 /api/source 直接打开源文件（浏览器内联预览 PDF/图片，其余下载） -->
 
+<dialog id="sourceDialog" class="panel panel-pad" aria-labelledby="sourceTitle">
+  <h3 id="sourceTitle">报价来源</h3>
+  <p id="sourceFile"></p>
+  <p id="sourceLocation"></p>
+  <p id="sourceStatus" role="status"></p>
+  <div class="source-actions">
+    <a class="btn btn-primary sm" id="sourceOpen" target="_blank" rel="noopener" hidden>打开原件</a>
+    <button type="button" class="btn btn-ghost sm" id="sourceCopy">复制来源位置</button>
+    <form method="dialog"><button class="btn btn-ghost sm">关闭</button></form>
+  </div>
+</dialog>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
 <script>
@@ -1279,14 +1264,14 @@
     }, {passive: true});
   }
   const TIERS = [
-    {name:'精确匹配', key:'exact', note:'直接引用'},
+    {name:'精确匹配', key:'exact', note:'型号或规格接近'},
     {name:'相似匹配', key:'similar', note:'参考中位价'},
-    {name:'弱匹配', key:'weak', note:'区间跨度大'},
+    {name:'弱匹配', key:'weak', note:'仅作历史参考'},
     {name:'无匹配', key:'none', note:'需新询价'}
   ];
 
   const state = {
-    view:'chat', busy:false, controller:null, file:null, uploading:false,
+    view:'chat', busy:false, controller:null, file:null, uploading:null,
     batch:null, results:[], tierFilter:'全部', resultQuery:'',
     files:[], meta:null, itemTotal:0,
     dataQuery:''
@@ -1528,8 +1513,7 @@
       '<div class="empty-list">' +
         '<button type="button" data-q="涂胶（Sealing）各家供应商报价对比？"><i>01</i><span><b>涂胶各家报价对比？</b><small>多供应商横向比较</small></span><em>→</em></button>' +
         '<button type="button" data-q="滚床（Roller bed）历史最低价是多少？"><i>02</i><span><b>滚床最低价是多少？</b><small>极值与中位数统计</small></span><em>→</em></button>' +
-        '<button type="button" data-q="工具刀具（Tooling）报过几次价？"><i>03</i><span><b>工具刀具报过几次价？</b><small>品类报价记录统计</small></span><em>→</em></button>' +
-        '<button type="button" data-q="焊枪（Welding Gun）供应商报价区间？"><i>04</i><span><b>焊枪价格区间？</b><small>品类价格分布</small></span><em>→</em></button>' +
+        '<button type="button" data-q="工具刀具有多少条历史报价明细？"><i>03</i><span><b>工具刀具有多少条历史报价明细？</b><small>品类报价记录统计</small></span><em>→</em></button>' +
       '</div>' +
     '</div>';
   }
@@ -1551,28 +1535,13 @@
     el.className = 'msg bot';
     el.innerHTML = '<div class="avatar"><span class="mark" aria-hidden="true"></span></div><div class="stack"><div class="bubble thinking">' +
       '<div class="think-head"><span class="spinner"></span><span>正在分析你的问题</span><span class="think-time">0.0s</span></div>' +
-      '<div class="phases">' +
-        '<div class="phase running"><i></i>解析查询意图</div>' +
-        '<div class="phase"><i></i>检索报价知识库</div>' +
-        '<div class="phase"><i></i>生成溯源回答</div>' +
-      '</div></div></div>';
+      '</div></div>';
     $('#chatLog').appendChild(el);
-    const phases = $$('.phase', el);
     const timeEl = $('.think-time', el);
     const t0 = performance.now();
-    let last = -1;
     const timer = setInterval(() => {
-      const s = (performance.now() - t0) / 1000;
-      timeEl.textContent = s.toFixed(1) + 's';
-      const idx = s < 1.3 ? 0 : (s < 3.2 ? 1 : 2);
-      if (idx !== last) {
-        last = idx;
-        phases.forEach((p, n) => {
-          p.classList.toggle('running', n === idx);
-          p.classList.toggle('done', n < idx);
-        });
-      }
-    }, 100);
+      timeEl.textContent = ((performance.now() - t0) / 1000).toFixed(1) + 's';
+    }, 200);
     el._stop = () => clearInterval(timer);
     return el;
   }
@@ -1598,32 +1567,61 @@
       '</tbody></table></div>';
   }
 
+  function renderQueryFilters(data) {
+    const labels = {categories:'品类', suppliers:'供应商', projects:'项目', date_from:'起始日期',
+      date_to:'结束日期', price_status:'价格状态', keyword:'关键词'};
+    const filters = Object.entries(data.query_filters || {}).map(([key, value]) =>
+      labels[key] + ' ' + (Array.isArray(value) ? value.join('、') : value));
+    return filters.length ? '<p class="query-scope">识别的查询条件 · ' + esc(filters.join(' · ')) + '</p>' : '';
+  }
+
   function renderEvidence(data) {
-    if (!data.matched_count || !Array.isArray(data.evidence_rows)) return '';
+    if (!Array.isArray(data.evidence_rows)) return '';
     const groups = data.price_summaries || [];
-    const scope = '初步命中 ' + fmtInt.format(data.matched_count) + ' 条 · 参与比价 ' +
-      fmtInt.format(data.compared_count || 0) + ' 条' +
-      (data.comparison_limited ? '（限已筛选候选）' : '') + (data.masked ? ' · 演示金额' : '');
-    const summary = groups.length ? evidenceTable(['计价口径', '条数', '最低', '中位', '最高'],
-      groups.map(group => [esc(priceScope(group)), fmtInt.format(group.count),
-        ...['min', 'median', 'max'].map(metric => {
+    const filters = renderQueryFilters(data);
+    const rows = data.evidence_rows;
+    const metrics = data.metrics || [];
+    const origin = data.origin_counts || {};
+    const counts = '报价明细 ' + fmtInt.format(origin.quote || 0) + ' 条 · SAP 采购明细 ' +
+      fmtInt.format(origin.sap || 0) + ' 条';
+    const detailScope = '参与比价 ' + fmtInt.format(data.compared_count || 0) + ' 条 · 展示明细 ' +
+      fmtInt.format(rows.length) + ' 条' + (data.comparison_limited ? ' · 比价限已筛选候选' : '');
+    if (metrics.length === 1 && metrics[0] === 'count' && data.origin_counts) {
+      return filters + '<p class="quote-lead">' + esc(counts) + '</p>' +
+        (data.comparison_limited ? '<p>以上为初步检索命中，包含尚待核对的记录。</p>' : '');
+    }
+    if (!metrics.includes('supplier_compare') && data.matched_count === 1 && rows.length === 1 && groups.length === 1) {
+      const row = rows[0];
+      const price = (data.masked ? '演示金额 ' : (row.origin === 'sap' ? '历史采购单价 ' : '历史报价 ')) + num(row.unit_price);
+      return filters + '<p class="quote-lead">' + esc(price) + '</p><p>' + esc(priceScope(row)) + '</p><p>' +
+        esc([row.project, row.product, row.supplier, row.status].filter(Boolean).join(' · ')) +
+        ' ' + evidenceLink(data.citations?.[0], '查看来源') + '</p>';
+    }
+    const metricLabels = {min:'最低价', median:'中位价', max:'最高价'};
+    const requested = Object.keys(metricLabels).filter(metric => metrics.includes(metric));
+    const columns = requested.length ? requested : Object.keys(metricLabels);
+    const bySupplier = metrics.includes('supplier_compare');
+    const summary = groups.length ? evidenceTable(
+      [...(bySupplier ? ['供应商'] : []), '计价口径', '条数', ...columns.map(metric => metricLabels[metric])],
+      groups.map(group => [...(bySupplier ? [esc(group.supplier || '供应商未标注')] : []),
+        esc(priceScope(group)), fmtInt.format(group.count), ...columns.map(metric => {
           const {amount, sources} = group[metric];
-          return sources.length === 1 ? evidenceLink(sources[0], num(amount)) :
-            esc(num(amount)) + ' ' + sources.map((source, i) =>
-              evidenceLink(source, '依据 ' + (i + 1))).join(' ');
+          const label = (data.masked ? '演示 ' : '') + num(amount);
+          return sources.length === 1 ? evidenceLink(sources[0], label) :
+            esc(label) + ' ' + sources.map((source, i) => evidenceLink(source, '依据 ' + (i + 1))).join(' ');
         })
       ])) : '<p>当前范围内没有可用于比价的单价。</p>';
-    const rows = data.evidence_rows;
     const detail = rows.length ? evidenceTable(['供应商', '产品/规格', '单价', '计价口径', '状态·日期', '来源'],
       rows.map((row, i) => [esc(row.supplier || '—'), esc(row.product || '—'),
-        row.unit_price == null ? '—' : esc(num(row.unit_price)), esc(priceScope(row)),
-        esc(row.status), evidenceLink(data.citations?.[i], '查看')])) : '';
-    return '<p>' + esc(scope) + '</p>' + summary + detail;
+        row.unit_price == null ? '—' : esc((data.masked ? '演示 ' : '') + num(row.unit_price)),
+        esc(priceScope(row)), esc(row.status), evidenceLink(data.citations?.[i], '查看')])) : '';
+    return filters + (metrics.includes('count') ? '<p>' + esc(counts) + '</p>' : '') +
+      summary + '<p>' + esc(detailScope) + '</p>' + detail;
   }
 
   function renderChatResult(data, answer) {
     if (!data?.matched_count || !Array.isArray(data.evidence_rows)) {
-      return renderAnswer(answer, data?.citations);
+      return (data ? renderQueryFilters(data) : '') + renderAnswer(answer, data?.citations);
     }
     return renderEvidence(data) + (answer ? '<p>' + esc(answer) + '</p>' : '');
   }
@@ -1635,7 +1633,7 @@
     el.innerHTML = '<div class="avatar"><span class="mark" aria-hidden="true"></span></div><div class="stack">' +
       '<div class="bubble">' + renderChatResult(data, data.explanation ?? data.answer) + '</div>' +
       '<div class="msg-meta"><span class="ok">已完成</span><span>命中 ' + fmtInt.format(matched) + ' 条</span><span>' + secs + 's</span></div>' +
-      citesHTML(data.citations) +
+      (!Array.isArray(data.evidence_rows) ? citesHTML(data.citations) : '') +
     '</div>';
     return el;
   }
@@ -1776,7 +1774,7 @@
           metaEl.innerHTML = '<span class="ok">生成中</span><span>命中 ' +
             fmtInt.format(meta.matched_count || 0) + ' 条</span>';
           // 溯源按钮先出现，表格随答案增量同步渲染
-          streamEl.querySelector('.stream-cites').innerHTML = citesHTML(cites);
+          streamEl.querySelector('.stream-cites').innerHTML = Array.isArray(meta.evidence_rows) ? '' : citesHTML(cites);
           renderStream();
         },
         onDelta(text) {
@@ -1828,6 +1826,9 @@
   }
 
   function resetInquiry() {
+    state.uploading?.abort();
+    state.uploading = null;
+    stopProcessing();
     state.file = null;
     state.batch = null;
     state.results = [];
@@ -1873,42 +1874,22 @@
   }
 
   function startProcessing() {
-    const steps = $$('#procSteps .ps');
-    const t0 = performance.now();
-    let last = -1;
-    steps.forEach((s, i) => {
-      s.classList.toggle('active', i === 0);
-      s.classList.remove('done');
-    });
-    $('#procElapsed').textContent = '0.0s';
+    const start = performance.now();
+    $('#procElapsed').textContent = '已等待 0 秒';
     procTimer = setInterval(() => {
-      const s = (performance.now() - t0) / 1000;
-      const idx = Math.min(steps.length - 1, Math.floor(s / 2.4));
-      if (idx !== last) {
-        last = idx;
-        steps.forEach((el, n) => {
-          el.classList.toggle('active', n === idx);
-          el.classList.toggle('done', n < idx);
-        });
-      }
-      $('#procElapsed').textContent = s.toFixed(1) + 's';
-    }, 100);
+      $('#procElapsed').textContent = '已等待 ' + Math.floor((performance.now() - start) / 1000) + ' 秒';
+    }, 500);
   }
 
-  function stopProcessing(done) {
-    if (procTimer) { clearInterval(procTimer); procTimer = null; }
-    if (done) {
-      $$('#procSteps .ps').forEach((s) => {
-        s.classList.remove('active');
-        s.classList.add('done');
-      });
-      $('#procElapsed').textContent = '处理完成';
-    }
+  function stopProcessing() {
+    clearInterval(procTimer);
+    procTimer = null;
   }
 
   async function doUpload() {
     if (!state.file || state.uploading) return;
-    state.uploading = true;
+    const request = new AbortController();
+    state.uploading = request;
     const fd = new FormData();
     fd.append('file', state.file);
     $('#uploadStage').hidden = true;
@@ -1918,13 +1899,14 @@
     markSteps(1, 2);
     startProcessing();
     try {
-      const data = await api('/api/inquiry/upload', {method:'POST', body: fd});
+      const data = await api('/api/inquiry/upload', {method:'POST', body: fd, signal: request.signal});
+      if (state.uploading !== request) return;
       state.batch = data.batch_id;
       state.batchMasked = data.masked;
       state.results = Array.isArray(data.results) ? data.results : [];
       state.tierFilter = '全部';
       state.resultQuery = '';
-      stopProcessing(true);
+      stopProcessing();
       markSteps(2, 3);
       $('#processingStage').hidden = true;
       $('#resultStage').hidden = false;
@@ -1932,16 +1914,17 @@
       toast('匹配完成，共 ' + fmtInt.format(data.count || state.results.length) + ' 行');
       setTimeout(() => {
         const el = $('#resultStage');
-        if (el) el.scrollIntoView({behavior: REDUCED ? 'auto' : 'smooth', block:'start'});
+        if (el && state.batch === data.batch_id && state.view === 'inquiry') el.scrollIntoView({behavior: REDUCED ? 'auto' : 'smooth', block:'start'});
       }, 60);
     } catch (err) {
-      stopProcessing(false);
+      if (state.uploading !== request) return;
+      stopProcessing();
       $('#processingStage').hidden = true;
       $('#uploadStage').hidden = false;
       markSteps(0, 1);
       toast('匹配失败：' + friendlyError(err.message || err), 'error');
     } finally {
-      state.uploading = false;
+      if (state.uploading === request) state.uploading = null;
     }
   }
 
@@ -1998,17 +1981,20 @@
         num(g.price_range[0]) + ' ~ ' + num(g.price_range[1]) + ' · ' + esc(priceScope(g)) : '—').join('<br>');
       const k = tierKey(r.tier);
       const warn = k === 'none' ? ' none' : (k === 'weak' ? ' weak' : '');
+      const hasPrice = groups.some(group => group.suggested_price != null);
+      const priceNote = !hasPrice ? (r.tier === '精确匹配' ? '缺少符合条件的单价，需询价' : '缺少可参考单价') :
+        (r.tier === '精确匹配' ? '有历史单价' : '需核对后采用');
       const confirmText = !r.needs_confirmation
-        ? '可直接引用，建议复核报价日期与商务条款'
+        ? '有可参考的历史价，采用前请核对原件和条款'
         : (r.tier === '无匹配' ? '无历史依据，需发起新询价并人工确认' : '该行为参考估算，报价前必须人工确认');
       return '<tr class="res-row' + warn + '" data-row="' + i + '">' +
           '<td class="mono dim">' + esc(r.row_index) + '</td>' +
           '<td><div class="prod">' + esc(r.product || '—') + '</div></td>' +
           '<td><span class="tier-badge ' + k + '">' + esc(r.tier) + '</span></td>' +
-          '<td class="mono price">' + price + '</td>' +
+          '<td class="mono price">' + price + '<small class="price-note">' + priceNote + '</small></td>' +
           '<td class="mono range">' + range + '</td>' +
           '<td class="basis">' + esc(r.basis || '—') + '</td>' +
-          '<td><span class="row-toggle">详情 ＋</span></td>' +
+          '<td><button type="button" class="row-toggle" aria-expanded="false">详情 ＋</button></td>' +
         '</tr>' +
         '<tr class="detail-row" data-detail="' + i + '" hidden><td colspan="7"><div class="detail-panel">' +
           '<div class="detail-item"><span>匹配说明</span><b>' + esc(r.explanation || '—') + '</b></div>' +
@@ -2091,8 +2077,8 @@
     const pill = $('#sysPill');
     pill.classList.toggle('off', !ok);
     setText('sysText', ok ? '知识库在线' : '知识库异常');
-    if (!ok) toast('知识库连接失败，请确认数据库与服务状态', 'error');
     renderData();
+    return ok;
   }
 
   /* ---------- 数据脱敏 ---------- */
@@ -2113,10 +2099,35 @@
   }
 
   /* ---------- 溯源 ---------- */
-  function openSource(path, version) {
-    if (!path) { toast('该来源没有可打开的文件', 'error'); return; }
-    window.open('/api/source?path=' + encodeURIComponent(path) +
-      (version ? '&version=' + encodeURIComponent(version) : ''), '_blank', 'noopener');
+  let sourceCheck;
+  async function openSource(path, version, location) {
+    const dialog = $('#sourceDialog');
+    const url = path ? '/api/source?path=' + encodeURIComponent(path) +
+      (version ? '&version=' + encodeURIComponent(version) : '') : '';
+    const link = $('#sourceOpen');
+    link.hidden = true;
+    setText('sourceFile', path || '文件路径未记录');
+    setText('sourceLocation', location || '具体位置未记录');
+    setText('sourceStatus', url ? '正在检查原件…' : '当前记录没有可打开的原件');
+    $('#sourceCopy').dataset.text = [path, location].filter(Boolean).join(' · ');
+    $('#sourceCopy').disabled = !path && !location;
+    if (!dialog.open) dialog.showModal();
+    sourceCheck?.abort();
+    if (!url) return;
+    const check = new AbortController();
+    sourceCheck = check;
+    try {
+      const response = await fetch(url, {method:'HEAD', signal:check.signal});
+      if (sourceCheck !== check) return;
+      link.href = url;
+      link.hidden = !response.ok;
+      setText('sourceStatus', response.ok ? '' : response.status === 409
+        ? '当前文件与引用版本不同，可复制位置核对。'
+        : response.status === 404 ? '当前环境找不到原件，可复制位置核对。'
+        : '暂时无法打开原件，可复制位置核对。');
+    } catch (err) {
+      if (!check.signal.aborted) setText('sourceStatus', '原件检查失败，请稍后重试。');
+    }
   }
 
   function openHelp() {
@@ -2171,7 +2182,12 @@
       if (e.key === 'Enter' && !e.shiftKey) {
         if (e.isComposing) return;
         e.preventDefault();
+        if (state.busy) {
+          toast('当前回答生成中，可继续编辑');
+          return;
+        }
         const q = chatInput.value;
+        if (!q.trim()) return;
         chatInput.value = '';
         chatInput.style.height = 'auto';
         sendQuestion(q);
@@ -2198,7 +2214,7 @@
       if (!chip) return;
       let c = {};
       try { c = JSON.parse(decodeURIComponent(chip.getAttribute('data-cite') || '')); } catch (err) { c = {}; }
-      openSource(c.source_path, c.source_version);
+      openSource(c.source_path, c.source_version, c.source_location);
     });
 
     // 清单匹配
@@ -2210,7 +2226,7 @@
     });
     $('#pickFile').addEventListener('click', (e) => { e.stopPropagation(); fileInput.click(); });
     dropzone.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+      if (e.target === dropzone && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); fileInput.click(); }
     });
     fileInput.addEventListener('change', () => {
       if (fileInput.files && fileInput.files[0]) selectFile(fileInput.files[0]);
@@ -2242,7 +2258,10 @@
       detail.hidden = !willOpen;
       row.classList.toggle('open', willOpen);
       const toggle = $('.row-toggle', row);
-      if (toggle) toggle.textContent = willOpen ? '收起 －' : '详情 ＋';
+      if (toggle) {
+        toggle.textContent = willOpen ? '收起 －' : '详情 ＋';
+        toggle.setAttribute('aria-expanded', String(willOpen));
+      }
     });
     $('#tierFilters').addEventListener('click', (e) => {
       const chip = e.target.closest('[data-tier]');
@@ -2254,9 +2273,45 @@
       state.resultQuery = e.target.value;
       paintResultRows();
     });
-    $('#downloadDraft').addEventListener('click', () => {
-      toast('正在生成报价建议草稿…');
-      setTimeout(() => markSteps(3, 3), 700);
+    $('#downloadDraft').addEventListener('click', async (event) => {
+      event.preventDefault();
+      const button = event.currentTarget;
+      if (!state.batch || button.getAttribute('aria-busy') === 'true') return;
+      const batch = state.batch;
+      button.setAttribute('aria-busy', 'true');
+      try {
+        const response = await fetch(button.href);
+        if (state.batch !== batch) return;
+        if (response.status === 404) {
+          toast('匹配批次已过期，请重新上传清单', 'error');
+          return;
+        }
+        if (!response.ok) throw new Error('下载失败，请稍后重试');
+        const file = await response.blob();
+        if (state.batch !== batch) return;
+        const url = URL.createObjectURL(file);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = '报价建议草稿.xlsx';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        markSteps(3, 3);
+        toast('草稿已生成');
+      } catch (err) {
+        if (state.batch === batch) toast(friendlyError(err.message || err), 'error');
+      } finally {
+        button.removeAttribute('aria-busy');
+      }
+    });
+
+    $('#sourceDialog').addEventListener('close', () => sourceCheck?.abort());
+    $('#sourceCopy').addEventListener('click', async (event) => {
+      try {
+        await navigator.clipboard.writeText(event.currentTarget.dataset.text);
+        toast('来源位置已复制');
+      } catch (err) {
+        toast('复制失败，可选中文字手动复制', 'error');
+      }
     });
 
     // 数据管理
@@ -2265,7 +2320,7 @@
       renderData();
     });
     $('#refreshData').addEventListener('click', () => {
-      loadOverview().then(() => toast('数据已刷新'));
+      loadOverview().then(ok => toast(ok ? '数据已刷新' : '刷新失败，请确认数据库与服务状态', ok ? undefined : 'error'));
     });
     $('#maskToggle').addEventListener('change', async (e) => {
       const on = e.target.checked;

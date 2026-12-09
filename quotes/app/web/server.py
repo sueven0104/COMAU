@@ -225,7 +225,7 @@ def api_inquiry_draft(batch_id: str):
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})
 
-@app.get("/api/source")
+@app.api_route("/api/source", methods=["GET", "HEAD"])
 def api_source(path: str, version: str | None = None):
     """按相对路径返回 raw_data 内的源文件，浏览器可直接预览 PDF/图片。"""
     try:
