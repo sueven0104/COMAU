@@ -1152,7 +1152,7 @@
         <p>查看已入库文件与报价明细覆盖情况。新增项目目录后运行导入管道即可扩展知识库。</p>
       </div>
       <div class="view-head-actions">
-        <label class="mask-toggle" id="maskToggleWrap" title="开启后价格按随机系数缩放，供应商名称打码">
+        <label class="mask-toggle" id="maskToggleWrap" title="开启后显示缩放后的价格，模型请求使用供应商、项目和来源的替代标识">
           <input type="checkbox" id="maskToggle" role="switch" aria-label="数据脱敏">
           <span class="mask-track" aria-hidden="true"><span class="mask-thumb"></span></span>
           <span>数据脱敏</span>
@@ -1389,6 +1389,9 @@
       .replace(/\s+/g, ' ').trim().toLowerCase();
     if (!t || !cites || !cites.length) return -1;
     for (let i = 0; i < cites.length; i++) {
+      const modelText = String(cites[i].model_citation || '').replace(/^\[来源[:：]\s*/, '').replace(/\]$/, '')
+        .replace(/\s+/g, ' ').trim().toLowerCase();
+      if (t === modelText) return i;
       const name = basename(cites[i].source_path || '').toLowerCase();
       const loc = String(cites[i].source_location || '').toLowerCase().trim();
       if ((name + (loc ? ' ' + loc : '')).trim() === t) return i;
@@ -1933,9 +1936,11 @@
       return;
     }
     body.innerHTML = list.map(({r, i}) => {
-      const price = r.suggested_price == null ? '—' : num(r.suggested_price);
-      const range = Array.isArray(r.price_range) && r.price_range.length === 2
-        ? num(r.price_range[0]) + ' ~ ' + num(r.price_range[1]) : '—';
+      const groups = r.currency_prices?.length ? r.currency_prices : [r];
+      const price = groups.map(g => g.suggested_price == null ? '—' :
+        num(g.suggested_price) + ' ' + esc(g.currency || '币种未标注')).join('<br>');
+      const range = groups.map(g => g.price_range ?
+        num(g.price_range[0]) + ' ~ ' + num(g.price_range[1]) + ' ' + esc(g.currency || '币种未标注') : '—').join('<br>');
       const k = tierKey(r.tier);
       const warn = k === 'none' ? ' none' : (k === 'weak' ? ' weak' : '');
       const confirmText = r.tier === '精确匹配'
@@ -2216,7 +2221,7 @@
         });
         applyMaskState(st);
         toast(on
-          ? '数据脱敏已开启：价格按随机系数缩放，供应商名称打码'
+          ? '数据脱敏已开启，价格按随机系数缩放，对话请求使用替代标识'
           : '数据脱敏已关闭');
       } catch (err) {
         e.target.checked = !on;

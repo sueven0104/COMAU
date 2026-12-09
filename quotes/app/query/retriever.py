@@ -77,18 +77,31 @@ def _where(f: QueryFilter):
         q += " AND (" + " OR ".join(conds) + ")"
     return q, args
 
-def search(conn, f: QueryFilter, limit=200):
+def iter_search(conn, f: QueryFilter, limit=-1):
     q, args = _where(f)
-    rows = conn.execute(
+    return conn.execute(
         "SELECT v.* FROM (" + db.ALL_ITEMS_SQL + ") v" + q +
-        " ORDER BY v.quote_date DESC LIMIT ?", (*args, limit)).fetchall()
+        " ORDER BY v.quote_date DESC LIMIT ?", (*args, limit))
+
+
+def search(conn, f: QueryFilter, limit=200):
+    rows = list(iter_search(conn, f, limit))
     log.debug("检索条件=%s 命中 %d 条（上限 %d）", f, len(rows), limit)
     return rows
 
 def stats(conn, f: QueryFilter):
-    rows = search(conn, f, limit=100000)
-    prices = [r["unit_price"] for r in rows if r["unit_price"] is not None]
-    return {"count": len(rows),
-            "min": min(prices) if prices else None,
-            "max": max(prices) if prices else None,
-            "median": median(prices) if prices else None}
+    where, args = _where(f)
+    rows = conn.execute("SELECT v.currency, v.unit_price FROM (" + db.ALL_ITEMS_SQL + ") v" +
+                        where, args)
+    groups = {}
+    count = 0
+    for row in rows:
+        count += 1
+        if row["unit_price"] is not None:
+            currency = (row["currency"] or "").strip().upper() or "币种未标注"
+            groups.setdefault(currency, []).append(row["unit_price"])
+    summaries = {cur: {"min": min(values), "max": max(values), "median": median(values)}
+                 for cur, values in groups.items()}
+    single = next(iter(summaries.values())) if len(summaries) == 1 else dict.fromkeys(
+        ("min", "max", "median"))
+    return {"count": count, **single, "by_currency": summaries}

@@ -121,3 +121,50 @@ def test_static_assets(monkeypatch, tmp_path):
     assert tc.get("/").status_code == 200
     assert tc.get("/static/assets/logo-mark.png").status_code == 200
     assert tc.get("/favicon.ico").status_code == 200
+
+
+def test_inquiry_upload_releases_file_after_bad_workbook(monkeypatch, tmp_path):
+    tc, _ = _client(monkeypatch, tmp_path)
+    parse = server.inquiry_mod.parse_inquiry_xlsx
+    files = []
+
+    def capture(file):
+        files.append(file)
+        return parse(file)
+
+    monkeypatch.setattr(server.inquiry_mod, "parse_inquiry_xlsx", capture)
+    response = tc.post("/api/inquiry/upload", files={"file": ("invalid.xlsx", b"invalid")})
+    assert response.status_code == 422
+    assert len(files) == 1 and files[0].closed
+
+
+def test_slow_inquiry_upload_keeps_other_routes_responsive(monkeypatch, tmp_path):
+    import asyncio
+    import httpx
+    from threading import Event
+    tc, _ = _client(monkeypatch, tmp_path)
+    entered, release = Event(), Event()
+
+    def pause_parse(file):
+        entered.set()
+        assert release.wait(timeout=5)
+        return []
+
+    monkeypatch.setattr(server.inquiry_mod, "parse_inquiry_xlsx", pause_parse)
+
+    async def check():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=tc.app),
+                                     base_url="http://test") as client:
+            upload = asyncio.create_task(
+                client.post("/api/inquiry/upload", files={"file": ("list.xlsx", b"data")}))
+            try:
+                assert await asyncio.to_thread(entered.wait, 2)
+                assert not upload.done()
+                assert (await client.get("/api/masking")).status_code == 200
+                assert not upload.done()
+            finally:
+                release.set()
+                response = await upload
+            assert response.status_code == 422
+
+    asyncio.run(check())

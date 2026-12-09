@@ -1,7 +1,7 @@
 """四档匹配：规则优先（品类/品牌/文本相似度），LLM 仅兜底品类分类。建议价仅供参考。"""
 import logging
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from statistics import median
 
@@ -14,6 +14,14 @@ log = logging.getLogger(__name__)
 WEAK_TOP_K = 10
 
 @dataclass
+class CurrencyPrice:
+    currency: str
+    suggested_price: float
+    price_range: tuple
+    item_ids: list
+
+
+@dataclass
 class MatchResult:
     line_id: int
     tier: str                 # 精确匹配/相似匹配/弱匹配/无匹配
@@ -22,6 +30,26 @@ class MatchResult:
     quote_item_ids: list = field(default_factory=list)
     basis: str = None         # 参考依据：项目/供应商/日期/状态
     explanation: str = None   # 差异说明
+
+    currency: str = None
+    currency_prices: list[CurrencyPrice] = field(default_factory=list)
+
+
+def _aggregate_prices(rows):
+    groups = defaultdict(list)
+    for row in rows:
+        if row["unit_price"] is not None and row["unit_price"] > 0:
+            groups[(row["currency"] or "").strip().upper() or "币种未标注"].append(row)
+    amounts = []
+    for currency, group in sorted(groups.items()):
+        prices = [r["unit_price"] for r in group]
+        amounts.append(CurrencyPrice(currency, median(prices), (min(prices), max(prices)),
+                                     [r["id"] for r in group]))
+    single = amounts[0] if len(amounts) == 1 else None
+    return dict(currency_prices=amounts, currency=single.currency if single else None,
+                suggested_price=single.suggested_price if single else None,
+                price_range=single.price_range if single else None)
+
 
 def _tokens(s) -> set:
     if not s:
@@ -94,8 +122,7 @@ def match_line(conn, line, client=None) -> MatchResult:
                 similarity(lt, f"{c['category']} {c['product_name']}"))
         scored.append((c, s))
     exact = [c for c, s in scored if s >= 0.5 and _brand_equal(line.brand, c["brand"])]
-    exact_same_brand = [c for c, s in scored if s >= 0.5]
-    similar = [c for c, s in scored if 0.25 <= s < 0.5] or exact_same_brand
+    similar = [c for c, s in scored if s >= 0.25]
     prefer = lambda lst: sorted(
         _by_recent(lst), key=lambda c: c["price_status"] != "成交价")[0]
 
@@ -119,32 +146,22 @@ def match_line(conn, line, client=None) -> MatchResult:
         log.debug("行 %d：精确匹配 %d 条候选，建议价 %s（品类 %s）",
                   line.row_index, len(exact), best["unit_price"], cat)
         return MatchResult(line.row_index, "精确匹配", suggested_price=best["unit_price"],
-                           quote_item_ids=[c["id"] for c in exact],
-                           basis=basis_of(exact),
+                           currency=(best["currency"] or "币种未标注").strip().upper(),
+                           quote_item_ids=[best["id"]],
+                           basis=basis_of([best]),
                            explanation=f"同品类同品牌规格相近，参考成交价优先")
     if similar:
-        prices = [c["unit_price"] for c in similar if c["unit_price"] is not None]
         brands = {c["brand"] for c in similar if c["brand"]}
         diffs = []
         if line.brand and brands and not any(_brand_equal(line.brand, b) for b in brands):
             diffs.append(f"品牌差异：清单 {line.brand} vs 历史 {'/'.join(list(brands)[:3])}")
-        log.debug("行 %d：相似匹配 %d 条候选，价格区间 %s（品类 %s）",
-                  line.row_index, len(similar),
-                  (min(prices), max(prices)) if prices else None, cat)
-        return MatchResult(line.row_index, "相似匹配",
-                           suggested_price=median(prices) if prices else None,
-                           price_range=(min(prices), max(prices)) if prices else None,
+        return MatchResult(line.row_index, "相似匹配", **_aggregate_prices(similar),
                            quote_item_ids=[c["id"] for c in similar],
                            basis=basis_of(similar),
                            explanation="；".join(filter(None, diffs + ["同品类，品牌/规格存在差异"])))
     refs = sorted(scored, key=lambda cs: -cs[1])[:WEAK_TOP_K]
     refs = [c for c, _ in refs]
-    prices = [c["unit_price"] for c in refs if c["unit_price"] is not None]
-    log.debug("行 %d：弱匹配，仅品类相同（%s），候选 %d 条，参考最相近 %d 条",
-              line.row_index, cat, len(cands), len(refs))
-    return MatchResult(line.row_index, "弱匹配",
-                       suggested_price=median(prices) if prices else None,
-                       price_range=(min(prices), max(prices)) if prices else None,
+    return MatchResult(line.row_index, "弱匹配", **_aggregate_prices(refs),
                        quote_item_ids=[c["id"] for c in refs],
                        basis=basis_of(refs),
                        explanation="仅品类相同，价格区间跨度大，务必人工判断")

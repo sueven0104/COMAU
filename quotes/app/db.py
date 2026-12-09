@@ -219,7 +219,7 @@ def upsert_source_file(conn, rec: dict) -> int:
 def chunks_for_file(conn, path: str, content_hash: str) -> list:
     """该路径在指定内容哈希下已入库的分片行（续跑依据：片齐全即文件完成）。"""
     return conn.execute(
-        "SELECT id, chunk_index, chunk_total FROM source_files "
+        "SELECT id, chunk_index, chunk_total, email_subject, email_from, email_date, email_body FROM source_files "
         "WHERE path=? AND content_hash=?", (path, content_hash)).fetchall()
 
 ITEM_COLUMNS = ["item_project", "supplier", "category", "product_name", "spec",

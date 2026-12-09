@@ -35,9 +35,11 @@ def test_pipeline_ingests_and_is_idempotent(tmp_path, monkeypatch):
         def close(self): pass
     monkeypatch.setattr(pipeline.msg_parser.extract_msg, "openMsg", lambda p: _Msg())
     (d.parent / "回复-滚床.msg").write_bytes(b"m")
-    att_map = {("冠宇报价.xlsx").lower(): pipeline.msg_parser.EmailContent(
-        "回复: 询价-滚床", "a@b.c", "2026-09-04", "电汇价", [])}
-    monkeypatch.setattr(pipeline, "build_email_map", lambda recs, tmp: (att_map, {}))
+    class Attachment:
+        longFilename = "冠宇报价.xlsx"
+        data = (d / longFilename).read_bytes()
+    _Msg.attachments = [Attachment()]
+    _Msg.body = "电汇价"
 
     conn = db.connect(":memory:")
     # 文件按路径排序：BAIC/Roller bed/冠宇报价.xlsx 先于 BAIC/回复-滚床.msg
@@ -253,3 +255,28 @@ def test_prune_skips_when_scan_empty_but_root_has_db_paths(tmp_path):
     pipeline.prune_missing_files(conn, tmp_path, review_rows, n_scanned=1)
     assert db.count_items(conn) == 0
     assert any(r[1] == "PRUNE" for r in review_rows)
+
+
+def test_attachment_links_follow_content_and_report_ambiguous_messages(tmp_path, monkeypatch):
+    from pathlib import Path
+    from app.ingestion import scanner, msg_parser
+    directory = _make_data(tmp_path)
+    workbook = directory / "冠宇报价.xlsx"
+    source = scanner.FileRecord(str(workbook), ".xlsx", "BAIC", scanner.file_hash(workbook))
+    emails = [scanner.FileRecord(str(directory / name), ".msg", "BAIC", name)
+              for name in ("first.msg", "second.msg")]
+
+    def parse(path, workdir):
+        workdir.mkdir(parents=True)
+        attachment = workdir / workbook.name
+        attachment.write_bytes(workbook.read_bytes() if Path(path).name == "second.msg" else b"other")
+        return msg_parser.EmailContent(Path(path).name, "", "", "", [
+            msg_parser.Attachment(attachment.name, str(attachment))])
+
+    monkeypatch.setattr(msg_parser, "parse_msg", parse)
+    hashes, names, meta = pipeline.build_email_map(emails, tmp_path / "parsed")
+    email, issue = pipeline._linked_email(source, hashes, names, meta)
+    assert email.subject == "second.msg" and not issue
+    hashes[source.content_hash][emails[0].path] = emails[0]
+    email, issue = pipeline._linked_email(source, hashes, names, meta)
+    assert email is None and "无法唯一确定" in issue

@@ -127,24 +127,40 @@ def _is_under(path, root_path):
         return False
 
 def build_email_map(records, tmpdir):
-    """解析全部 .msg：返回 (附件名小写->EmailContent, 邮件路径->EmailContent)。"""
-    att_map, meta_map = {}, {}
-    n_fail = 0
-    for rec in records:
+    """附件按内容索引，同时记录重名的文件，避免错误地继承邮件条款。"""
+    by_hash, names, meta_map = {}, set(), {}
+    for i, rec in enumerate(records):
         if rec.file_type != ".msg":
             continue
         try:
-            em = msg_parser.parse_msg(rec.path, Path(tmpdir) / "emails" / Path(rec.path).stem)
-        except msg_parser.ParseError as e:
-            log.warning("邮件解析失败，仅正文条款缺失：%s", e)
-            n_fail += 1
+            em = msg_parser.parse_msg(rec.path, Path(tmpdir) / "emails" / str(i))
+        except msg_parser.ParseError as exc:
+            log.warning("邮件解析失败：%s", exc)
             continue
         meta_map[rec.path] = em
-        for a in em.attachments:
-            att_map[a.name.lower()] = em
-    log.info("邮件预解析完成：%d 封成功，%d 封失败，关联附件 %d 个",
-             len(meta_map), n_fail, len(att_map))
-    return att_map, meta_map
+        for attachment in em.attachments:
+            names.add(attachment.name.casefold())
+            digest = scanner.file_hash(Path(attachment.path))
+            by_hash.setdefault(digest, {})[rec.path] = rec
+    return by_hash, names, meta_map
+
+
+def _linked_email(rec, by_hash, names, messages):
+    matches = list(by_hash.get(rec.content_hash, {}).values())
+    if not matches:
+        if Path(rec.path).name.casefold() in names:
+            return None, "同名邮件附件内容不同，未继承邮件条款"
+        return None, None
+    # 同一份附件可能被转发多次，优先匹配同项目、同目录的邮件。
+    for related in (lambda m: m.project_code == rec.project_code,
+                    lambda m: Path(m.path).parent == Path(rec.path).parent):
+        local = [m for m in matches if related(m)]
+        if local:
+            matches = local
+    if len(matches) == 1:
+        return messages[matches[0].path], None
+    return None, "多封邮件含相同附件，无法唯一确定条款来源"
+
 
 def run_ingestion(root, conn, client, report_path, workers=1,
                   payload_max_chars=PAYLOAD_MAX_CHARS, xlsx_max_rows=400,
@@ -186,7 +202,7 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                 unit = WorkUnit(payload, None, 0, 1)  # 邮件整体即单工作单元
             else:
                 payload, images = unit.payload, unit.images
-                email_meta = att_map.get(Path(rec.path).name.lower())
+                email_meta = linked.get(rec.path)
             truncated = len(payload) > payload_max_chars
             if truncated:
                 payload = payload[:payload_max_chars]
@@ -204,7 +220,16 @@ def run_ingestion(root, conn, client, report_path, workers=1,
             return {"rec": rec, "unit": unit, "label": name, "error": str(e)}
 
     with tempfile.TemporaryDirectory(prefix="quotes_") as tmpdir:
-        att_map, meta_map = build_email_map(records, tmpdir)
+        attachments, names, meta_map = build_email_map(records, tmpdir)
+        linked = {}
+        review_links = set()
+        for record in records:
+            if record.file_type == ".msg":
+                continue
+            linked[record.path], issue = _linked_email(record, attachments, names, meta_map)
+            if issue:
+                review_links.add(record.path)
+                review_rows.append([record.path, "LINK", issue])
         known_categories = [r[0] for r in conn.execute(
             "SELECT DISTINCT category FROM quote_items WHERE category IS NOT NULL")]
         known_categories = sorted(set(known_categories + SEED_CATEGORIES))
@@ -241,6 +266,11 @@ def run_ingestion(root, conn, client, report_path, workers=1,
 
         for rec in records:
             done = db.chunks_for_file(conn, rec.path, rec.content_hash)
+            email = linked.get(rec.path)
+            if done and (email or rec.path in review_links):
+                expected = (email.subject, email.sender, email.date, email.body or None) if email else (None,) * 4
+                columns = ("email_subject", "email_from", "email_date", "email_body")
+                done = [chunk for chunk in done if tuple(chunk[k] for k in columns) == expected]
             if done:
                 n_total = done[0]["chunk_total"]
                 have = {r["chunk_index"] for r in done}
@@ -339,7 +369,7 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                 log.info("%s 进度 %d/%d 片",
                          Path(rec.path).name, done_by_path[rec.path], unit.n_chunks)
             # 表格类文件不做"关联邮件/人工核对"提示：邮件关联成功则静默补充条款元数据，
-            # 未关联也不产生 LINK 告警（用户确认不需要该过程）
+            # 有歧义的关联已在预解析阶段记入复核报告。
             n_items += len(items)
 
     report_path = Path(report_path)

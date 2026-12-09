@@ -1,7 +1,8 @@
 """解析新项目询价清单 xlsx：定位 Inquiry 表、容错映射表头、产出清单行。"""
 import logging
+from contextlib import closing
 from dataclasses import dataclass
-from pathlib import Path
+from itertools import islice
 
 import openpyxl
 
@@ -54,15 +55,19 @@ def _to_num(v):
     return float(s) if s else None
 
 def parse_inquiry_xlsx(path) -> list:
-    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    with closing(openpyxl.load_workbook(path, read_only=True, data_only=True)) as wb:
+        return _parse_workbook(wb)
+
+
+def _parse_workbook(wb):
     sheets = sorted(wb.worksheets,
                     key=lambda ws: 0 if "inquiry" in _norm(ws.title) else 1)
     for ws in sheets:
-        grid = [list(r) for r in ws.iter_rows(values_only=True)]
+        rows = ws.iter_rows(values_only=True)
         # 名字含 inquiry 的 sheet 放宽表头判定（Product+Qty 即可），其他 sheet 需 3 个字段
         need = 2 if "inquiry" in _norm(ws.title) else 3
         header_row, mapping = None, None
-        for i, row in enumerate(grid[:10]):
+        for i, row in enumerate(islice(rows, 10)):
             m = _map_header(row)
             if sum(1 for k in HEADER_KEYS if k in m) >= need:
                 header_row, mapping = i, m
@@ -71,7 +76,7 @@ def parse_inquiry_xlsx(path) -> list:
             log.debug("sheet %r 未识别到表头，跳过", ws.title)
             continue
         lines = []
-        for i, row in enumerate(grid[header_row + 1:], start=header_row + 2):
+        for i, row in enumerate(rows, start=header_row + 2):
             def get(field):
                 j = mapping.get(field)
                 return row[j] if j is not None and j < len(row) else None
@@ -92,10 +97,8 @@ def parse_inquiry_xlsx(path) -> list:
                 brand=brand, qty=_to_num(get("qty")),
                 unit=None, category=str(get("category")).strip() if get("category") else None))
         if lines:
-            log.info("询价清单解析完成：%s sheet %r 第 %d 行表头，共 %d 行清单",
-                     Path(path).name, ws.title, header_row + 1, len(lines))
-            wb.close()
+            log.info("询价清单解析完成：sheet %r 第 %d 行表头，共 %d 行清单",
+                     ws.title, header_row + 1, len(lines))
             return lines
-    log.warning("询价清单解析失败：所有 sheet 均未识别到表头 %s", Path(path).name)
-    wb.close()
+    log.warning("询价清单解析失败：所有 sheet 均未识别到表头")
     return []

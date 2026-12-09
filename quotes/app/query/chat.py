@@ -1,7 +1,10 @@
 """对话编排：意图解析 → SQL 检索 → 关键词扩展兜底 → 品类兜底 → 语义兜底 → 相关性过滤 → 带溯源汇总。"""
+from collections import defaultdict
+from dataclasses import replace
 import logging
 import re
 from datetime import date
+from itertools import batched, chain
 from statistics import median
 
 from .. import db, masking
@@ -18,6 +21,7 @@ keyword(自由文本关键词或null；复合设备名词要拆成独立词以�
 metrics(["count","min","max","median","table"]中若干)。
 price_status 仅在用户明确说出"成交价/本次报价/历史报价/预估价"等状态词时才设置，
 否则一律 null（不要自行猜测价格状态，否则会漏掉其他状态的数据）。
+供应商或项目使用带【】的替代标识时，须原样填入对应字段。
 今天是{today}。只输出 JSON。
 
 知识库当前可选值（用户口语词必须映射到其中最接近的标准值，
@@ -37,6 +41,7 @@ SYSTEM_ANSWER = """采购报价分析助手。只用"检索结果"作答，禁�
 - 表格最多 8 行，按检索结果给的顺序自上而下取，不要自行重排；被截断时表下补一行"另有 N 条未列出"。
 - 只转写与问题相关的行；若仍见与问题明显无关的行，直接舍弃。
 - 单价、状态·日期、来源三列原样转写，禁止改数字、禁止省略 [来源:...]、禁止合并行。
+- 同时出现多种币种时分别比较，不跨币种计算或推荐最低价。
 - 除上述四部分外不写任何内容。禁止：开场白、复述问题、解释检索过程、逐行点评、
   方法论说明、风险提示堆砌、总结段、"如需进一步分析"之类收尾。
 - 正文（表格行除外）合计 ≤120 字。
@@ -44,14 +49,14 @@ SYSTEM_ANSWER = """采购报价分析助手。只用"检索结果"作答，禁�
 - 无数据：只回"库中无对应数据，建议发起新询价。"，其余全部省略。
 
 示例（问"七轴各家报价对比"）：
-**盛允 100,000 CNY 未税为当前最低成交价**，建议以此为基准议价。
+**甲方供应商 100,000 CNY 未税为当前最低成交价**，建议以此为基准议价。
 统计：命中 3 条（供应商 3 家）；设备单价 最低 100,000 / 中位 118,000 / 最高 135,000 CNY
 
 | 供应商 | 产品/规格 | 单价 | 状态·日期 | 来源 |
 |---|---|---|---|---|
-| 盛允 | 机器人七轴 11.5m | 100,000 CNY 未税 | 成交价 2026-09 | [来源:盛允报价.xlsx R2] |
-| 通锦 | 七轴 12m | 118,000 CNY 未税 | 本次报价 2026-09 | [来源:通锦.xlsx R5] |
-| 柯马 | 七轴 11m | 135,000 CNY 含税 | 历史报价 2026-08 | [来源:柯马.pdf 第2页] |
+| 甲方供应商 | 机器人七轴 11.5m | 100,000 CNY 未税 | 成交价 2026-09 | [来源:甲方供应商报价.xlsx R2] |
+| 乙方供应商 | 七轴 12m | 118,000 CNY 未税 | 本次报价 2026-09 | [来源:乙方供应商.xlsx R5] |
+| 丙方供应商 | 七轴 11m | 135,000 CNY 含税 | 历史报价 2026-08 | [来源:丙方供应商.pdf 第2页] |
 
 建议价为参考，需人工确认。"""
 
@@ -110,6 +115,8 @@ def _clip(s, n) -> str:
     return s if len(s) <= n else s[:n - 1].rstrip() + "…"
 
 def _fmt_cite(r) -> str:
+    if r.get("source_label"):
+        return f"[来源:{r['source_label']}]"
     name = _clip((r.get("source_path") or "").replace("\\", "/").split("/")[-1], FILE_CLIP)
     inner = f"{name} {r.get('source_location') or ''}".strip()
     return f"[来源:{inner}]"
@@ -174,63 +181,87 @@ def _rank(rows, terms=()) -> list:
         0 if r.get("supplier") else 1,
         STATUS_PRIORITY.get(r.get("price_status") or "未标注", 9)))
 
-def _dedupe(rows) -> list:
-    """去掉同供应商+同产品名+同单价的重复行（同一 PDF 被多处抽取时常见）。
+def _display_key(row):
+    return (row.get("supplier"), row.get("product_name"), row.get("unit_price"),
+            row.get("currency"), row.get("item_project") or row.get("project_code"))
 
-    不含 spec：同一报价行的规格描述在两次抽取中常有标点差异，纳入会导致去重失效。
-    rows 需已排序，保留首条即保留最优那条。仅用于展示，不影响命中总数。
-    """
-    seen, out = set(), []
-    for r in rows:
-        key = (r.get("supplier"), r.get("product_name"), r.get("unit_price"))
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(r)
-    return out
 
-def _stats_text(rows) -> str:
-    """一行统计：条数、供应商数、价格区间与币种。
+def _query_rows(conn, filters):
+    """空结果可直接判定；非空结果逐行读取，避免整库明细常驻内存。"""
+    records = iter(retriever.iter_search(conn, filters))
+    first = next(records, None)
+    return chain((first,), records) if first is not None else ()
 
-    价格区间剔除汇总行与无效价——整包合计、0 值占位与单台单价混在一起算
-    min/median/max 毫无参考意义。币种缺失不计入混合币种判断。
-    """
-    priced = [r for r in rows if _has_price(r) and not _is_summary(r)]
-    sups = len({r.get("supplier") for r in rows if r.get("supplier")})
-    sap_n = sum(1 for r in rows if r.get("origin") == "sap")
-    head = (f"命中 {len(rows)} 条（供应商 {sups} 家"
+
+def _summarize(rows, rel_terms, privacy, metrics):
+    count = sap_n = priced = 0
+    groups, suppliers, distinct = defaultdict(list), set(), set()
+    candidates, extremes = [], {}
+    for page in batched(rows, 512):
+        chunk = []
+        for record in page:
+            row = dict(record)
+            if privacy:
+                row["unit_price"] = privacy.price(row["unit_price"])
+            chunk.append(row)
+            count += 1
+            sap_n += row.get("origin") == "sap"
+            if row.get("supplier"):
+                suppliers.add(row["supplier"])
+            distinct.add(_display_key(row))
+            if _has_price(row) and not _is_summary(row):
+                currency = (row.get("currency") or "").strip().upper() or "币种未标注"
+                price = row["unit_price"]
+                groups[currency].append(price)
+                priced += 1
+                for metric in ("min", "max"):
+                    if metric not in metrics:
+                        continue
+                    key = (currency, metric)
+                    best = extremes.get(key)
+                    if best is None or (price < best["unit_price"] if metric == "min" else price > best["unit_price"]):
+                        extremes[key] = row
+        candidates = _first_distinct(_rank(candidates + chunk, rel_terms), TABLE_ROWS)
+    candidates = _first_distinct([*extremes.values(), *candidates], TABLE_ROWS)
+    head = (f"命中 {count} 条（供应商 {len(suppliers)} 家"
             f"{'，SAP 采购 ' + str(sap_n) + ' 条' if sap_n else ''}）")
+    parts = [head]
+    for currency, prices in sorted(groups.items()):
+        parts.append(f"{currency} 设备单价 最低 {_fmt_num(min(prices))} / "
+                     f"中位 {_fmt_num(median(prices))} / 最高 {_fmt_num(max(prices))}")
     if not priced:
-        return head + "；无可比价的设备单价"
-    prices = [r["unit_price"] for r in priced]
-    curs = sorted({r["currency"] for r in priced if r.get("currency")})
-    cur_txt = "/".join(curs) if curs else "币种未标注"
-    if len(curs) > 1:
-        cur_txt += "（混合币种，不可直接比价）"
-    n_sum = len(rows) - len(priced)
-    tail = f"；已剔除 {n_sum} 条汇总/无价行" if n_sum else ""
-    return (f"{head}；设备单价 最低 {_fmt_num(min(prices))} / "
-            f"中位 {_fmt_num(median(prices))} / 最高 {_fmt_num(max(prices))} "
-            f"{cur_txt}{tail}")
+        parts.append("无可比价的设备单价")
+    elif priced < count:
+        parts.append(f"已剔除 {count - priced} 条汇总/无价行")
+    return count, "；".join(parts), candidates, len(distinct) - len(candidates)
 
-def _cats(conn) -> list:
-    return [r[0] for r in conn.execute(
-        "SELECT DISTINCT category FROM quote_items WHERE category IS NOT NULL")]
 
-def _vocab(conn) -> str:
+def _first_distinct(rows, limit):
+    selected = {}
+    for row in rows:
+        selected.setdefault(_display_key(row), row)
+        if len(selected) == limit:
+            break
+    return list(selected.values())
+
+def _vocabulary(conn):
     cats = [r[0] for r in conn.execute(
-        "SELECT DISTINCT category FROM quote_items WHERE category IS NOT NULL")]
+        "SELECT DISTINCT category FROM (" + db.ALL_ITEMS_SQL + ") v WHERE category IS NOT NULL")]
     sups = [r[0] for r in conn.execute(
         "SELECT DISTINCT supplier FROM (" + db.ALL_ITEMS_SQL + ") v "
         "WHERE supplier IS NOT NULL")]
     projs = [r[0] for r in conn.execute(
-        "SELECT DISTINCT COALESCE(NULLIF(item_project,''), project_code) "
-        "FROM (" + db.ALL_ITEMS_SQL + ") v")]
+        "WITH items AS (" + db.ALL_ITEMS_SQL + ") "
+        "SELECT item_project FROM items WHERE item_project IS NOT NULL "
+        "UNION SELECT project_code FROM items WHERE project_code IS NOT NULL")]
+    return cats, sups, projs
+
+def _vocab(cats, sups, projs):
     return (f"品类：{'、'.join(cats)}\n"
             f"供应商：{'、'.join(sups)}\n"
-            f"项目：{'、'.join(projs)}")
+            f"项目：{'、'.join(p for p in projs if p)}")
 
-def _keyword_fallback(conn, client, question: str, keyword: str) -> tuple:
+def _keyword_fallback(conn, client, question: str, filters, privacy=None) -> tuple:
     """关键词 0 命中时的扩展兜底：复合设备名（如"清洗胶泵"）在数据里往往是拆散的
     写法（"清洗机"、"胶管清洗"、"双组份清洗"），整词 LIKE 永远匹配不上。
     让 LLM 生成库中可能逐字出现的同义/成分词后 OR 重查（多词空格分隔即 OR）。
@@ -243,20 +274,21 @@ def _keyword_fallback(conn, client, question: str, keyword: str) -> tuple:
             "（如\"清洗胶泵\"→\"清洗\"、\"清洗机\"、\"胶泵\"）。"
             "最多 8 个，每个不超过 6 个字。"
             '只输出JSON:{"terms":["..."]}；无合适词则输出空数组。',
-            f"关键词：{keyword}\n问题：{question}")
+            f"关键词：{privacy.hide(filters.keyword) if privacy else filters.keyword}\n问题：{question}")
         terms = [str(t).strip() for t in (out.get("terms") or []) if str(t).strip()]
     except Exception as e:
         log.warning("关键词扩展兜底失败：%s", e)
         return [], []
+    if privacy:
+        terms = [privacy.restore(t) for t in terms]
     if not terms:
         log.debug("关键词扩展未产出可用词")
         return [], []
-    log.info("关键词扩展：%r → %s 后重查", keyword, terms)
-    rows = [dict(r) for r in retriever.search(
-        conn, retriever.QueryFilter(keyword=" ".join(terms)))]
+    log.info("关键词扩展：%r → %s 后重查", filters.keyword, terms)
+    rows = _query_rows(conn, replace(filters, keyword=" ".join(terms)))
     return rows, terms
 
-def _category_fallback(conn, client, question: str, cats: list) -> list:
+def _category_fallback(conn, client, question: str, cats: list, filters, privacy=None) -> list:
     """0 命中时的品类兜底：让 LLM 把口语品类词归一到库内标准品类后重查。"""
     if not cats:
         return []
@@ -269,12 +301,13 @@ def _category_fallback(conn, client, question: str, cats: list) -> list:
     except Exception as e:
         log.warning("品类兜底失败：%s", e)
         return []
+    if privacy:
+        cs = [privacy.restore(c) for c in cs]
     if not cs:
         log.debug("品类兜底未选出合适品类")
         return []
     log.info("品类兜底：口语词归一为 %s 后重查", cs)
-    return [dict(r) for r in retriever.search(
-        conn, retriever.QueryFilter(categories=cs))]
+    return _query_rows(conn, replace(filters, categories=cs, keyword=None))
 
 def _filter_irrelevant(client, question: str, cands: list) -> list:
     """最终输出前的相关性过滤：LLM 识别 cands 中与问题无关的行并剔除。
@@ -314,49 +347,76 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
     """回答问题。on_delta 流式回调答案增量；on_meta 在检索完成、生成开始前
     回调命中数与溯源信息，便于前端提前展示表格和溯源按钮。"""
     log.info("收到提问：%s", question)
+    cats, suppliers, projects = _vocabulary(conn)
+    known_categories = {c.casefold() for c in cats}
+    privacy = masking.QueryNames(suppliers, projects) if masking.is_enabled() else None
+    if privacy:
+        question = privacy.hide(question)
+        # 只提供本次问题实际提到的标识，避免每次外发完整业务词表。
+        suppliers = privacy.mentioned(suppliers, question)
+        projects = privacy.mentioned(projects, question)
+        cats = [privacy.hide(c) for c in cats]
     intent = client.chat_json(
-        SYSTEM_INTENT.format(today=date.today().isoformat(), vocab=_vocab(conn)),
+        SYSTEM_INTENT.format(today=date.today().isoformat(), vocab=_vocab(cats, suppliers, projects)),
         question)
-    log.debug("意图解析结果：%s", intent)
     f = retriever.filter_from_dict(intent)
-    rows = [dict(r) for r in retriever.search(conn, f)]
-    log.info("结构化检索命中 %d 条", len(rows))
+    if privacy:
+        for field in ("suppliers", "projects", "categories"):
+            values = getattr(f, field)
+            if values:
+                setattr(f, field, [privacy.restore(v) for v in values])
+        if f.keyword:
+            f.keyword = privacy.restore(f.keyword)
+    rows = _query_rows(conn, f)
     rel_terms = [t for t in re.split(r"\s+", (f.keyword or "").strip()) if t]
     if not rows and f.keyword:  # 关键词兜底：复合词整词匹配不上（拆成分词重查）
-        rows, kw_terms = _keyword_fallback(conn, client, question, f.keyword)
+        rows, kw_terms = _keyword_fallback(conn, client, question, f, privacy)
         rel_terms += [t for t in kw_terms if t not in rel_terms]
-    if not rows:  # 品类兜底：口语词与标准品类不一致（如"激光打码"→"Marking 打码"）
-        rows = _category_fallback(conn, client, question, _cats(conn))
-    if not rows:  # 语义兜底
+    # 已经识别为库内标准品类时保留它；只有无法识别的品类才允许重新归类。
+    known = [c for c in f.categories or [] if c.casefold() in known_categories]
+    scope = replace(f, keyword=None, categories=known or None)
+    if not rows and not known:
+        rows = _category_fallback(conn, client, question, cats, scope, privacy)
+    if not rows:
         try:
-            log.info("结构化与品类兜底均无命中，转语义检索")
-            rows = semantic_search(conn, client, question)
+            query = privacy.embedding_text(question) if privacy else question
+            rows = semantic_search(conn, client, query, scope=scope,
+                                   redact=privacy.embedding_text if privacy else None)
         except Exception as e:
             log.warning("语义检索失败：%s", e)
             rows = []
-    # 最终结果统一脱敏：统计、排序、表格与模型输入都基于脱敏后的值，
-    # 避免回答里混入真实价格或完整供应商名称
-    rows = masking.mask_rows(rows)
-    stats_txt = _stats_text(rows)
-    log.info("检索汇总：%s", stats_txt)
-    # 排序 + 去重后再截取：模型拿到的前几行就是最值得展示的数据，它不必自己筛选；
-    # 展示前再做一次相关性过滤，剔除兜底检索混入的无关项目行
-    ranked = _dedupe(_rank(rows, rel_terms))
-    candidates = ranked[:TABLE_ROWS]
-    shown = _filter_irrelevant(client, question, candidates)
+    count, stats_txt, candidates, omitted = _summarize(
+        rows, rel_terms, privacy, intent.get("metrics") or ())
+    if not count:
+        result = {"matched_count": 0, "citations": []}
+        answer = "当前查询条件下没有找到对应的历史记录。"
+        if on_meta:
+            on_meta(result)
+        if on_delta:
+            on_delta(answer)
+        return {"answer": answer, **result}
+    # 本地引用保留原路径，模型只看到替代标识。
+    if privacy:
+        protected = [privacy.model_row(r) for r in candidates]
+        selected = _filter_irrelevant(client, question, protected)
+        by_uid = {r.get("uid", r["id"]): r for r in candidates}
+        shown = [by_uid[r.get("uid", r["id"])] for r in selected]
+    else:
+        selected = shown = _filter_irrelevant(client, question, candidates)
+    if privacy:
+        selected = [dict(row, source_label=f"记录 {i}") for i, row in enumerate(selected, 1)]
     if shown:
-        header, table = _fmt_rows(shown)
-        omitted = len(ranked) - len(candidates)
+        header, table = _fmt_rows(selected)
         more = f"，另有 {omitted} 条未列出" if omitted > 0 else ""
         data_block = (f"检索结果（表格列名与行序照抄，共 {len(shown)} 行{more}）：\n"
                       f"{header}\n{table}")
     else:
         data_block = "检索结果：无"
-    result_meta = {"matched_count": len(rows),
-                   "citations": [{"item_id": r["id"],
-                                  "source_path": r.get("source_path"),
-                                  "source_location": r.get("source_location")}
-                                 for r in shown[:ANSWER_ROWS]]}
+    citations = [{"item_id": r["id"], "source_path": r.get("source_path"),
+                  "source_location": r.get("source_location"),
+                  "model_citation": _fmt_cite(model_row)}
+                 for r, model_row in zip(shown[:ANSWER_ROWS], selected)]
+    result_meta = {"matched_count": count, "citations": citations}
     if on_meta:
         on_meta(result_meta)
     answer_prompt = (f"问题：{question}\n统计：{stats_txt}\n"
@@ -370,5 +430,5 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
             on_delta(piece)
         answer = "".join(parts)
     log.info("回答完成：命中 %d 条，展示 %d 行，回答 %d 字",
-             len(rows), len(shown), len(answer or ""))
+             count, len(shown), len(answer or ""))
     return {"answer": answer, **result_meta}

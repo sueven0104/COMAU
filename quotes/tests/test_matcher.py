@@ -71,3 +71,21 @@ def test_weak_match_caps_to_top_k():
     assert m.tier == "弱匹配"
     assert len(m.quote_item_ids) == 10          # 16 条候选只截取 Top-K
     assert m.quote_item_ids[0] == roller_id     # 最相近的排第一
+
+
+def test_mixed_currency_and_selected_source_in_workbook(tmp_path):
+    import openpyxl
+    from app.export.draft import export_draft
+    conn = _seed()
+    conn.execute("UPDATE quote_items SET currency='EUR', brand='盛允' WHERE source_location='R3'")
+    lines = [InquiryLine(2, "7-Axis七轴", "机器人七轴", brand, 1) for brand in ("盛允", "另一品牌")]
+    exact, similar = match_batch(conn, None, lines)
+    assert (exact.suggested_price, exact.currency) == (100, "CNY")
+    assert similar.suggested_price is None and similar.price_range is None
+    assert [(g.currency, g.suggested_price) for g in similar.currency_prices] == [("CNY", 100), ("EUR", 200)]
+    path = export_draft(conn, lines, [exact, similar], tmp_path / "draft.xlsx")
+    book = openpyxl.load_workbook(path)
+    rows = list(book.active.values)
+    assert [(r[5], r[12], r[10].split()[-1]) for r in rows[1:]] == [
+        (100, "CNY", "R2"), (100, "CNY", "R2"), (200, "EUR", "R3")]
+    book.close()

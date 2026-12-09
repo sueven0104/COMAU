@@ -130,3 +130,74 @@ def test_relevance_filter_failure_keeps_rows():
     out = chat.answer_question(conn, fake, "对比这两类")
     assert out["matched_count"] == 2
     assert len(out["citations"]) == 2
+
+
+def test_fallback_preserves_project_supplier_date_and_status():
+    from app.query import retriever, embeddings
+    conn = _seed()
+    cases = ({"projects": ["其他项目"]}, {"suppliers": ["其他供应商"]},
+             {"date_to": "2000-01-01"}, {"price_status": "预估价"})
+    for restriction in cases:
+        filters = retriever.QueryFilter(keyword="设备", **restriction)
+        fake = FakeLLMClient(chat_responses=[{"terms": ["机器人"]}, {"categories": ["7-Axis"]}])
+        assert not chat._keyword_fallback(conn, fake, "历史报价", filters)[0]
+        assert not chat._category_fallback(conn, fake, "历史报价", ["7-Axis"], filters)
+        assert not embeddings.semantic_search(conn, fake, "历史报价", scope=retriever.QueryFilter(**restriction))
+
+
+def test_masked_query_protects_outbound_names_and_maps_intent(monkeypatch):
+    import re
+    from app import masking
+    conn = _seed()
+    monkeypatch.setattr(masking, "_enabled", True)
+    monkeypatch.setattr(masking, "_coefficient", 1.1)
+
+    class RecordingClient:
+        def chat_json(self, system, user):
+            assert "盛允" not in system + user and "BAIC" not in system + user
+            return {"suppliers": [re.search(r"供应商【[0-9a-f]+】", user)[0]],
+                    "projects": [re.search(r"项目【[0-9a-f]+】", user)[0]]}
+
+        def chat(self, system, user):
+            assert "盛允" not in system + user and "BAIC" not in system + user
+            assert "110 CNY" in user and "100 CNY" not in user
+            return "110 CNY"
+
+    out = chat.answer_question(conn, RecordingClient(), "BAIC 项目盛允报价")
+    assert out["matched_count"] == 1
+    assert out["citations"][0]["source_path"].endswith("盛允.xlsx")
+    assert "盛允" not in out["citations"][0]["model_citation"]
+    assert all(masking._new_coefficient() != 1 for _ in range(200))
+
+
+def test_stats_include_older_rows_and_separate_currencies(monkeypatch):
+    from app import masking
+    conn = _seed()
+    monkeypatch.setattr(masking, "_enabled", False)
+    fid = conn.execute("SELECT id FROM source_files").fetchone()[0]
+    db.insert_quote_items(conn, fid, "BAIC", [
+        dict(product_name="轴", unit_price=200, currency="EUR", category="7-Axis",
+             quote_date="2026-10-01") for _ in range(205)])
+
+    class StatsClient(FakeLLMClient):
+        def chat(self, system, user, images=None):
+            assert "命中 206 条" in user
+            assert "CNY 设备单价 最低 100 / 中位 100 / 最高 100" in user
+            assert "EUR 设备单价 最低 200 / 中位 200 / 最高 200" in user
+            return "206 条"
+
+    out = chat.answer_question(conn, StatsClient(chat_responses=[INTENT, {"irrelevant": []}]), "七轴")
+    assert out["matched_count"] == 206
+
+
+def test_no_match_returns_local_message_even_when_model_would_guess():
+    conn = _seed()
+    fake = FakeLLMClient(chat_responses=[
+        dict(INTENT, categories=None, projects=["其他项目"], keyword="七轴"),
+        {"terms": ["机器人"]}, {"categories": ["7-Axis"]}, "错误的跨项目价格"])
+    deltas = []
+    result = chat.answer_question(conn, fake, "其他项目的七轴价格", on_delta=deltas.append)
+    assert result["matched_count"] == 0 and result["citations"] == []
+    assert "没有找到" in result["answer"]
+    assert deltas == [result["answer"]]
+    assert fake.chat_responses == ["错误的跨项目价格"]

@@ -3,6 +3,9 @@ import json
 import logging
 import math
 
+from .. import db
+from . import retriever
+
 log = logging.getLogger(__name__)
 
 # 语义检索最低相似度：库中无相关数据时宁可返回空（走"库中无对应数据"话术），
@@ -13,20 +16,28 @@ def _item_text(r) -> str:
     return " | ".join(str(x) for x in
                       (r["category"], r["product_name"], r["spec"], r["brand"]) if x)
 
-def ensure_vectors(conn, client):
-    rows = conn.execute(
-        """SELECT quote_items.* FROM quote_items
-           LEFT JOIN item_vectors ON item_vectors.item_id = quote_items.id
-           WHERE item_vectors.item_id IS NULL""").fetchall()
-    if not rows:
-        return
-    log.info("构建向量索引：%d 条条目待向量化", len(rows))
-    vectors = client.embed([_item_text(r) for r in rows])
-    conn.executemany(
-        "INSERT OR REPLACE INTO item_vectors(item_id, text, vector) VALUES(?,?,?)",
-        [(r["id"], _item_text(r), json.dumps(v)) for r, v in zip(rows, vectors)])
-    conn.commit()
-    log.info("向量索引构建完成：新增 %d 条", len(vectors))
+def ensure_vectors(conn, client, redact=None, scope=None):
+    where, args = retriever._where(scope or retriever.QueryFilter())
+    records = conn.execute(
+        "SELECT v.id,v.category,v.product_name,v.spec,v.brand,iv.text AS indexed_text "
+        "FROM (" + db.ALL_ITEMS_SQL + ") v LEFT JOIN item_vectors iv ON iv.item_id=v.id "
+        + where + " AND v.origin='quote'", args)
+    pending = []
+    for row in records:
+        text = _item_text(row)
+        if redact:
+            text = redact(text)
+        if row["indexed_text"] != text:
+            pending.append((row["id"], text))
+    for start in range(0, len(pending), 10):
+        batch = pending[start:start + 10]
+        vectors = client.embed([text for _, text in batch])
+        with conn:
+            conn.executemany(
+                "INSERT OR REPLACE INTO item_vectors(item_id,text,vector) VALUES(?,?,?)",
+                [(item_id, text, json.dumps(vector))
+                 for (item_id, text), vector in zip(batch, vectors, strict=True)])
+
 
 def _cosine(a, b) -> float:
     num = sum(x * y for x, y in zip(a, b))
@@ -34,15 +45,16 @@ def _cosine(a, b) -> float:
     db_ = math.sqrt(sum(y * y for y in b)) or 1.0
     return num / (da * db_)
 
-def semantic_search(conn, client, query: str, k=10, min_score=MIN_SCORE):
-    ensure_vectors(conn, client)
-    qv = client.embed([query])[0]
+def semantic_search(conn, client, query: str, k=10, min_score=MIN_SCORE, scope=None, redact=None):
+    ensure_vectors(conn, client, redact, scope)
+    where, args = retriever._where(scope or retriever.QueryFilter())
     rows = conn.execute(
-        """SELECT quote_items.*, source_files.path AS source_path,
-                  item_vectors.vector
-           FROM item_vectors
-           JOIN quote_items ON quote_items.id = item_vectors.item_id
-           LEFT JOIN source_files ON source_files.id = quote_items.source_file_id""").fetchall()
+        "SELECT v.*, iv.vector FROM (" + db.ALL_ITEMS_SQL + ") v "
+        "JOIN item_vectors iv ON iv.item_id=v.id " + where + " AND v.origin='quote'",
+        args).fetchall()
+    if not rows:
+        return []
+    qv = client.embed([query])[0]
     scored = sorted(
         ({"row": r, "score": _cosine(qv, json.loads(r["vector"]))} for r in rows),
         key=lambda x: -x["score"])

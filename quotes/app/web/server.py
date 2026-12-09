@@ -2,14 +2,16 @@
 import json
 import logging
 import queue
-import tempfile
+from io import BytesIO
+from urllib.parse import quote
 import threading
 import time
 from pathlib import Path
 from uuid import uuid4
+from zipfile import BadZipFile
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -166,16 +168,18 @@ def api_chat_stream(body: ChatIn):
                  "Connection": "keep-alive"})
 
 @app.post("/api/inquiry/upload")
-async def api_inquiry_upload(file: UploadFile = File(...)):
+def api_inquiry_upload(file: UploadFile = File(...)):
     t0 = time.perf_counter()
     suffix = Path(file.filename or "").suffix.lower()
     if suffix != ".xlsx":
         logger.warning("清单上传被拒绝：%r 不是 .xlsx", file.filename)
         raise HTTPException(400, "只支持 .xlsx 询价清单")
-    with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as f:
-        f.write(await file.read())
-        tmp = f.name
-    lines = inquiry_mod.parse_inquiry_xlsx(tmp)
+    # FastAPI 在线程池内执行同步路由。直接使用 UploadFile 自带的可寻址文件。
+    try:
+        lines = inquiry_mod.parse_inquiry_xlsx(file.file)
+    except (BadZipFile, OSError, KeyError, ValueError) as exc:
+        logger.warning("无法读取询价清单 %r：%s", file.filename, exc)
+        raise HTTPException(422, "无法读取 Excel 清单，请检查文件格式与内容") from exc
     if not lines:
         logger.warning("清单解析为空：%r（未识别到表头）", file.filename)
         raise HTTPException(422, "未识别到询价清单表头（需含 Product/Qty 等列）")
@@ -193,7 +197,10 @@ async def api_inquiry_upload(file: UploadFile = File(...)):
             "count": len(lines),
             "results": [{"row_index": ln.row_index, "product": ln.product,
                          "tier": m.tier, "suggested_price": m.suggested_price,
-                         "price_range": m.price_range, "basis": m.basis,
+                         "price_range": m.price_range, "currency": m.currency,
+                         "currency_prices": [{"currency": g.currency, "suggested_price": g.suggested_price,
+                                              "price_range": g.price_range} for g in m.currency_prices],
+                         "basis": m.basis,
                          "explanation": m.explanation}
                         for ln, m in zip(lines, masking.mask_matches(matches))]}
 
@@ -203,11 +210,13 @@ def api_inquiry_draft(batch_id: str):
         logger.warning("草稿下载失败：批次 %s… 不存在或已过期", batch_id[:8])
         raise HTTPException(404, "批次不存在或已过期，请重新上传")
     lines, matches = BATCHES[batch_id]
-    out = Path(tempfile.gettempdir()) / f"draft_{batch_id}.xlsx"
+    out = BytesIO()
     draft_mod.export_draft(get_conn(), lines, masking.mask_matches(matches), out,
                            data_root=CFG["data_root_abs"])
-    logger.info("草稿已生成：批次 %s…，%d 行 -> %s", batch_id[:8], len(lines), out)
-    return FileResponse(out, filename="报价建议草稿.xlsx")
+    filename = quote("报价建议草稿.xlsx")
+    return Response(out.getvalue(),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})
 
 @app.get("/api/source")
 def api_source(path: str):

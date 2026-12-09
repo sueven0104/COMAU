@@ -5,19 +5,25 @@
 """
 import logging
 import random
+import re
+import secrets
 from dataclasses import replace
 
 log = logging.getLogger(__name__)
 
+def _new_coefficient():
+    return random.choice((*range(80, 100), *range(101, 126))) / 100
+
+
 _enabled = True
-_coefficient = round(random.uniform(0.80, 1.25), 2)
+_coefficient = _new_coefficient()
 
 # 供应商名称保留前 N 个字符，其余替换为星号（最多 3 个）
 SUPPLIER_KEEP = 1
 
 
 def state() -> dict:
-    return {"enabled": _enabled, "coefficient": _coefficient}
+    return {"enabled": _enabled}
 
 
 def is_enabled() -> bool:
@@ -28,8 +34,9 @@ def set_enabled(flag: bool) -> dict:
     """切换脱敏。开启时抽取新的随机系数，关闭时系数复位。"""
     global _enabled, _coefficient
     _enabled = bool(flag)
-    _coefficient = round(random.uniform(0.80, 1.25), 2) if _enabled else 1.0
-    log.info("数据脱敏已%s（系数 %.2f）", "开启" if _enabled else "关闭", _coefficient)
+    if _enabled:
+        _coefficient = _new_coefficient()
+    log.info("数据脱敏已%s", "开启" if _enabled else "关闭")
     return state()
 
 
@@ -89,8 +96,61 @@ def mask_match(m):
         suggested_price=mask_price(m.suggested_price),
         price_range=tuple(mask_price(p) for p in rng) if rng else rng,
         basis=mask_basis(m.basis),
+        currency_prices=[replace(group, suggested_price=mask_price(group.suggested_price),
+                                 price_range=tuple(mask_price(p) for p in group.price_range))
+                         for group in m.currency_prices],
     )
 
 
 def mask_matches(matches) -> list:
     return [mask_match(m) for m in matches]
+
+
+class QueryNames:
+    """单次查询的本地标识映射及价格系数快照。"""
+
+    def __init__(self, suppliers, projects):
+        self.coefficient = _coefficient
+        self.names = {}
+        for prefix, values in (("供应商", suppliers), ("项目", projects)):
+            for value in values:
+                if value and value.strip():
+                    token = secrets.token_hex(6)
+                    self.names[value.casefold()] = (value, f"{prefix}【{token}】")
+        names = sorted(self.names, key=len, reverse=True)
+        patterns = []
+        for name in names:
+            literal = re.escape(name)
+            if name.isascii():
+                literal = rf"(?<![A-Za-z0-9]){literal}(?![A-Za-z0-9])"
+            patterns.append(literal)
+        self.pattern = re.compile("|".join(patterns), re.I) if patterns else None
+        self.originals = {alias: name for name, alias in self.names.values()}
+        self.alias_pattern = re.compile(r"(?:供应商|项目)【[0-9a-f]{12}】", re.I)
+
+    def hide(self, text):
+        if not text or not self.pattern:
+            return text
+        return self.pattern.sub(lambda m: self.names.get(m[0].casefold(), (None, m[0]))[1], text)
+
+    def embedding_text(self, text):
+        # 向量索引可跨请求复用，避免把查询级随机标识编码进持久向量。
+        return self.alias_pattern.sub("匿名实体", self.hide(self.alias_pattern.sub("匿名实体", text)))
+
+    def mentioned(self, values, question):
+        used = set(self.alias_pattern.findall(question))
+        return sorted({self.names[v.casefold()][1] for v in values if v and v.strip()
+                       and self.names[v.casefold()][1] in used})
+
+    def restore(self, text):
+        return self.alias_pattern.sub(lambda m: self.originals.get(m[0].lower(), m[0]), text)
+
+    def price(self, value):
+        return None if value is None else round(value * self.coefficient, 2)
+
+    def model_row(self, row):
+        protected = dict(row)
+        for key in ("supplier", "project_code", "item_project", "product_name", "spec",
+                    "model", "source_location", "source_path"):
+            protected[key] = self.hide(row.get(key))
+        return protected
