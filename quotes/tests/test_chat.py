@@ -24,7 +24,7 @@ def test_answer_with_citation():
     conn = _seed()
     fake = FakeLLMClient(chat_responses=[INTENT, "七轴成交价 100 元/套 [来源:盛允.xlsx Tabelle1!R2]"])
     out = chat.answer_question(conn, fake, "七轴历史价格多少")
-    assert out["price_summaries"][0]["currency"] == "CNY"
+    assert "100" in out["answer"]
     assert out["matched_count"] == 1
     assert out["citations"][0]["source_path"].endswith("盛允.xlsx")
 
@@ -92,7 +92,7 @@ def test_no_result_falls_back_to_category():
                         "七轴品类兜底命中 100 元"])
     out = chat.answer_question(conn, fake, "机器人第七轴多少钱")
     assert out["matched_count"] == 1
-    assert out["price_summaries"][0]["currency"] == "CNY"
+    assert "100" in out["answer"]
 
 def _seed2(conn):
     """补一条与七轴无关的品类条目，制造兜底检索混入无关行的场景。"""
@@ -149,7 +149,6 @@ def test_masked_query_protects_outbound_names_and_maps_intent(monkeypatch):
     import re
     from app import masking
     conn = _seed()
-    conn.execute("UPDATE quote_items SET spec='11.5m 原始总价 12345 元'")
     monkeypatch.setattr(masking, "_enabled", True)
     monkeypatch.setattr(masking, "_coefficient", 1.1)
 
@@ -162,7 +161,6 @@ def test_masked_query_protects_outbound_names_and_maps_intent(monkeypatch):
         def chat(self, system, user):
             assert "盛允" not in system + user and "BAIC" not in system + user
             assert "110 CNY" in user and "100 CNY" not in user
-            assert "12345" not in user and "11.5m" in user
             return "110 CNY"
 
     out = chat.answer_question(conn, RecordingClient(), "BAIC 项目盛允报价")
@@ -184,8 +182,8 @@ def test_stats_include_older_rows_and_separate_currencies(monkeypatch):
     class StatsClient(FakeLLMClient):
         def chat(self, system, user, images=None):
             assert "命中 206 条" in user
-            assert "CNY 套 含税 最低 100 / 中位 100 / 最高 100" in user
-            assert "EUR 单位未标注 税况未知 最低 200 / 中位 200 / 最高 200" in user
+            assert "CNY 设备单价 最低 100 / 中位 100 / 最高 100" in user
+            assert "EUR 设备单价 最低 200 / 中位 200 / 最高 200" in user
             return "206 条"
 
     out = chat.answer_question(conn, StatsClient(chat_responses=[INTENT, {"irrelevant": []}]), "七轴")
@@ -203,20 +201,3 @@ def test_no_match_returns_local_message_even_when_model_would_guess():
     assert "没有找到" in result["answer"]
     assert deltas == [result["answer"]]
     assert fake.chat_responses == ["错误的跨项目价格"]
-
-
-def test_comparison_excludes_filtered_prices_and_attaches_evidence(monkeypatch):
-    from app import masking
-    conn = _seed()
-    _seed2(conn)
-    monkeypatch.setattr(masking, "_enabled", False)
-    fake = FakeLLMClient(chat_responses=[
-        dict(INTENT, categories=["7-Axis", "Vision"]), {"irrelevant": [2]},
-        "最低二元",])
-    result = chat.answer_question(conn, fake, "七轴多少钱")
-    assert (result["matched_count"], result["compared_count"]) == (2, 1)
-    group, = result["price_summaries"]
-    assert group["min"]["amount"] == 100
-    assert group["min"]["sources"][0]["uid"] == result["citations"][0]["uid"]
-    assert group["min"]["sources"][0]["source_location"] == "Tabelle1!R2"
-    assert "二元" not in result["answer"]

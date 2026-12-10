@@ -1,92 +1,67 @@
-"""报价建议草稿和各价格口径的来源文件版本。"""
+"""报价建议草稿导出：原清单行 + 建议价 + 档位 + 依据 + 溯源 + 人工确认标记。"""
 import logging
 from pathlib import Path
-
 import openpyxl
 from openpyxl.styles import Font, PatternFill
 
-from ..ingestion.scanner import file_hash
-from ..pricing import tax_label
 from ..relpath import resolve_relative, to_relative
 
 log = logging.getLogger(__name__)
 
 COLUMNS = ["行号", "产品", "规格", "品牌", "数量", "建议价", "价格区间",
-           "匹配档位", "参考依据", "差异说明", "溯源", "需人工确认", "币种",
-           "计价单位", "税口径", "金额模式"]
+           "匹配档位", "参考依据", "差异说明", "溯源", "需人工确认", "币种"]
 
+NEED_CONFIRM = {"弱匹配", "无匹配"}
+TRACE_COL = 11  # "溯源"列（K）
 
-def export_draft(conn, lines, matches, out_path, data_root=None, masked=None):
+def export_draft(conn, lines, matches, out_path, data_root=None):
+    """data_root：当前机器的 raw_data 根；给出时溯源单元格附本地超链接（点击打开源文件）。"""
     if not hasattr(out_path, "write"):
         out_path = Path(out_path)
         out_path.parent.mkdir(parents=True, exist_ok=True)
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "报价建议草稿"
-    sources = wb.create_sheet("溯源明细")
     ws.append(COLUMNS)
-    sources.append(["草稿行", "清单行", "来源文件", "位置", "来源版本 SHA-256"])
-    for sheet in (ws, sources):
-        sheet.freeze_panes = "A2"
-        for c in sheet[1]:
-            c.font = Font(bold=True)
-            c.fill = PatternFill("solid", fgColor="EFEFF2")
-    local_hashes = {}
-    mode = None if masked is None else ("演示金额" if masked else "原始金额")
+    for c in ws[1]:
+        c.font = Font(bold=True)
+        c.fill = PatternFill("solid", fgColor="EFEFF2")
     for ln, m in zip(lines, matches):
-        for group in m.currency_prices or [m]:
-            ids = group.item_ids if group is not m else m.quote_item_ids
-            records = _sources(conn, m, ids)
-            first = sources.max_row + 1
-            trace = None
-            for path, location, version in records:
-                rel = to_relative(path)
-                trace = f"{rel} {location or ''}".strip()
-                sources.append([ws.max_row + 1, ln.row_index, rel, location, version])
-                if data_root:
-                    try:
-                        local = resolve_relative(rel, data_root)
-                        if local not in local_hashes:
-                            local_hashes[local] = file_hash(local) if local.is_file() else None
-                        if local_hashes[local] and local_hashes[local] == version:
-                            cell = sources.cell(row=sources.max_row, column=3)
-                            cell.hyperlink = local.as_uri()
-                            cell.font = Font(color="0563C1", underline="single")
-                    except (ValueError, OSError):
-                        pass
-            if len(records) > 1:
-                trace = f"{len(records)} 条来源，见溯源明细第 {first}–{sources.max_row} 行"
-            interval = group.price_range
+        # 汇总价每个币种单独一行，关联所有实际参与该组计算的原始记录。
+        for group in m.currency_prices or [None]:
+            ids = group.item_ids if group else m.quote_item_ids
+            price = group.suggested_price if group else m.suggested_price
+            interval = group.price_range if group else m.price_range
+            currency = group.currency if group else m.currency
+            traces = []
+            link = None
+            if ids:
+                marks = ",".join("?" for _ in ids)
+                records = conn.execute(
+                    f"""SELECT sf.path, qi.source_location FROM quote_items qi
+                        JOIN source_files sf ON sf.id=qi.source_file_id
+                        WHERE qi.id IN ({marks}) ORDER BY qi.id""", ids)
+                for record in records:
+                    rel = to_relative(record["path"])
+                    traces.append(f"{rel} {record['source_location'] or ''}".strip())
+                    if data_root and len(ids) == 1:
+                        try:
+                            link = resolve_relative(rel, data_root)
+                        except ValueError:
+                            pass
             ws.append([
-                ln.row_index, ln.product, ln.spec, ln.brand, ln.qty, group.suggested_price,
-                "~".join(f"{v:.8f}".rstrip("0").rstrip(".") for v in interval) if interval else None,
-                m.tier, group.basis, m.explanation, trace,
-                "是" if m.needs_confirmation else "", group.currency,
-                group.unit, tax_label(group.tax_included) if group.currency else None, mode])
-    for sheet, widths in ((ws, [8, 22, 28, 12, 8, 12, 22, 10, 40, 36, 42, 14, 13, 12, 12, 12]),
-                          (sources, [10, 10, 50, 28, 70])):
-        for col, width in enumerate(widths, 1):
-            sheet.column_dimensions[openpyxl.utils.get_column_letter(col)].width = width
-        # 原始清单与溯源内容均作为普通文本保留。
-        for row in sheet.iter_rows():
-            for cell in row:
-                if cell.data_type == "f":
-                    cell.data_type = "s"
+                ln.row_index, ln.product, ln.spec, ln.brand, ln.qty, price,
+                f"{interval[0]:g}~{interval[1]:g}" if interval else None,
+                m.tier, m.basis, m.explanation, "\n".join(traces),
+                "是" if m.tier in NEED_CONFIRM or len(m.currency_prices) > 1 else "",
+                currency])
+            if link is not None and link.is_file():
+                cell = ws.cell(row=ws.max_row, column=TRACE_COL)
+                cell.hyperlink = link.as_uri()
+                cell.font = Font(color="0563C1", underline="single")
+    for col, width in zip("ABCDEFGHIJKLM", [6, 22, 28, 12, 8, 12, 22, 10, 40, 36, 42, 10, 13]):
+        ws.column_dimensions[col].width = width
     wb.save(out_path)
-    log.info("草稿导出：%d 个清单行，%d 条溯源", len(lines), sources.max_row - 1)
+    n_confirm = sum(1 for m in matches if m.tier in NEED_CONFIRM)
+    log.info("草稿导出 %s：共 %d 行，其中需人工确认 %d 行", out_path, len(lines), n_confirm)
     return out_path
-
-
-def _sources(conn, match, ids):
-    if match.sources is not None:
-        return [match.sources[item_id] for item_id in ids if item_id in match.sources]
-    if conn is None:
-        return []
-    records = []
-    for item_id in ids:
-        row = conn.execute(
-            "SELECT sf.path, qi.source_location, sf.content_hash FROM quote_items qi "
-            "JOIN source_files sf ON sf.id=qi.source_file_id WHERE qi.id=?", (item_id,)).fetchone()
-        if row:
-            records.append(tuple(row))
-    return records

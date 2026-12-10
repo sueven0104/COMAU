@@ -19,18 +19,6 @@ CREATE TABLE IF NOT EXISTS source_files(
   processed_at TEXT NOT NULL,
   UNIQUE(path, chunk_index)
 );
-CREATE TABLE IF NOT EXISTS pending_quote_chunks(
-  path TEXT NOT NULL,
-  revision TEXT NOT NULL,
-  chunk_index INTEGER NOT NULL,
-  chunk_total INTEGER NOT NULL,
-  payload TEXT NOT NULL,
-  PRIMARY KEY(path, revision, chunk_index)
-);
-CREATE TABLE IF NOT EXISTS previous_quote_versions(
-  path TEXT PRIMARY KEY,
-  payload TEXT NOT NULL
-);
 CREATE TABLE IF NOT EXISTS quote_items(
   id INTEGER PRIMARY KEY,
   source_file_id INTEGER NOT NULL REFERENCES source_files(id) ON DELETE CASCADE,
@@ -40,7 +28,6 @@ CREATE TABLE IF NOT EXISTS quote_items(
   brand TEXT, model TEXT,
   qty REAL, unit TEXT, unit_price REAL, currency TEXT, tax_included INTEGER,
   price_status TEXT, quote_date TEXT, terms TEXT,
-  source_amount REAL, source_currency TEXT, price_basis_qty REAL,
   source_location TEXT,
   confidence REAL NOT NULL DEFAULT 1.0,
   needs_review INTEGER NOT NULL DEFAULT 0,
@@ -48,7 +35,6 @@ CREATE TABLE IF NOT EXISTS quote_items(
 );
 CREATE INDEX IF NOT EXISTS idx_items_category ON quote_items(category);
 CREATE INDEX IF NOT EXISTS idx_items_supplier ON quote_items(supplier);
-CREATE INDEX IF NOT EXISTS idx_items_model_key ON quote_items(LOWER(REPLACE(model, ' ', '')));
 CREATE TABLE IF NOT EXISTS suppliers(
   name TEXT PRIMARY KEY, aliases TEXT NOT NULL DEFAULT '[]', brands TEXT NOT NULL DEFAULT '[]'
 );
@@ -95,11 +81,7 @@ CREATE INDEX IF NOT EXISTS idx_sap_items_po ON sap_po_items(purchase_order);
 
 # 统一检索数据源：报价条目 + SAP 采购订单行，字段语义对齐，供问答检索使用。
 # 用子查询而非 VIEW：避免视图依赖阻塞历史库的列迁移（如 DROP COLUMN item_project）。
-SAP_PROJECT_SQL = """NULLIF(TRIM(CASE
-  WHEN instr(s.wbs_element, '-') > 1 THEN substr(s.wbs_element, 1, instr(s.wbs_element, '-') - 1)
-  ELSE s.wbs_element END), '')"""
-PROJECT_SQL = "COALESCE(NULLIF(TRIM(v.item_project), ''), v.project_code)"
-ALL_ITEMS_SQL = f"""
+ALL_ITEMS_SQL = """
 SELECT
   'quote' AS origin,
   'q:' || qi.id AS uid,
@@ -123,7 +105,7 @@ SELECT
   qi.source_location AS source_location,
   qi.confidence AS confidence,
   qi.needs_review AS needs_review,
-  sf.path AS source_path, sf.content_hash AS source_version
+  sf.path AS source_path
 FROM quote_items qi
 LEFT JOIN source_files sf ON sf.id = qi.source_file_id
 UNION ALL
@@ -132,7 +114,7 @@ SELECT
   's:' || s.id AS uid,
   s.id AS id,
   'SAP' AS project_code,
-  {SAP_PROJECT_SQL} AS item_project,
+  NULL AS item_project,
   s.vendor_name AS supplier,
   s.category AS category,
   s.material_desc AS product_name,
@@ -150,16 +132,10 @@ SELECT
   'PO ' || s.purchase_order || '/' || s.po_item || ' 行' || s.row_no AS source_location,
   1.0 AS confidence,
   0 AS needs_review,
-  f.path AS source_path, f.content_hash AS source_version
+  f.path AS source_path
 FROM sap_po_items s
 JOIN sap_po_files f ON f.id = s.sap_file_id
 """
-
-def project_names(conn):
-    return [r[0] for r in conn.execute(
-        f"SELECT DISTINCT {PROJECT_SQL} AS project FROM ({ALL_ITEMS_SQL}) v "
-        "WHERE project IS NOT NULL AND project <> '' ORDER BY project")]
-
 
 def _migrate_source_files(conn):
     """旧库（UNIQUE(path)，无 chunk_index/chunk_total）→ 新结构，数据全映射为单文件行。
@@ -205,10 +181,6 @@ def _migrate_quote_items(conn):
     if cols and "item_project" not in cols:
         conn.execute("ALTER TABLE quote_items ADD COLUMN item_project TEXT")
         log.info("迁移 quote_items：新增 item_project 列")
-    for name, kind in (("source_amount", "REAL"), ("source_currency", "TEXT"),
-                       ("price_basis_qty", "REAL")):
-        if name not in cols:
-            conn.execute(f"ALTER TABLE quote_items ADD COLUMN {name} {kind}")
 
 def connect(db_path) -> sqlite3.Connection:
     # check_same_thread=False：Web 服务（线程池）与测试 TestClient 需跨线程用同一连接；
@@ -237,8 +209,7 @@ def upsert_source_file(conn, rec: dict) -> int:
              :processed_at)
            ON CONFLICT(path, chunk_index) DO UPDATE SET
              chunk_total=excluded.chunk_total, content_hash=excluded.content_hash,
-             file_type=excluded.file_type, project_code=excluded.project_code,
-             email_subject=excluded.email_subject,
+             file_type=excluded.file_type, email_subject=excluded.email_subject,
              email_from=excluded.email_from, email_date=excluded.email_date,
              email_body=excluded.email_body, processed_at=excluded.processed_at
            RETURNING id""", rec)
@@ -255,15 +226,12 @@ ITEM_COLUMNS = ["item_project", "supplier", "category", "product_name", "spec",
                 "brand", "model",
                 "qty", "unit", "unit_price", "currency", "tax_included",
                 "price_status", "quote_date", "terms", "source_location",
-                "source_amount", "source_currency", "price_basis_qty",
                 "confidence", "needs_review"]
 
 def insert_quote_items(conn, source_file_id: int, project_code: str, items: list) -> list:
     ids = []
     placeholders = ",".join("?" * (len(ITEM_COLUMNS) + 3))
-    # SAVEPOINT 兼容独立调用，也保留调用方的外层事务边界。
-    conn.execute("SAVEPOINT insert_quotes")
-    try:
+    with conn:  # 异常自动回滚，避免中途失败留下半量数据或未关闭事务
         for it in items:
             row = [it.get(c) for c in ITEM_COLUMNS]
             row[ITEM_COLUMNS.index("tax_included")] = (
@@ -275,11 +243,6 @@ def insert_quote_items(conn, source_file_id: int, project_code: str, items: list
                     VALUES({placeholders})""",
                 (source_file_id, project_code, *row, now()))
             ids.append(cur.lastrowid)
-    except BaseException:
-        conn.execute("ROLLBACK TO insert_quotes")
-        raise
-    finally:
-        conn.execute("RELEASE insert_quotes")
     return ids
 
 def delete_items_for_file(conn, source_file_id: int):
@@ -362,9 +325,11 @@ def search_items(conn, categories=None, suppliers=None, projects=None,
             q += f" AND {col} IN ({','.join('?' * len(vals))})"
             args += [str(v).lower() for v in vals]
     if projects:
+        # 条目级真实项目优先，folder 级 project_code 兜底：两者任一命中即可
         vals = [str(v).lower() for v in projects]
-        q += f" AND LOWER({PROJECT_SQL.replace('v.', '')}) IN ({','.join('?' * len(vals))})"
-        args += vals
+        q += (f" AND (LOWER(COALESCE(item_project,'')) IN ({','.join('?' * len(vals))})"
+              f" OR LOWER(project_code) IN ({','.join('?' * len(vals))}))")
+        args += vals + vals
     if price_status:
         q += " AND price_status=?"
         args.append(price_status)

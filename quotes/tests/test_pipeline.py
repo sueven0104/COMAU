@@ -13,7 +13,7 @@ XLSX_REPLY = {"items": [
      "tax_included": False, "price_status": "成交价", "terms": None}],
     "email_terms": None, "supplier_name": "江苏冠宇"}
 
-MSG_BODY_REPLY = {"items": [], "no_quotes_reason": "正文只有付款条款", "email_terms": "价格为电汇价格，承兑需重新议价",
+MSG_BODY_REPLY = {"items": [], "email_terms": "价格为电汇价格，承兑需重新议价",
                   "supplier_name": "FANUC"}
 
 def _make_data(tmp_path):
@@ -141,8 +141,7 @@ def test_pipeline_chunk_failure_isolation_and_resume(tmp_path):
                                          LLMError("boom"), LLMError("boom"),
                                          _reply(3)])
     pipeline.run_ingestion(tmp_path, conn, fake, tmp_path / "review.csv")
-    assert db.count_items(conn) == 0              # 版本尚未发布
-    assert conn.execute("SELECT COUNT(*) FROM pending_quote_chunks").fetchone()[0] == 2
+    assert db.count_items(conn) == 2              # 失败片不拖垮其余片
     text = (tmp_path / "review.csv").read_text(encoding="utf-8-sig")
     assert "ERROR" in text and "第2/3片" in text
     # 续跑：只补失败的第 2 片
@@ -281,43 +280,3 @@ def test_attachment_links_follow_content_and_report_ambiguous_messages(tmp_path,
     hashes[source.content_hash][emails[0].path] = emails[0]
     email, issue = pipeline._linked_email(source, hashes, names, meta)
     assert email is None and "无法唯一确定" in issue
-
-
-def test_updated_workbook_publishes_all_chunks_and_can_roll_back(tmp_path):
-    source = _make_big_data(tmp_path) / "台账.xlsx"
-    conn = db.connect(":memory:")
-    review = tmp_path / "review.csv"
-
-    def names():
-        return {r[0] for r in conn.execute("SELECT product_name FROM quote_items")}
-
-    pipeline.run_ingestion(tmp_path, conn, FakeLLMClient(
-        chat_responses=[_reply(1), _reply(2), _reply(3)]), review)
-    wb = openpyxl.load_workbook(source)
-    wb.active["B2"] = 9
-    wb.save(source)
-    wb.close()
-    pipeline.run_ingestion(tmp_path, conn, FakeLLMClient(
-        chat_responses=[_reply(11), {}, {}, {}, _reply(33)]), review)
-    assert names() == {"滚床-1", "滚床-2", "滚床-3"}
-    assert "ERROR" in review.read_text(encoding="utf-8-sig")
-
-    pipeline.run_ingestion(tmp_path, conn, FakeLLMClient(chat_responses=[_reply(22)]), review)
-    assert names() == {"滚床-11", "滚床-22", "滚床-33"}
-    pipeline.rollback_quote_file(conn, str(source))
-    assert names() == {"滚床-1", "滚床-2", "滚床-3"}
-
-
-def test_empty_reimport_retains_previous_quote(tmp_path):
-    source = _make_data(tmp_path) / "冠宇报价.xlsx"
-    conn = db.connect(":memory:")
-    review = tmp_path / "review.csv"
-    pipeline.run_ingestion(tmp_path, conn, FakeLLMClient(chat_responses=[_reply(1)]), review)
-    wb = openpyxl.load_workbook(source)
-    wb.active["B2"] = 11
-    wb.save(source)
-    wb.close()
-    pipeline.run_ingestion(tmp_path, conn, FakeLLMClient(
-        chat_responses=[{"items": [], "no_quotes_reason": "未识别出报价"}]), review)
-    assert db.count_items(conn) == 1
-    assert "保留已发布版本" in review.read_text(encoding="utf-8-sig")

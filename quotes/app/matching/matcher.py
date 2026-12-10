@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from statistics import median
 
-from .. import masking, pricing
+from .. import db
 
 log = logging.getLogger(__name__)
 
@@ -19,9 +19,6 @@ class CurrencyPrice:
     suggested_price: float
     price_range: tuple
     item_ids: list
-    unit: str = None
-    tax_included: bool = None
-    basis: str = None
 
 
 @dataclass
@@ -36,28 +33,22 @@ class MatchResult:
 
     currency: str = None
     currency_prices: list[CurrencyPrice] = field(default_factory=list)
-    unit: str = None
-    tax_included: bool = None
-    needs_confirmation: bool = True
-    sources: dict = None
 
 
-def _aggregate_prices(rows, basis_of):
+def _aggregate_prices(rows):
     groups = defaultdict(list)
     for row in rows:
-        if pricing.comparable(row):
-            groups[pricing.price_key(row)].append(row)
+        if row["unit_price"] is not None and row["unit_price"] > 0:
+            groups[(row["currency"] or "").strip().upper() or "币种未标注"].append(row)
     amounts = []
-    for (currency, unit, tax), group in sorted(groups.items(), key=lambda group: str(group[0])):
+    for currency, group in sorted(groups.items()):
         prices = [r["unit_price"] for r in group]
         amounts.append(CurrencyPrice(currency, median(prices), (min(prices), max(prices)),
-                                     [r["id"] for r in group], unit, tax, basis_of(group)))
+                                     [r["id"] for r in group]))
     single = amounts[0] if len(amounts) == 1 else None
     return dict(currency_prices=amounts, currency=single.currency if single else None,
                 suggested_price=single.suggested_price if single else None,
-                price_range=single.price_range if single else None,
-                unit=single.unit if single else None,
-                tax_included=single.tax_included if single else None)
+                price_range=single.price_range if single else None)
 
 
 def _tokens(s) -> set:
@@ -77,19 +68,16 @@ def similarity(a, b) -> float:
 def _brand_equal(a, b) -> bool:
     if not a or not b:
         return False
-    return _norm_brand(a) == _norm_brand(b)
+    return _norm_brand(a) == _norm_brand(b) or _norm_brand(a) in _norm_brand(b) \
+        or _norm_brand(b) in _norm_brand(a)
 
 def _norm_brand(s):
     return re.sub(r"\s+", "", str(s)).lower()
 
-def guess_category(conn, line, client=None, cats=None):
+def guess_category(conn, line, client=None):
     """品类猜测：品类词在清单行文本中的覆盖率 ≥0.5 即命中，取覆盖最全者；LLM 兜底。"""
-    if cats is None:
-        cats = _categories(conn)
-    if line.category:
-        explicit = next((c for c in cats if line.category.casefold() == c.casefold()), None)
-        if explicit:
-            return explicit
+    cats = [r[0] for r in conn.execute(
+        "SELECT DISTINCT category FROM quote_items WHERE category IS NOT NULL")]
     text = _tokens(" ".join(
         str(x) for x in (line.category, line.product, line.spec) if x))
     if not text:
@@ -104,12 +92,9 @@ def guess_category(conn, line, client=None, cats=None):
         return best
     if client is not None:  # LLM 兜底分类
         try:
-            description = _line_text(line)
-            if masking.is_enabled():
-                description = masking.redact_amounts(description)
             out = client.chat_json(
                 "从给定品类列表中为设备选择最接近的品类，只输出JSON:{\"category\":\"...\"}；都不合适输出null。",
-                f"品类列表：{','.join(cats)}\n设备：{description}")
+                f"品类列表：{','.join(cats)}\n设备：{line.product} {line.spec or ''}")
             c = out.get("category")
             if c in cats:
                 log.debug("LLM 品类兜底命中：行 %s -> %s", line.row_index, c)
@@ -122,63 +107,24 @@ def guess_category(conn, line, client=None, cats=None):
 def _line_text(line) -> str:
     return " ".join(str(x) for x in (line.product, line.spec, line.category) if x)
 
-def _categories(conn):
-    return [r[0] for r in conn.execute(
-        "SELECT DISTINCT category FROM quote_items WHERE category IS NOT NULL ORDER BY category")]
-
-
-def match_line(conn, line, client=None, *, categories=None, cache=None) -> MatchResult:
-    if cache is None:
-        cache = {}
-    requested_model = _norm_brand(line.model) if line.model else None
-    model_rows = []
-    query = ("SELECT qi.*, sf.path AS source_path, sf.content_hash FROM quote_items qi "
-             "JOIN source_files sf ON sf.id=qi.source_file_id WHERE ")
-    order = " ORDER BY qi.quote_date DESC, qi.id"
-    if requested_model:
-        key = ("model", requested_model)
-        if key not in cache:
-            cache[key] = [dict(row) for row in conn.execute(
-                query + "LOWER(REPLACE(qi.model, ' ', ''))=?" + order, (requested_model,))]
-        model_rows = [row for row in cache[key] if not line.brand or not row["brand"]
-                      or _brand_equal(line.brand, row["brand"])]
-    cat = model_rows[0]["category"] if model_rows else guess_category(conn, line, client, categories)
-    cands = model_rows
-    model_ids = {row["id"] for row in model_rows}
-    if cat:
-        key = ("category", cat)
-        if key not in cache:
-            cache[key] = [dict(row) for row in conn.execute(
-                query + "LOWER(qi.category)=?" + order, (cat.lower(),))]
-        cands = model_rows + [row for row in cache[key] if row["id"] not in model_ids]
+def match_line(conn, line, client=None) -> MatchResult:
+    cat = guess_category(conn, line, client)
+    cands = [dict(r) for r in db.search_items(conn, categories=[cat])] if cat else []
     if not cands:
         log.debug("行 %d %r：无匹配（品类 %s，库中无历史报价）",
                   line.row_index, line.product, cat)
         return MatchResult(line_id=line.row_index, tier="无匹配",
                            explanation="库中无该品类历史报价，需发起新询价")
     lt = _line_text(line)
-    requested_unit = pricing.normalize_unit(line.unit)
     scored = []
     for c in cands:
-        model = _norm_brand(c["model"]) if c["model"] else None
-        model_match = bool(requested_model and model == requested_model and
-                           (not line.brand or not c["brand"] or _brand_equal(line.brand, c["brand"])))
-        model_conflict = bool(requested_model and model and model != requested_model)
-        score = max(similarity(lt, f"{c['product_name']} {c['spec'] or ''} {model or ''}"),
-                    similarity(lt, f"{c['category']} {c['product_name']}"))
-        if model_match:
-            score = 1.0
-        exact_match = not model_conflict and (model_match or
-            (score >= 0.5 and _brand_equal(line.brand, c["brand"])))
-        scored.append((c, score, exact_match))
-    ranked = sorted(scored, key=lambda entry: (
-        entry[0]["id"] not in model_ids, -entry[1], entry[0]["price_status"] != "成交价"))
-    exact = [c for c, _, is_exact in ranked if is_exact]
-    similar = [c for c, score, _ in ranked if score >= 0.25]
-
-    def eligible(row):
-        return pricing.comparable(row) and (requested_unit is None or
-                                             pricing.normalize_unit(row["unit"]) == requested_unit)
+        s = max(similarity(lt, f"{c['product_name']} {c['spec'] or ''}"),
+                similarity(lt, f"{c['category']} {c['product_name']}"))
+        scored.append((c, s))
+    exact = [c for c, s in scored if s >= 0.5 and _brand_equal(line.brand, c["brand"])]
+    similar = [c for c, s in scored if s >= 0.25]
+    prefer = lambda lst: sorted(
+        _by_recent(lst), key=lambda c: c["price_status"] != "成交价")[0]
 
     def _by_recent(lst):
         # 日期字符串降序（新报价优先），供后续稳定排序作次级键
@@ -195,41 +141,33 @@ def match_line(conn, line, client=None, *, categories=None, cache=None) -> Match
                 break
         return "；".join(parts)
 
-    def sources_for(rows):
-        return {r["id"]: (r["source_path"], r["source_location"], r["content_hash"]) for r in rows}
-
     if exact:
-        best = next((row for row in exact if eligible(row)), None)
-        if best is None:
-            return MatchResult(line.row_index, "精确匹配",
-                               quote_item_ids=[exact[0]["id"]], sources=sources_for(exact[:1]),
-                               basis=basis_of(exact[:1]),
-                               explanation="设备匹配，缺少同单位的有效价格，需重新询价")
-        currency, unit, tax = pricing.price_key(best)
+        best = prefer(exact)
+        log.debug("行 %d：精确匹配 %d 条候选，建议价 %s（品类 %s）",
+                  line.row_index, len(exact), best["unit_price"], cat)
         return MatchResult(line.row_index, "精确匹配", suggested_price=best["unit_price"],
-                           currency=currency, unit=unit, tax_included=tax,
-                           quote_item_ids=[best["id"]], sources=sources_for([best]), basis=basis_of([best]),
-                           needs_confirmation=(currency == "币种未标注" or unit is None
-                                               or tax is None),
-                           explanation="型号或同品牌规格相近，可核对历史报价依据")
+                           currency=(best["currency"] or "币种未标注").strip().upper(),
+                           quote_item_ids=[best["id"]],
+                           basis=basis_of([best]),
+                           explanation=f"同品类同品牌规格相近，参考成交价优先")
     if similar:
         brands = {c["brand"] for c in similar if c["brand"]}
         diffs = []
         if line.brand and brands and not any(_brand_equal(line.brand, b) for b in brands):
-            diffs.append(f"品牌差异：清单 {line.brand} vs 历史 {'/'.join(sorted(brands)[:3])}")
-        return MatchResult(line.row_index, "相似匹配", **_aggregate_prices([row for row in similar if eligible(row)], basis_of),
-                           quote_item_ids=[c["id"] for c in similar], sources=sources_for(similar),
+            diffs.append(f"品牌差异：清单 {line.brand} vs 历史 {'/'.join(list(brands)[:3])}")
+        return MatchResult(line.row_index, "相似匹配", **_aggregate_prices(similar),
+                           quote_item_ids=[c["id"] for c in similar],
                            basis=basis_of(similar),
                            explanation="；".join(filter(None, diffs + ["同品类，品牌/规格存在差异"])))
-    refs = [c for c, _, _ in ranked[:WEAK_TOP_K]]
-    return MatchResult(line.row_index, "弱匹配", **_aggregate_prices([row for row in refs if eligible(row)], basis_of),
-                       quote_item_ids=[c["id"] for c in refs], sources=sources_for(refs),
+    refs = sorted(scored, key=lambda cs: -cs[1])[:WEAK_TOP_K]
+    refs = [c for c, _ in refs]
+    return MatchResult(line.row_index, "弱匹配", **_aggregate_prices(refs),
+                       quote_item_ids=[c["id"] for c in refs],
                        basis=basis_of(refs),
                        explanation="仅品类相同，价格区间跨度大，务必人工判断")
 
 def match_batch(conn, client, lines) -> list:
-    categories, cache = _categories(conn), {}
-    results = [match_line(conn, ln, client, categories=categories, cache=cache) for ln in lines]
+    results = [match_line(conn, ln, client) for ln in lines]
     dist = Counter(m.tier for m in results)
     log.info("清单匹配完成：%d 行（%s）", len(results),
              " ".join(f"{k} {v}" for k, v in dist.items()) or "空")

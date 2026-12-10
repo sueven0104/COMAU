@@ -7,7 +7,7 @@ from datetime import date
 from itertools import batched, chain
 from statistics import median
 
-from .. import db, masking, pricing
+from .. import db, masking
 from . import retriever
 from .embeddings import semantic_search
 
@@ -29,9 +29,36 @@ price_status 仅在用户明确说出"成交价/本次报价/历史报价/预估
 映射不上则该字段置 null，并把原词放进 keyword）：
 {vocab}"""
 
-SYSTEM_ANSWER = """你是采购报价分析助手。用一到两句说明已给出记录的适用范围或规格差异。
-后台会独立展示统计、报价和引用。请勿生成价格、数字、表格、来源标识或 Markdown 链接。
-证据不足时说明需要人工核对。只依据输入中的记录，不推断缺失信息。"""
+SYSTEM_ANSWER = """采购报价分析助手。只用"检索结果"作答，禁止编造。
+
+严格按此结构输出，不多不少：
+第1行 结论：**加粗**一句话给出直接答案（最低价/建议价/条数），可跟半句依据。
+第2行 统计：照抄输入中已算好的统计行，禁止自己重算或改写数字。
+第3部分 表格：≥2 条数据时必须给，列名照抄检索结果表头。
+最后1行 固定输出：建议价为参考，需人工确认。
+
+硬性规则：
+- 表格最多 8 行，按检索结果给的顺序自上而下取，不要自行重排；被截断时表下补一行"另有 N 条未列出"。
+- 只转写与问题相关的行；若仍见与问题明显无关的行，直接舍弃。
+- 单价、状态·日期、来源三列原样转写，禁止改数字、禁止省略 [来源:...]、禁止合并行。
+- 同时出现多种币种时分别比较，不跨币种计算或推荐最低价。
+- 除上述四部分外不写任何内容。禁止：开场白、复述问题、解释检索过程、逐行点评、
+  方法论说明、风险提示堆砌、总结段、"如需进一步分析"之类收尾。
+- 正文（表格行除外）合计 ≤120 字。
+- 仅 1 条数据：不建表，结论行内说清价格与来源即可，统计行省略。
+- 无数据：只回"库中无对应数据，建议发起新询价。"，其余全部省略。
+
+示例（问"七轴各家报价对比"）：
+**甲方供应商 100,000 CNY 未税为当前最低成交价**，建议以此为基准议价。
+统计：命中 3 条（供应商 3 家）；设备单价 最低 100,000 / 中位 118,000 / 最高 135,000 CNY
+
+| 供应商 | 产品/规格 | 单价 | 状态·日期 | 来源 |
+|---|---|---|---|---|
+| 甲方供应商 | 机器人七轴 11.5m | 100,000 CNY 未税 | 成交价 2026-09 | [来源:甲方供应商报价.xlsx R2] |
+| 乙方供应商 | 七轴 12m | 118,000 CNY 未税 | 本次报价 2026-09 | [来源:乙方供应商.xlsx R5] |
+| 丙方供应商 | 七轴 11m | 135,000 CNY 含税 | 历史报价 2026-08 | [来源:丙方供应商.pdf 第2页] |
+
+建议价为参考，需人工确认。"""
 
 # 展示优先级：成交价最可信，未标注最次
 STATUS_PRIORITY = {"成交价": 0, "本次报价": 1, "历史报价": 2, "预估价": 3, "未标注": 4}
@@ -51,15 +78,23 @@ FILE_CLIP = 24    # 来源文件名字数上限
 SUPPLIER_CLIP = 16  # 供应商字数上限：全称过长会挤占表格宽度
 # 汇总行特征词：这类行是整包/区域合计，单价与单台设备不可比，
 # 混入统计会让"最低价"失真（如 99 元的区域小计），展示时降权、统计时剔除
-_is_summary = pricing.is_summary
-_has_price = pricing.has_price
+SUMMARY_WORDS = ("小计", "合计", "总计", "总价", "总额", "total", "subtotal")
 
+def _is_summary(r) -> bool:
+    t = f"{r.get('product_name') or ''} {r.get('spec') or ''}".lower()
+    return any(w in t for w in SUMMARY_WORDS)
+
+def _has_price(r) -> bool:
+    """单价可用于比价：非空且大于 0（0 多为"含在整包内"的占位值，不是真实单价）。"""
+    p = r.get("unit_price")
+    return p is not None and p > 0
 
 def _fmt_num(v) -> str:
-    """显示历史单价的有效小数，并加千分位。"""
+    """整数去小数、其余保留两位，并加千分位：模型直接转写，不必再加工数字。"""
     if v is None:
         return "—"
-    return f"{float(v):,.8f}".rstrip("0").rstrip(".")
+    f = float(v)
+    return f"{f:,.0f}" if f == int(f) else f"{f:,.2f}"
 
 def _fmt_price(r) -> str:
     """单价+币种+含税压成一格，避免表格列数膨胀；币种缺失时不占位。"""
@@ -67,7 +102,7 @@ def _fmt_price(r) -> str:
         return "—"
     tax = {True: "含税", False: "未税"}.get(r.get("tax_included"), "税不明")
     return " ".join(filter(None, [_fmt_num(r["unit_price"]),
-                                  r.get("currency") or "", tax, pricing.normalize_unit(r.get("unit"))]))
+                                  r.get("currency") or "", tax]))
 
 def _fmt_status(r) -> str:
     """价格状态+年月压成一格；日期只留 YYYY-MM，去掉日减少噪音。"""
@@ -148,8 +183,7 @@ def _rank(rows, terms=()) -> list:
 
 def _display_key(row):
     return (row.get("supplier"), row.get("product_name"), row.get("unit_price"),
-            pricing.price_key(row), row.get("item_project") or row.get("project_code"),
-            row.get("spec"), row.get("model"), row.get("price_status"), row.get("quote_date"))
+            row.get("currency"), row.get("item_project") or row.get("project_code"))
 
 
 def _query_rows(conn, filters):
@@ -159,42 +193,47 @@ def _query_rows(conn, filters):
     return chain((first,), records) if first is not None else ()
 
 
-def _summarize(rows, rel_terms, privacy):
-    count = 0
-    groups, candidates = defaultdict(list), []
+def _summarize(rows, rel_terms, privacy, metrics):
+    count = sap_n = priced = 0
+    groups, suppliers, distinct = defaultdict(list), set(), set()
+    candidates, extremes = [], {}
     for page in batched(rows, 512):
         chunk = []
         for record in page:
             row = dict(record)
             if privacy:
                 row["unit_price"] = privacy.price(row["unit_price"])
-            count += 1
             chunk.append(row)
-            if pricing.comparable(row):
-                groups[pricing.price_key(row)].append((
-                    row["unit_price"], row.get("uid", str(row["id"])),
-                    row["id"], row.get("source_path"), row.get("source_location"),
-                    row.get("source_version")))
+            count += 1
+            sap_n += row.get("origin") == "sap"
+            if row.get("supplier"):
+                suppliers.add(row["supplier"])
+            distinct.add(_display_key(row))
+            if _has_price(row) and not _is_summary(row):
+                currency = (row.get("currency") or "").strip().upper() or "币种未标注"
+                price = row["unit_price"]
+                groups[currency].append(price)
+                priced += 1
+                for metric in ("min", "max"):
+                    if metric not in metrics:
+                        continue
+                    key = (currency, metric)
+                    best = extremes.get(key)
+                    if best is None or (price < best["unit_price"] if metric == "min" else price > best["unit_price"]):
+                        extremes[key] = row
         candidates = _first_distinct(_rank(candidates + chunk, rel_terms), TABLE_ROWS)
-    return count, groups, candidates
-
-
-def _price_summaries(groups):
-    summaries = []
-    for (currency, unit, tax), values in sorted(groups.items(), key=lambda group: str(group[0])):
-        values.sort(key=lambda row: (row[0], row[1]))
-        middle = (len(values) - 1) // 2
-        median_rows = values[middle:len(values) // 2 + 1]
-        summary = {"currency": currency, "unit": unit, "tax_included": tax, "count": len(values)}
-        for key, evidence in (("min", [values[0]]), ("median", median_rows), ("max", [values[-1]])):
-            summary[key] = {
-                "amount": median([row[0] for row in evidence]),
-                "sources": [{"uid": uid, "item_id": item_id, "source_path": path,
-                             "source_location": location, "source_version": version}
-                            for _, uid, item_id, path, location, version in evidence],
-            }
-        summaries.append(summary)
-    return summaries
+    candidates = _first_distinct([*extremes.values(), *candidates], TABLE_ROWS)
+    head = (f"命中 {count} 条（供应商 {len(suppliers)} 家"
+            f"{'，SAP 采购 ' + str(sap_n) + ' 条' if sap_n else ''}）")
+    parts = [head]
+    for currency, prices in sorted(groups.items()):
+        parts.append(f"{currency} 设备单价 最低 {_fmt_num(min(prices))} / "
+                     f"中位 {_fmt_num(median(prices))} / 最高 {_fmt_num(max(prices))}")
+    if not priced:
+        parts.append("无可比价的设备单价")
+    elif priced < count:
+        parts.append(f"已剔除 {count - priced} 条汇总/无价行")
+    return count, "；".join(parts), candidates, len(distinct) - len(candidates)
 
 
 def _first_distinct(rows, limit):
@@ -211,7 +250,10 @@ def _vocabulary(conn):
     sups = [r[0] for r in conn.execute(
         "SELECT DISTINCT supplier FROM (" + db.ALL_ITEMS_SQL + ") v "
         "WHERE supplier IS NOT NULL")]
-    projs = db.project_names(conn)
+    projs = [r[0] for r in conn.execute(
+        "WITH items AS (" + db.ALL_ITEMS_SQL + ") "
+        "SELECT item_project FROM items WHERE item_project IS NOT NULL "
+        "UNION SELECT project_code FROM items WHERE project_code IS NOT NULL")]
     return cats, sups, projs
 
 def _vocab(cats, sups, projs):
@@ -232,7 +274,7 @@ def _keyword_fallback(conn, client, question: str, filters, privacy=None) -> tup
             "（如\"清洗胶泵\"→\"清洗\"、\"清洗机\"、\"胶泵\"）。"
             "最多 8 个，每个不超过 6 个字。"
             '只输出JSON:{"terms":["..."]}；无合适词则输出空数组。',
-            f"关键词：{masking.redact_amounts(privacy.hide(filters.keyword)) if privacy else filters.keyword}\n问题：{question}")
+            f"关键词：{privacy.hide(filters.keyword) if privacy else filters.keyword}\n问题：{question}")
         terms = [str(t).strip() for t in (out.get("terms") or []) if str(t).strip()]
     except Exception as e:
         log.warning("关键词扩展兜底失败：%s", e)
@@ -278,7 +320,7 @@ def _filter_irrelevant(client, question: str, cands: list) -> list:
     lines = []
     for i, r in enumerate(cands, 1):
         prod = _clip(f"{r.get('product_name') or ''} {r.get('spec') or ''}", PROD_CLIP) or "—"
-        lines.append(f"{i}. {r.get('item_project') or r.get('project_code') or '—'} | "
+        lines.append(f"{i}. {r.get('project_code') or '—'} | "
                      f"{_clip(r.get('supplier'), SUPPLIER_CLIP) or '—'} | "
                      f"{prod} | {_fmt_status(r)}")
     try:
@@ -307,10 +349,9 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
     log.info("收到提问：%s", question)
     cats, suppliers, projects = _vocabulary(conn)
     known_categories = {c.casefold() for c in cats}
-    display = masking.DisplayMask()
-    privacy = masking.QueryNames(suppliers, projects, display) if display.enabled else None
+    privacy = masking.QueryNames(suppliers, projects) if masking.is_enabled() else None
     if privacy:
-        question = masking.redact_amounts(privacy.hide(question))
+        question = privacy.hide(question)
         # 只提供本次问题实际提到的标识，避免每次外发完整业务词表。
         suppliers = privacy.mentioned(suppliers, question)
         projects = privacy.mentioned(projects, question)
@@ -327,20 +368,16 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
         if f.keyword:
             f.keyword = privacy.restore(f.keyword)
     rows = _query_rows(conn, f)
-    approximate = len((f.keyword or "").split()) > 1
     rel_terms = [t for t in re.split(r"\s+", (f.keyword or "").strip()) if t]
     if not rows and f.keyword:  # 关键词兜底：复合词整词匹配不上（拆成分词重查）
-        approximate = True
         rows, kw_terms = _keyword_fallback(conn, client, question, f, privacy)
         rel_terms += [t for t in kw_terms if t not in rel_terms]
     # 已经识别为库内标准品类时保留它；只有无法识别的品类才允许重新归类。
     known = [c for c in f.categories or [] if c.casefold() in known_categories]
     scope = replace(f, keyword=None, categories=known or None)
     if not rows and not known:
-        approximate = True
         rows = _category_fallback(conn, client, question, cats, scope, privacy)
     if not rows:
-        approximate = True
         try:
             query = privacy.embedding_text(question) if privacy else question
             rows = semantic_search(conn, client, query, scope=scope,
@@ -348,10 +385,10 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
         except Exception as e:
             log.warning("语义检索失败：%s", e)
             rows = []
-    count, groups, candidates = _summarize(rows, rel_terms, privacy)
+    count, stats_txt, candidates, omitted = _summarize(
+        rows, rel_terms, privacy, intent.get("metrics") or ())
     if not count:
-        result = {"matched_count": 0, "compared_count": 0, "price_summaries": [],
-                  "evidence_rows": [], "citations": []}
+        result = {"matched_count": 0, "citations": []}
         answer = "当前查询条件下没有找到对应的历史记录。"
         if on_meta:
             on_meta(result)
@@ -366,60 +403,32 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
         shown = [by_uid[r.get("uid", r["id"])] for r in selected]
     else:
         selected = shown = _filter_irrelevant(client, question, candidates)
-    narrowed = approximate or len(shown) != len(candidates)
-    if narrowed:
-        _, groups, _ = _summarize(shown, (), None)
-    summaries = _price_summaries(groups)
-    compared_count = sum(group["count"] for group in summaries)
-    stats_txt = f"初步命中 {count} 条，参与比价 {compared_count} 条"
-    if narrowed:
-        stats_txt += "（限已筛选候选）"
-    if not summaries:
-        stats_txt += "。当前范围内没有可用于比价的单价。"
-    for group in summaries:
-        dimensions = " ".join((group["currency"], group["unit"] or "单位未标注",
-                               pricing.tax_label(group["tax_included"])))
-        stats_txt += (f"；{dimensions} 最低 {_fmt_num(group['min']['amount'])} / "
-                      f"中位 {_fmt_num(group['median']['amount'])} / "
-                      f"最高 {_fmt_num(group['max']['amount'])}")
-    visible = shown[:ANSWER_ROWS]
-    model_rows = [dict(row, source_label=f"记录 {i}")
-                  for i, row in enumerate(selected[:ANSWER_ROWS], 1)] if privacy else visible
-    header, table = _fmt_rows(model_rows)
-    citations = [{"uid": r.get("uid"), "item_id": r["id"], "source_path": r.get("source_path"),
-                  "source_location": r.get("source_location"), "source_version": r.get("source_version"),
+    if privacy:
+        selected = [dict(row, source_label=f"记录 {i}") for i, row in enumerate(selected, 1)]
+    if shown:
+        header, table = _fmt_rows(selected)
+        more = f"，另有 {omitted} 条未列出" if omitted > 0 else ""
+        data_block = (f"检索结果（表格列名与行序照抄，共 {len(shown)} 行{more}）：\n"
+                      f"{header}\n{table}")
+    else:
+        data_block = "检索结果：无"
+    citations = [{"item_id": r["id"], "source_path": r.get("source_path"),
+                  "source_location": r.get("source_location"),
                   "model_citation": _fmt_cite(model_row)}
-                 for r, model_row in zip(visible, model_rows)]
-    evidence = [{"uid": r.get("uid"), "supplier": masking.mask_supplier(r.get("supplier"), display.enabled) if privacy else r.get("supplier"),
-                 "product": (masking.redact_amounts(f"{r.get('product_name') or ''} {r.get('spec') or ''}")
-                             if privacy else f"{r.get('product_name') or ''} {r.get('spec') or ''}"),
-                 "unit_price": r.get("unit_price"), "currency": r.get("currency"),
-                 "unit": r.get("unit"), "tax_included": r.get("tax_included"),
-                 "status": _fmt_status(r)}
-                for r in visible]
-    result_meta = {"matched_count": count, "compared_count": compared_count,
-                   "masked": display.enabled, "comparison_limited": narrowed, "price_summaries": summaries,
-                   "evidence_rows": evidence, "citations": citations}
+                 for r, model_row in zip(shown[:ANSWER_ROWS], selected)]
+    result_meta = {"matched_count": count, "citations": citations}
     if on_meta:
         on_meta(result_meta)
     answer_prompt = (f"问题：{question}\n统计：{stats_txt}\n"
-                     f"检索结果：\n{header}\n{table}")
-    explanation = ""
-    if visible:
-        try:
-            if on_delta is None:
-                explanation = client.chat(SYSTEM_ANSWER, answer_prompt)
-            else:
-                explanation = "".join(client.chat_stream(SYSTEM_ANSWER, answer_prompt))
-        except Exception:
-            log.warning("模型说明生成失败，保留结构化报价", exc_info=True)
-    explanation = (explanation or "").strip()
-    if re.search(r"[\d|]|来源[:：]|[一二两三四五六七八九十百千万亿]+\s*(?:元|美元|欧元|人民币)",
-                 explanation) or len(explanation) > 220:
-        explanation = ""
-    if on_delta and explanation:
-        on_delta(explanation)
-    answer = (stats_txt + "\n" + explanation).strip()
+                     f"表格最多 {ANSWER_ROWS} 行。\n{data_block}")
+    if on_delta is None:
+        answer = client.chat(SYSTEM_ANSWER, answer_prompt)
+    else:
+        parts = []
+        for piece in client.chat_stream(SYSTEM_ANSWER, answer_prompt):
+            parts.append(piece)
+            on_delta(piece)
+        answer = "".join(parts)
     log.info("回答完成：命中 %d 条，展示 %d 行，回答 %d 字",
              count, len(shown), len(answer or ""))
-    return {"answer": answer, "explanation": explanation, **result_meta}
+    return {"answer": answer, **result_meta}

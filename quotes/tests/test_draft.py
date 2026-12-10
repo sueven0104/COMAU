@@ -1,6 +1,5 @@
 import openpyxl
 from urllib.parse import unquote
-from hashlib import sha256
 
 from app import db
 from app.export.draft import export_draft
@@ -10,7 +9,7 @@ from app.matching.matcher import MatchResult
 def test_export_draft_columns_and_rows(tmp_path):
     conn = db.connect(":memory:")
     fid = db.upsert_source_file(conn, {
-        "path": "D:/BAIC/盛允.xlsx", "content_hash": sha256(b"x").hexdigest(), "file_type": ".xlsx",
+        "path": "D:/BAIC/盛允.xlsx", "content_hash": "h", "file_type": ".xlsx",
         "project_code": "BAIC", "email_subject": None, "email_from": None,
         "email_date": None, "email_body": None, "processed_at": db.now()})
     ids = db.insert_quote_items(conn, fid, "BAIC", [
@@ -25,8 +24,7 @@ def test_export_draft_columns_and_rows(tmp_path):
                            explanation="参考成交价")]
     out = tmp_path / "draft.xlsx"
     export_draft(conn, lines, matches, out)
-    book = openpyxl.load_workbook(out)
-    ws = book.active
+    ws = openpyxl.load_workbook(out).active
     header = [c.value for c in ws[1]]
     assert header[:3] == ["行号", "产品", "规格"]
     assert "建议价" in header and "溯源" in header and "需人工确认" in header
@@ -38,7 +36,7 @@ def test_export_draft_trace_relative_and_hyperlink(tmp_path):
     conn = db.connect(":memory:")
     fid = db.upsert_source_file(conn, {
         "path": "D:/OldMachine/COMAU/raw_data/BAIC/7-axis/盛允报价.xlsx",
-        "content_hash": sha256(b"x").hexdigest(), "file_type": ".xlsx",
+        "content_hash": "h", "file_type": ".xlsx",
         "project_code": "BAIC", "email_subject": None, "email_from": None,
         "email_date": None, "email_body": None, "processed_at": db.now()})
     ids = db.insert_quote_items(conn, fid, "BAIC", [
@@ -55,9 +53,8 @@ def test_export_draft_trace_relative_and_hyperlink(tmp_path):
     (root / "BAIC" / "7-axis" / "盛允报价.xlsx").write_bytes(b"x")
     out = tmp_path / "draft.xlsx"
     export_draft(conn, lines, matches, out, data_root=root)
-    book = openpyxl.load_workbook(out)
-    ws = book.active
+    ws = openpyxl.load_workbook(out).active
     header = [c.value for c in ws[1]]
     trace = ws.cell(row=2, column=header.index("溯源") + 1)
     assert trace.value == "raw_data/BAIC/7-axis/盛允报价.xlsx R3"
-    assert unquote(book["溯源明细"]["C2"].hyperlink.target).endswith("盛允报价.xlsx")
+    assert unquote(trace.hyperlink.target).endswith("盛允报价.xlsx")

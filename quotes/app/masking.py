@@ -7,7 +7,6 @@ import logging
 import random
 import re
 import secrets
-from threading import Lock
 from dataclasses import replace
 
 log = logging.getLogger(__name__)
@@ -18,7 +17,6 @@ def _new_coefficient():
 
 _enabled = True
 _coefficient = _new_coefficient()
-_lock = Lock()
 
 # 供应商名称保留前 N 个字符，其余替换为星号（最多 3 个）
 SUPPLIER_KEEP = 1
@@ -35,10 +33,9 @@ def is_enabled() -> bool:
 def set_enabled(flag: bool) -> dict:
     """切换脱敏。开启时抽取新的随机系数，关闭时系数复位。"""
     global _enabled, _coefficient
-    with _lock:
-        _enabled = bool(flag)
-        if _enabled:
-            _coefficient = _new_coefficient()
+    _enabled = bool(flag)
+    if _enabled:
+        _coefficient = _new_coefficient()
     log.info("数据脱敏已%s", "开启" if _enabled else "关闭")
     return state()
 
@@ -52,11 +49,9 @@ def mask_price(value):
         return value
 
 
-def mask_supplier(name, enabled=None):
+def mask_supplier(name):
     """保留首字符，其余打星号：盛允 → 盛*，上海通锦 → 上***。"""
-    if enabled is None:
-        enabled = _enabled
-    if not enabled or not name:
+    if not _enabled or not name:
         return name
     s = str(name).strip()
     if len(s) <= SUPPLIER_KEEP:
@@ -64,17 +59,15 @@ def mask_supplier(name, enabled=None):
     return s[:SUPPLIER_KEEP] + "*" * min(len(s) - SUPPLIER_KEEP, 3)
 
 
-def mask_basis(text, enabled=None):
+def mask_basis(text):
     """参考依据形如「项目/供应商/日期/状态」，逐段给供应商打码。"""
-    if enabled is None:
-        enabled = _enabled
-    if not enabled or not text:
+    if not _enabled or not text:
         return text
     parts = []
     for seg in str(text).split("；"):
         fields = seg.split("/")
         if len(fields) >= 4:
-            fields[1] = mask_supplier(fields[1], enabled)
+            fields[1] = mask_supplier(fields[1])
         parts.append("/".join(fields))
     return "；".join(parts)
 
@@ -93,59 +86,31 @@ def mask_rows(rows) -> list:
     return [mask_row(r) for r in rows]
 
 
-class DisplayMask:
-    def __init__(self):
-        with _lock:
-            self.enabled, self.coefficient = _enabled, _coefficient
-
-    def price(self, value):
-        return round(value * self.coefficient, 2) if self.enabled and value is not None else value
-
-
-def mask_match(m, display=None):
+def mask_match(m):
     """复制一条清单匹配结果，缩放建议价/价格区间并脱敏依据。"""
-    display = display or DisplayMask()
-    if not display.enabled:
+    if not _enabled:
         return m
     rng = m.price_range
     return replace(
         m,
-        suggested_price=display.price(m.suggested_price),
-        price_range=tuple(display.price(p) for p in rng) if rng else rng,
-        basis=mask_basis(m.basis, display.enabled),
-        currency_prices=[replace(group, suggested_price=display.price(group.suggested_price),
-                                 price_range=tuple(display.price(p) for p in group.price_range),
-                                 basis=mask_basis(group.basis, display.enabled))
+        suggested_price=mask_price(m.suggested_price),
+        price_range=tuple(mask_price(p) for p in rng) if rng else rng,
+        basis=mask_basis(m.basis),
+        currency_prices=[replace(group, suggested_price=mask_price(group.suggested_price),
+                                 price_range=tuple(mask_price(p) for p in group.price_range))
                          for group in m.currency_prices],
     )
 
 
-def mask_matches(matches, display=None) -> list:
-    display = display or DisplayMask()
-    return [mask_match(m, display) for m in matches]
-
-
-_MONEY_NUMBER = r"[-+＋－]?[0-9０-９]+(?:[,，.．][0-9０-９]+)*"
-_CURRENCY_TEXT = r"(?:人民币|美元|欧元|英镑|日元|港币|CNY|RMB|USD|EUR|GBP|JPY|HKD|[￥¥$€£])"
-_MONEY_CONTEXT = r"(?:原始总价|含税总价|不含税总价|总价|单价|报价|金额|价格|price|amount|cost)"
-_MONEY_UNIT = r"(?:[万千]?(?:元|圆|块)|[万千](?![a-z0-9]))"
-_AMOUNT_TEXT = re.compile(
-    rf"{_CURRENCY_TEXT}\s*{_MONEY_NUMBER}(?:\s*{_MONEY_UNIT})?"
-    rf"|{_MONEY_NUMBER}\s*(?:{_CURRENCY_TEXT}|{_MONEY_UNIT})"
-    rf"|{_MONEY_CONTEXT}\s*[:：=为约]?\s*{_MONEY_NUMBER}",
-    re.I,
-)
-
-
-def redact_amounts(text):
-    return _AMOUNT_TEXT.sub("【金额已隐藏】", text) if isinstance(text, str) else text
+def mask_matches(matches) -> list:
+    return [mask_match(m) for m in matches]
 
 
 class QueryNames:
     """单次查询的本地标识映射及价格系数快照。"""
 
-    def __init__(self, suppliers, projects, display=None):
-        self.display = display or DisplayMask()
+    def __init__(self, suppliers, projects):
+        self.coefficient = _coefficient
         self.names = {}
         for prefix, values in (("供应商", suppliers), ("项目", projects)):
             for value in values:
@@ -170,8 +135,7 @@ class QueryNames:
 
     def embedding_text(self, text):
         # 向量索引可跨请求复用，避免把查询级随机标识编码进持久向量。
-        return redact_amounts(self.alias_pattern.sub(
-            "匿名实体", self.hide(self.alias_pattern.sub("匿名实体", text))))
+        return self.alias_pattern.sub("匿名实体", self.hide(self.alias_pattern.sub("匿名实体", text)))
 
     def mentioned(self, values, question):
         used = set(self.alias_pattern.findall(question))
@@ -182,11 +146,11 @@ class QueryNames:
         return self.alias_pattern.sub(lambda m: self.originals.get(m[0].lower(), m[0]), text)
 
     def price(self, value):
-        return self.display.price(value)
+        return None if value is None else round(value * self.coefficient, 2)
 
     def model_row(self, row):
         protected = dict(row)
         for key in ("supplier", "project_code", "item_project", "product_name", "spec",
                     "model", "source_location", "source_path"):
-            protected[key] = redact_amounts(self.hide(row.get(key)))
+            protected[key] = self.hide(row.get(key))
         return protected

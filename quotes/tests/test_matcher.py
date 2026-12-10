@@ -89,30 +89,3 @@ def test_mixed_currency_and_selected_source_in_workbook(tmp_path):
     assert [(r[5], r[12], r[10].split()[-1]) for r in rows[1:]] == [
         (100, "CNY", "R2"), (100, "CNY", "R2"), (200, "EUR", "R3")]
     book.close()
-
-
-def test_old_model_beats_recent_products_and_zero_is_not_a_price():
-    conn = _seed()
-    fid = conn.execute("SELECT id FROM source_files").fetchone()[0]
-    conn.execute("UPDATE quote_items SET model='FR-105', unit_price=0 WHERE supplier='盛允'")
-    db.insert_quote_items(conn, fid, "OTHER", [
-        dict(category="7-Axis", product_name="辅助模块", brand="其他", unit_price=9,
-             quote_date="2026-11-05") for _ in range(501)])
-    (result,) = match_batch(conn, None, [
-        InquiryLine(2, "辅助模块", brand="盛允", model="FR-105", unit="套")])
-    assert result.tier == "精确匹配"
-    assert result.suggested_price is None
-    assert result.needs_confirmation
-
-
-def test_aggregates_separate_unit_and_tax():
-    conn = _seed()
-    fid = conn.execute("SELECT id FROM source_files").fetchone()[0]
-    db.insert_quote_items(conn, fid, "P", [
-        dict(category="7-Axis", product_name="机器人七轴", unit="m", unit_price=10,
-             currency="CNY", tax_included=False),
-        dict(category="7-Axis", product_name="机器人七轴", unit="sets", unit_price=40,
-             currency="CNY", tax_included=False)])
-    result, = match_batch(conn, None, [InquiryLine(2, "机器人七轴", category="7-Axis")])
-    assert {(g.unit, g.tax_included, g.suggested_price) for g in result.currency_prices} == {
-        ("米", 0, 10), ("套", 0, 40), ("套", 1, 150)}
