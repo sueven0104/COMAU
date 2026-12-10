@@ -66,10 +66,12 @@ def _parse_workbook(wb):
                     key=lambda ws: 0 if "inquiry" in _norm(ws.title) else 1)
     for ws in sheets:
         rows = ws.iter_rows(values_only=True)
+        # 名字含 inquiry 的 sheet 放宽表头判定（Product+Qty 即可），其他 sheet 需 3 个字段
+        need = 2 if "inquiry" in _norm(ws.title) else 3
         header_row, mapping = None, None
         for i, row in enumerate(islice(rows, 10)):
             m = _map_header(row)
-            if {"product", "qty"} <= m.keys():
+            if {"product", "qty"} <= m.keys() and len(m) >= need:
                 header_row, mapping = i, m
                 break
         if header_row is None:

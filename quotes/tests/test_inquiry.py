@@ -34,14 +34,3 @@ def test_prefers_sheet_named_inquiry(tmp_path):
     f = tmp_path / "multi.xlsx"; wb.save(f)
     lines = parse_inquiry_xlsx(f)
     assert len(lines) == 1 and lines[0].product == "七轴"
-
-def test_accepts_product_and_quantity_on_regular_sheet(tmp_path):
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Sheet1"
-    ws.append(["Product", "Qty"])
-    ws.append(["气液增力缸", 2])
-    path = tmp_path / "two_columns.xlsx"
-    wb.save(path)
-    lines = parse_inquiry_xlsx(path)
-    assert [(line.product, line.qty) for line in lines] == [("气液增力缸", 2)]
