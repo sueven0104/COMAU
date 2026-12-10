@@ -183,9 +183,7 @@ def _summarize(rows, rel_terms, privacy, by_supplier=False):
                 groups[key].append((
                     row["unit_price"], row.get("uid", str(row["id"])),
                     row["id"], row.get("source_path"), row.get("source_location"),
-                    row.get("source_version"), row.get("product_name"),
-                    row.get("item_project") or row.get("project_code"), supplier,
-                    _fmt_status(row)))
+                    row.get("source_version")))
         candidates = _first_distinct(_rank(candidates + chunk, rel_terms), TABLE_ROWS)
     return counts, groups, candidates
 
@@ -202,14 +200,9 @@ def _price_summaries(groups, masked=False):
         for key, evidence in (("min", [values[0]]), ("median", median_rows), ("max", [values[-1]])):
             summary[key] = {
                 "amount": median([row[0] for row in evidence]),
-                "sources": [{
-                    "uid": uid, "item_id": item_id, "source_path": path,
-                    "source_location": location, "source_version": version, "amount": value,
-                    "product": masking.redact_amounts(product) if masked else product,
-                    "project": project, "supplier": masking.mask_supplier(name, masked),
-                    "status": status,
-                } for value, uid, item_id, path, location, version, product, project, name, status
-                    in evidence],
+                "sources": [{"uid": uid, "item_id": item_id, "source_path": path,
+                             "source_location": location, "source_version": version}
+                            for _, uid, item_id, path, location, version in evidence],
             }
         summaries.append(summary)
     return summaries
@@ -319,27 +312,7 @@ def _filter_irrelevant(client, question: str, cands: list) -> list:
         log.info("相关性过滤：展示前剔除 %d 条无关行", len(cands) - len(kept))
     return kept
 
-def _followups(filters, metrics):
-    if metrics == ["count"] or not (filters.categories or filters.keyword):
-        return []
-    # 结果展示可使用脱敏值，续查条件必须保留实际检索值。
-    query = {key: value for key, value in vars(filters).items() if value}
-    query["metrics"] = metrics
-    actions = []
-    if filters.projects:
-        project = "、".join(filters.projects)
-        across = {key: value for key, value in query.items() if key != "projects"}
-        actions.append({"label": "跨项目查同款", "description": f"移除 {project} 项目限制，保留其他条件",
-                        "query": across})
-    if filters.price_status != "成交价":
-        description = f"将价格状态由{filters.price_status}改为成交价" if filters.price_status else "增加成交价条件，保留其他条件"
-        actions.append({"label": "只看成交价", "description": description,
-                        "query": dict(query, price_status="成交价")})
-    return actions
-
-
-def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
-                    explicit_query=None) -> dict:
+def answer_question(conn, client, question: str, on_delta=None, on_meta=None) -> dict:
     """回答问题。on_delta 流式回调答案增量；on_meta 在检索完成、生成开始前
     回调命中数与溯源信息，便于前端提前展示表格和溯源按钮。"""
     log.info("收到提问：%s", question)
@@ -353,11 +326,9 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
         suppliers = privacy.mentioned(suppliers, question)
         projects = privacy.mentioned(projects, question)
         cats = [privacy.hide(c) for c in cats]
-    intent = explicit_query
-    if intent is None:
-        intent = client.chat_json(
-            SYSTEM_INTENT.format(today=date.today().isoformat(), vocab=_vocab(cats, suppliers, projects)),
-            question)
+    intent = client.chat_json(
+        SYSTEM_INTENT.format(today=date.today().isoformat(), vocab=_vocab(cats, suppliers, projects)),
+        question)
     f = retriever.filter_from_dict(intent)
     if privacy:
         for field in ("suppliers", "projects", "categories"):
@@ -369,17 +340,17 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
     rows = _query_rows(conn, f)
     approximate = len((f.keyword or "").split()) > 1
     rel_terms = [t for t in re.split(r"\s+", (f.keyword or "").strip()) if t]
-    if explicit_query is None and not rows and f.keyword:  # 关键词兜底：复合词整词匹配不上（拆成分词重查）
+    if not rows and f.keyword:  # 关键词兜底：复合词整词匹配不上（拆成分词重查）
         approximate = True
         rows, kw_terms = _keyword_fallback(conn, client, question, f, privacy)
         rel_terms += [t for t in kw_terms if t not in rel_terms]
     # 已经识别为库内标准品类时保留它；只有无法识别的品类才允许重新归类。
     known = [c for c in f.categories or [] if c.casefold() in known_categories]
     scope = replace(f, keyword=None, categories=known or None)
-    if explicit_query is None and not rows and not known:
+    if not rows and not known:
         approximate = True
         rows = _category_fallback(conn, client, question, cats, scope, privacy)
-    if explicit_query is None and not rows:
+    if not rows:
         approximate = True
         try:
             query = privacy.embedding_text(question) if privacy else question
@@ -397,10 +368,6 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
                            "price_status", "keyword") if (value := getattr(f, key))}
     if privacy and "suppliers" in filters:
         filters["suppliers"] = [masking.mask_supplier(name, True) for name in filters["suppliers"]]
-    followups = []
-    # 只在浏览器可保留原有条件时提供结构化续查，避免把遮蔽值当作过滤条件。
-    if not privacy or (not f.suppliers and filters.get("keyword") == f.keyword):
-        followups = _followups(f, metrics)
     counts, groups, candidates = _summarize(rows, rel_terms, privacy, by_supplier)
     count = sum(counts.values())
     if not count:
@@ -455,7 +422,7 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
     result_meta = {"matched_count": count, "compared_count": compared_count,
                    "masked": display.enabled, "comparison_limited": narrowed, "price_summaries": summaries,
                    "evidence_rows": evidence, "citations": citations, "query_filters": filters,
-                   "metrics": metrics, "origin_counts": counts, "followups": followups}
+                   "metrics": metrics, "origin_counts": counts}
     if on_meta:
         on_meta(result_meta)
     answer_prompt = (f"问题：{question}\n统计：{stats_txt}\n"

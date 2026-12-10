@@ -68,20 +68,8 @@ def get_query_llm():
         _QUERY_LLM = SplitLLMClient(LLMClient(qcfg), embed=get_llm())
     return _QUERY_LLM or get_llm()
 
-class ChatQuery(BaseModel):
-    categories: list[str] | None = None
-    suppliers: list[str] | None = None
-    projects: list[str] | None = None
-    date_from: str | None = None
-    date_to: str | None = None
-    price_status: str | None = None
-    keyword: str | None = None
-    metrics: list[str] | None = None
-
-
 class ChatIn(BaseModel):
     question: str
-    query: ChatQuery | None = None
 
 class MaskIn(BaseModel):
     enabled: bool
@@ -114,9 +102,7 @@ def api_chat(body: ChatIn):
         raise HTTPException(400, "问题不能为空")
     t0 = time.perf_counter()
     try:
-        out = chat_mod.answer_question(
-            get_conn(), get_query_llm(), body.question,
-            explicit_query=body.query.model_dump(exclude_none=True) if body.query else None)
+        out = chat_mod.answer_question(get_conn(), get_query_llm(), body.question)
         _relative_sources(out)
         logger.info("对话接口完成：耗时 %.1fs，命中 %d 条",
                     time.perf_counter() - t0, out["matched_count"])
@@ -143,7 +129,6 @@ def api_chat_stream(body: ChatIn):
         try:
             out = chat_mod.answer_question(
                 get_conn(), get_query_llm(), body.question,
-                explicit_query=body.query.model_dump(exclude_none=True) if body.query else None,
                 on_delta=lambda text: events.put(("delta", text)),
                 # 检索完成即推送命中数和溯源，前端可先渲染溯源按钮
                 on_meta=lambda meta: events.put(("meta", _relative_sources(meta))))

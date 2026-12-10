@@ -878,16 +878,6 @@
   #sourceDialog{width:min(540px,calc(100% - 28px));color:var(--text);background:#141c2d;overflow-wrap:anywhere}
   #sourceDialog::backdrop{background:rgba(5,8,14,.7)}
   .source-actions{display:flex;gap:8px;flex-wrap:wrap}
-  .chat-examples{padding:0 18px 10px;border-bottom:1px solid var(--line)}
-  .chat-examples .empty-list{max-width:100%}
-  .price-evidence summary{cursor:pointer;color:var(--violet-3);min-height:24px}
-  .price-evidence[open]{min-width:min(220px,55vw)}
-  .price-evidence ul{list-style:none;padding:0;margin:6px 0}
-  .price-evidence li{padding:8px;border:1px solid var(--line);border-radius:8px;margin-top:6px;overflow-wrap:anywhere}
-  .price-evidence .cite-ref{margin-top:6px;min-height:26px;vertical-align:baseline}
-  .followups{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-  .followups button{flex-direction:column;align-items:flex-start;text-align:left;white-space:normal}
-  .followups small{color:var(--mute)}
 </style>
 </head>
 <body>
@@ -955,7 +945,6 @@
             <div><b>报价分析终端</b><small>历史报价与采购记录</small></div>
           </div>
           <div class="console-tools">
-            <button type="button" class="btn btn-ghost sm" id="toggleExamples" aria-controls="chatExamples" aria-expanded="false">示例查询</button>
 
             <button type="button" class="icon-btn" id="clearChat" title="清空会话" aria-label="清空会话">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>
@@ -963,13 +952,22 @@
           </div>
         </header>
 
-        <div class="chat-examples" id="chatExamples" hidden></div>
         <div class="chat-log" id="chatLog">
+          <div class="empty" id="chatEmpty">
+            <div class="empty-mark"><span class="mark" aria-hidden="true"></span></div>
+            <h3>向报价知识库提问</h3>
+            <p>描述品类、项目或供应商即可，问题越具体，命中越准确。</p>
+            <div class="empty-list">
+              <button type="button" data-q="涂胶（Sealing）各家供应商报价对比？"><i>01</i><span><b>涂胶各家报价对比？</b><small>多供应商横向比较</small></span><em>→</em></button>
+              <button type="button" data-q="滚床（Roller bed）历史最低价是多少？"><i>02</i><span><b>滚床最低价是多少？</b><small>极值与中位数统计</small></span><em>→</em></button>
+              <button type="button" data-q="工具刀具有多少条历史报价明细？"><i>03</i><span><b>工具刀具有多少条历史报价明细？</b><small>品类报价记录统计</small></span><em>→</em></button>
+            </div>
+          </div>
         </div>
 
         <div class="composer">
           <div class="composer-bar">
-            <textarea id="chatInput" rows="1" placeholder="例如：BAIC 项目的气液增力缸报价是多少？" aria-label="输入问题"></textarea>
+            <textarea id="chatInput" rows="1" placeholder="例如：涂胶各家报价对比？" aria-label="输入问题"></textarea>
             <button type="button" class="send-btn" id="sendBtn" aria-label="发送问题">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
             </button>
@@ -1192,7 +1190,11 @@
           <span>修磨器<i>→</i>Tip Dresser</span>
           <span>吊具<i>→</i>Hoist</span>
         </div>
-      <div class="samples" id="helpExamples"></div>
+      <div class="samples">
+        <button type="button" data-q="涂胶（Sealing）各家供应商报价对比？">涂胶各家报价对比？</button>
+        <button type="button" data-q="滚床（Roller bed）历史最低价是多少？">滚床最低价是多少？</button>
+        <button type="button" data-q="工具刀具有多少条历史报价明细？">工具刀具有多少条历史报价明细？</button>
+      </div>
     </div>
 
     <div class="guide">
@@ -1503,24 +1505,17 @@
   }
 
   /* ---------- 对话 ---------- */
-  const examples = [
-    ['查一笔价格', 'BAIC 项目的气液增力缸报价是多少？'],
-    ['比较供应商', '比较 BAIC 项目视觉设备的供应商报价。'],
-    ['统计历史明细', '工具刀具有多少条历史报价明细？']
-  ];
-
-  function exampleButtons() {
-    return examples.map(([label, question]) =>
-      '<button type="button" data-q="' + esc(question) + '"><span><b>' + esc(label) +
-      '</b><small>' + esc(question) + '</small></span><em aria-hidden="true">→</em></button>'
-    ).join('');
-  }
-
   function emptyStateHTML() {
     return '<div class="empty" id="chatEmpty">' +
+      '<div class="empty-mark"><span class="mark" aria-hidden="true"></span></div>' +
       '<h3>向报价知识库提问</h3>' +
-      '<p>试一个示例，或输入你要查找的项目、设备和供应商。</p>' +
-      '<div class="empty-list">' + exampleButtons() + '</div></div>';
+      '<p>描述品类、项目或供应商即可，问题越具体，命中越准确。</p>' +
+      '<div class="empty-list">' +
+        '<button type="button" data-q="涂胶（Sealing）各家供应商报价对比？"><i>01</i><span><b>涂胶各家报价对比？</b><small>多供应商横向比较</small></span><em>→</em></button>' +
+        '<button type="button" data-q="滚床（Roller bed）历史最低价是多少？"><i>02</i><span><b>滚床最低价是多少？</b><small>极值与中位数统计</small></span><em>→</em></button>' +
+        '<button type="button" data-q="工具刀具有多少条历史报价明细？"><i>03</i><span><b>工具刀具有多少条历史报价明细？</b><small>品类报价记录统计</small></span><em>→</em></button>' +
+      '</div>' +
+    '</div>';
   }
 
   function scrollLog() {
@@ -1564,30 +1559,6 @@
       '">' + esc(label) + '</button>';
   }
 
-  function priceEvidence(label, sources, scope, masked, calculation = '') {
-    if (!sources?.length) return esc(label);
-    const rows = sources.map(source => {
-      const identity = [source.project, source.product, source.supplier, source.status].filter(Boolean);
-      const amount = source.amount == null ? '' : (masked ? '演示金额 ' : '') + num(source.amount);
-      const file = [basename(source.source_path), source.source_location].filter(Boolean).join(' · ');
-      return '<li><b>' + esc(identity.join(' · ') || '历史记录') + '</b><div>' +
-        esc([amount, scope].filter(Boolean).join(' · ')) + '</div><div>' +
-        esc(file || '来源位置未记录') + '</div>' +
-        (source.source_path ? evidenceLink(source, '打开原件 / 复制位置') : '') + '</li>';
-    }).join('');
-    return '<details class="price-evidence"><summary>' + esc(label) + '</summary>' +
-      (calculation ? '<p>' + esc(calculation) + '</p>' : '') + '<ul>' + rows + '</ul></details>';
-  }
-
-  function followupButtons(actions) {
-    if (!actions?.length) return '';
-    return '<div class="followups">' + actions.map(action =>
-      '<button type="button" class="btn btn-ghost sm" data-followup="' +
-      encodeURIComponent(JSON.stringify(action)) + '"><b>' + esc(action.label) +
-      '</b><small>' + esc(action.description) + '</small></button>'
-    ).join('') + '</div>';
-  }
-
   function evidenceTable(headers, rows) {
     return '<div class="md-table-wrap"><table class="md-table"><thead><tr>' +
       headers.map(h => '<th>' + esc(h) + '</th>').join('') +
@@ -1624,9 +1595,7 @@
       const price = (data.masked ? '演示金额 ' : (row.origin === 'sap' ? '历史采购单价 ' : '历史报价 ')) + num(row.unit_price);
       return filters + '<p class="quote-lead">' + esc(price) + '</p><p>' + esc(priceScope(row)) + '</p><p>' +
         esc([row.project, row.product, row.supplier, row.status].filter(Boolean).join(' · ')) +
-        '</p>' + priceEvidence('查看价格依据', [
-          {...data.citations?.[0], ...row, amount: row.unit_price}
-        ], priceScope(row), data.masked);
+        ' ' + evidenceLink(data.citations?.[0], '查看来源') + '</p>';
     }
     const metricLabels = {min:'最低价', median:'中位价', max:'最高价'};
     const requested = Object.keys(metricLabels).filter(metric => metrics.includes(metric));
@@ -1638,11 +1607,8 @@
         esc(priceScope(group)), fmtInt.format(group.count), ...columns.map(metric => {
           const {amount, sources} = group[metric];
           const label = (data.masked ? '演示 ' : '') + num(amount);
-          const calculation = metric === 'median' && sources.length === 2
-            && sources.every(source => source.amount != null)
-            ? '(' + sources.map(source => num(source.amount)).join(' + ') + ') ÷ 2 = ' + num(amount)
-            : '';
-          return priceEvidence(label, sources, priceScope(group), data.masked, calculation);
+          return sources.length === 1 ? evidenceLink(sources[0], label) :
+            esc(label) + ' ' + sources.map((source, i) => evidenceLink(source, '依据 ' + (i + 1))).join(' ');
         })
       ])) : '<p>当前范围内没有可用于比价的单价。</p>';
     const detail = rows.length ? evidenceTable(['供应商', '产品/规格', '单价', '计价口径', '状态·日期', '来源'],
@@ -1668,7 +1634,6 @@
       '<div class="bubble">' + renderChatResult(data, data.explanation ?? data.answer) + '</div>' +
       '<div class="msg-meta"><span class="ok">已完成</span><span>命中 ' + fmtInt.format(matched) + ' 条</span><span>' + secs + 's</span></div>' +
       (!Array.isArray(data.evidence_rows) ? citesHTML(data.citations) : '') +
-      followupButtons(data.followups) +
     '</div>';
     return el;
   }
@@ -1707,11 +1672,11 @@
     btn.disabled = false;
   }
 
-  async function streamChat(question, handlers, signal, query) {
+  async function streamChat(question, handlers, signal) {
     const res = await fetch('/api/chat/stream', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({question, ...(query ? {query} : {})}),
+      body: JSON.stringify({question: question}),
       signal
     });
     if (!res.ok) {
@@ -1751,7 +1716,7 @@
     if (!finished) throw new Error('连接中断，回答未完成');
   }
 
-  async function sendQuestion(raw, query) {
+  async function sendQuestion(raw) {
     const question = String(raw || '').trim();
     if (!question) return;
     if (state.busy) { toast('上一条问题还在分析中，可点击停止后重试'); return; }
@@ -1825,7 +1790,7 @@
           else thinking.replaceWith(finished);
           scrollLog();
         }
-      }, controller.signal, query);
+      }, controller.signal);
     } catch (err) {
       if (thinking._stop) thinking._stop();
       if (err && err.name === 'AbortError') {
@@ -2185,11 +2150,6 @@
   }
 
   /* ---------- 事件 ---------- */
-  function setExamplePanel(open) {
-    $('#chatExamples').hidden = !open;
-    $('#toggleExamples').setAttribute('aria-expanded', String(open));
-  }
-
   function installEvents() {
     // 导航与示例指令
     document.addEventListener('click', (e) => {
@@ -2198,7 +2158,6 @@
         const q = qel.getAttribute('data-q');
         if (!q) return;
         closeHelp();
-        setExamplePanel(false);
         switchView('chat', {focus:false});
         setTimeout(() => sendQuestion(q), 60);
         return;
@@ -2244,7 +2203,6 @@
       chatInput.style.height = 'auto';
       sendQuestion(q);
     });
-    $('#toggleExamples').addEventListener('click', () => setExamplePanel($('#chatExamples').hidden));
     $('#heroAsk').addEventListener('click', () => chatInput.focus({preventScroll:true}));
     $('#clearChat').addEventListener('click', () => {
       if (state.busy) { toast('请等待当前回答完成后再清空', 'error'); return; }
@@ -2252,12 +2210,6 @@
       toast('会话已清空');
     });
     $('#chatLog').addEventListener('click', (e) => {
-      const button = e.target.closest('[data-followup]');
-      if (button) {
-        const action = JSON.parse(decodeURIComponent(button.dataset.followup));
-        sendQuestion(action.label + ' · ' + action.description, action.query);
-        return;
-      }
       const chip = e.target.closest('.cite-chip, .cite-ref');
       if (!chip) return;
       let c = {};
@@ -2405,9 +2357,6 @@
   }
 
   function init() {
-    $('#chatLog').innerHTML = emptyStateHTML();
-    $('#chatExamples').innerHTML = '<div class="empty-list">' + exampleButtons() + '</div>';
-    $('#helpExamples').innerHTML = '<div class="empty-list">' + exampleButtons() + '</div>';
     installEvents();
     markSteps(0, 1);
     const initial = location.hash.replace('#', '');
