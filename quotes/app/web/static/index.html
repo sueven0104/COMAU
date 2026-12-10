@@ -1685,13 +1685,7 @@
     let bubble = null;
     let streamText = '';
     let cites = [];
-    let scrollQueued = false;
     let renderQueued = false;
-    const scheduleScroll = () => {
-      if (scrollQueued) return;
-      scrollQueued = true;
-      requestAnimationFrame(() => { scrollQueued = false; scrollLog(); });
-    };
     const ensureBubble = () => {  // 检索完成即建气泡，不等首个答案增量
       if (streamEl) return;
       if (thinking._stop) thinking._stop();
@@ -1706,7 +1700,6 @@
     const renderStream = () => {
       if (!bubble) return;
       bubble.innerHTML = renderAnswer(streamText, cites) || '<p>正在整理结果…</p>';
-      scheduleScroll();
     };
     const scheduleRender = () => {
       if (renderQueued) return;
@@ -1736,7 +1729,6 @@
           const finished = buildBotMessage(data, elapsed());
           if (streamEl) streamEl.replaceWith(finished);
           else thinking.replaceWith(finished);
-          scrollLog();
         }
       }, controller.signal);
     } catch (err) {
@@ -1758,7 +1750,6 @@
       state.busy = false;
       state.controller = null;
       setSending(false);
-      scrollLog();
       const input = $('#chatInput');
       if (input) input.focus({preventScroll:true});
     }
