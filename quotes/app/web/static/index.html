@@ -888,6 +888,10 @@
   .followups{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
   .followups button{flex-direction:column;align-items:flex-start;text-align:left;white-space:normal}
   .followups small{color:var(--mute)}
+  #copyQuoteDialog{width:min(560px,calc(100% - 28px));color:var(--text);background:#141c2d}
+  #copyQuoteDialog::backdrop{background:rgba(5,8,14,.7)}
+  #copyQuoteText{width:100%;margin:8px 0;color:var(--text);background:#0d1422;border:1px solid var(--line);padding:8px}
+  .row-review{display:block;color:var(--violet-3);font-size:12px;margin-top:4px}
 </style>
 </head>
 <body>
@@ -1072,7 +1076,7 @@
           <div class="result-tools">
             <div class="search">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-              <input type="text" id="resultSearch" placeholder="搜索产品 / 依据 / 说明" aria-label="搜索结果">
+              <input type="text" id="resultSearch" placeholder="搜索行号、产品或待核对原因" aria-label="搜索结果">
             </div>
             <a class="btn btn-primary" id="downloadDraft" href="#" download>
               下载草稿
@@ -1239,6 +1243,12 @@
     <button type="button" class="btn btn-ghost sm" id="sourceCopy">复制来源位置</button>
     <form method="dialog"><button class="btn btn-ghost sm">关闭</button></form>
   </div>
+</dialog>
+<dialog id="copyQuoteDialog" class="panel panel-pad" aria-labelledby="copyQuoteTitle">
+  <h3 id="copyQuoteTitle">复制报价与依据</h3>
+  <p>已选中内容，可按 Ctrl+C 或 ⌘C 复制。</p>
+  <textarea id="copyQuoteText" readonly rows="6" aria-label="报价与依据"></textarea>
+  <form method="dialog"><button class="btn btn-ghost sm">关闭</button></form>
 </dialog>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
@@ -1604,6 +1614,54 @@
     return filters.length ? '<p class="query-scope">识别的查询条件 · ' + esc(filters.join(' · ')) + '</p>' : '';
   }
 
+  const priceMetricLabels = {min:'最低价', median:'中位价', max:'最高价'};
+
+  function priceMetrics(metrics) {
+    const all = Object.keys(priceMetricLabels);
+    const requested = all.filter(metric => metrics.includes(metric));
+    return requested.length ? requested : all;
+  }
+
+  function isSinglePrice(data) {
+    return !data.metrics?.includes('supplier_compare') && data.matched_count === 1 &&
+      data.evidence_rows?.length === 1 && data.price_summaries?.length === 1;
+  }
+
+  function copyQuoteText(data) {
+    if (!data.price_summaries?.length || (data.metrics?.length === 1 && data.metrics[0] === 'count')) return '';
+    const tax = value => value == null ? '税况未知' : value ? '含税' : '未税';
+    const sourcePosition = source => [source?.source_path ? basename(source.source_path) : '',
+      source?.source_location].filter(Boolean).join('，') || '未记录';
+    if (isSinglePrice(data)) {
+      const row = data.evidence_rows[0];
+      return [data.masked ? '演示金额' : '', row.project, row.product, row.supplier,
+        [num(row.unit_price), row.currency || '币种未标注', row.unit ? '每' + row.unit : '单位未标注',
+          tax(row.tax_included)].join(' '), row.status,
+        '来源：' + sourcePosition(data.citations?.[0])].filter(Boolean).join('｜');
+    }
+    const rows = [[data.masked ? '演示金额' : '历史金额', '项目', '设备', '供应商',
+      '币种', '计价单位', '税况', '参与比价条数', '统计项', '依据']];
+    for (const group of data.price_summaries) {
+      for (const metric of priceMetrics(data.metrics || [])) {
+        const result = group[metric];
+        const sources = result.sources || [];
+        const list = key => [...new Set(sources.map(source => source[key]).filter(Boolean))].join('、');
+        const basis = sources.map(source => {
+          const amount = sources.length > 1 && source.amount != null ? num(source.amount) + ' · ' : '';
+          return amount + sourcePosition(source);
+        }).join('；');
+        rows.push([num(result.amount).replaceAll(',', ''),
+          list('project'), list('product'), group.supplier || list('supplier'),
+          group.currency || '币种未标注', group.unit || '单位未标注', tax(group.tax_included), group.count,
+          priceMetricLabels[metric] + (data.comparison_limited ? '（限已筛选候选）' : ''), basis || '未记录']);
+      }
+    }
+    return rows.map(row => row.map((value, index) => {
+      const cell = String(value ?? '').replace(/[\t\r\n]+/g, ' ').trim();
+      return index !== 0 && /^[=+@-]/.test(cell) ? "'" + cell : cell;
+    }).join('\t')).join('\n');
+  }
+
   function renderEvidence(data) {
     if (!Array.isArray(data.evidence_rows)) return '';
     const groups = data.price_summaries || [];
@@ -1619,7 +1677,7 @@
       return filters + '<p class="quote-lead">' + esc(counts) + '</p>' +
         (data.comparison_limited ? '<p>以上为初步检索命中，包含尚待核对的记录。</p>' : '');
     }
-    if (!metrics.includes('supplier_compare') && data.matched_count === 1 && rows.length === 1 && groups.length === 1) {
+    if (isSinglePrice(data)) {
       const row = rows[0];
       const price = (data.masked ? '演示金额 ' : (row.origin === 'sap' ? '历史采购单价 ' : '历史报价 ')) + num(row.unit_price);
       return filters + '<p class="quote-lead">' + esc(price) + '</p><p>' + esc(priceScope(row)) + '</p><p>' +
@@ -1628,12 +1686,10 @@
           {...data.citations?.[0], ...row, amount: row.unit_price}
         ], priceScope(row), data.masked);
     }
-    const metricLabels = {min:'最低价', median:'中位价', max:'最高价'};
-    const requested = Object.keys(metricLabels).filter(metric => metrics.includes(metric));
-    const columns = requested.length ? requested : Object.keys(metricLabels);
+    const columns = priceMetrics(metrics);
     const bySupplier = metrics.includes('supplier_compare');
     const summary = groups.length ? evidenceTable(
-      [...(bySupplier ? ['供应商'] : []), '计价口径', '条数', ...columns.map(metric => metricLabels[metric])],
+      [...(bySupplier ? ['供应商'] : []), '计价口径', '条数', ...columns.map(metric => priceMetricLabels[metric])],
       groups.map(group => [...(bySupplier ? [esc(group.supplier || '供应商未标注')] : []),
         esc(priceScope(group)), fmtInt.format(group.count), ...columns.map(metric => {
           const {amount, sources} = group[metric];
@@ -1670,6 +1726,24 @@
       (!Array.isArray(data.evidence_rows) ? citesHTML(data.citations) : '') +
       followupButtons(data.followups) +
     '</div>';
+    const copy = copyQuoteText(data);
+    if (copy) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-ghost sm copy-quote';
+      button.textContent = '复制报价与依据';
+      button.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(copy);
+          toast('报价与依据已复制');
+        } catch (err) {
+          $('#copyQuoteText').value = copy;
+          $('#copyQuoteDialog').showModal();
+          $('#copyQuoteText').select();
+        }
+      });
+      el.querySelector('.msg-meta').append(button);
+    }
     return el;
   }
 
@@ -1983,9 +2057,10 @@
       '<span class="dist-seg ' + t.key + '" style="width:' + (counts[t.name] / Math.max(total, 1) * 100).toFixed(2) + '%" title="' + t.name + ' ' + counts[t.name] + ' 行"></span>'
     ).join('');
 
-    const filters = [{name:'全部', count:total}].concat(TIERS.map((t) => ({name:t.name, count:counts[t.name] || 0})));
+    const filters = [{name:'全部', count:total},
+      {name:'待核对', count:rs.filter(r => r.needs_confirmation).length}].concat(TIERS.map((t) => ({name:t.name, count:counts[t.name] || 0})));
     $('#tierFilters').innerHTML = filters.map((f) =>
-      '<button type="button" class="fchip' + (state.tierFilter === f.name ? ' active' : '') + '" data-tier="' + f.name + '">' + f.name + '<b>' + f.count + '</b></button>'
+      '<button type="button" class="fchip' + (state.tierFilter === f.name ? ' active' : '') + '" data-tier="' + f.name + '" aria-pressed="' + String(state.tierFilter === f.name) + '">' + f.name + '<b>' + f.count + '</b></button>'
     ).join('');
 
     setText('resultMeta', '共 ' + total + ' 行 · 批次 ' + String(state.batch || '').slice(0, 8).toUpperCase() + ' · 建议价需人工确认');
@@ -1998,9 +2073,11 @@
   function paintResultRows() {
     const q = state.resultQuery.trim().toLowerCase();
     const list = state.results.map((r, i) => ({r, i})).filter(({r}) => {
-      if (state.tierFilter !== '全部' && r.tier !== state.tierFilter) return false;
+      if (state.tierFilter === '待核对') {
+        if (!r.needs_confirmation) return false;
+      } else if (state.tierFilter !== '全部' && r.tier !== state.tierFilter) return false;
       if (!q) return true;
-      return [r.product, r.tier, r.basis, r.explanation].some((v) => String(v || '').toLowerCase().includes(q));
+      return [r.row_index, r.product, r.tier, r.basis, r.explanation, r.qty_original, ...(r.review_reasons || [])].some((v) => String(v || '').toLowerCase().includes(q));
     });
     const body = $('#resultBody');
     if (!list.length) {
@@ -2019,12 +2096,17 @@
       const hasPrice = groups.some(group => group.suggested_price != null);
       const priceNote = !hasPrice ? (r.tier === '精确匹配' ? '缺少符合条件的单价，需询价' : '缺少可参考单价') :
         (r.tier === '精确匹配' ? '有历史单价' : '需核对后采用');
-      const confirmText = !r.needs_confirmation
+      const reasons = (r.review_reasons || []).join('、');
+      const quantity = r.qty_issue ? (r.qty_original || '未填写') :
+        (r.qty_original || (r.qty == null ? '—' : num(r.qty)));
+      const review = reasons ? '<small class="row-review">' + esc(reasons) + '</small>' : '';
+      const qtyNote = r.qty_issue ? '<small class="price-note">原始数量 ' + esc(quantity) + '</small>' : '';
+      const confirmText = reasons || (!r.needs_confirmation
         ? '有可参考的历史价，采用前请核对原件和条款'
-        : (r.tier === '无匹配' ? '无历史依据，需发起新询价并人工确认' : '该行为参考估算，报价前必须人工确认');
+        : (r.tier === '无匹配' ? '无历史依据，需发起新询价并人工确认' : '该行为参考估算，报价前必须人工确认'));
       return '<tr class="res-row' + warn + '" data-row="' + i + '">' +
           '<td class="mono dim">' + esc(r.row_index) + '</td>' +
-          '<td><div class="prod">' + esc(r.product || '—') + '</div></td>' +
+          '<td><div class="prod">' + esc(r.product || '—') + '</div>' + review + qtyNote + '</td>' +
           '<td><span class="tier-badge ' + k + '">' + esc(r.tier) + '</span></td>' +
           '<td class="mono price">' + price + '<small class="price-note">' + priceNote + '</small></td>' +
           '<td class="mono range">' + range + '</td>' +
@@ -2032,10 +2114,11 @@
           '<td><button type="button" class="row-toggle" aria-expanded="false">详情 ＋</button></td>' +
         '</tr>' +
         '<tr class="detail-row" data-detail="' + i + '" hidden><td colspan="7"><div class="detail-panel">' +
+          '<div class="detail-item"><span>清单数量</span><b>' + esc(quantity) + '</b></div>' +
           '<div class="detail-item"><span>匹配说明</span><b>' + esc(r.explanation || '—') + '</b></div>' +
           '<div class="detail-item"><span>参考依据</span><b>' + esc(r.basis || '—') + '</b></div>' +
           '<div class="detail-item"><span>价格区间（原币种）</span><b>' + range + '</b></div>' +
-          '<div class="detail-item wide"><span>人工确认</span><b>' + confirmText + '</b></div>' +
+          '<div class="detail-item wide"><span>人工确认</span><b>' + esc(confirmText) + '</b></div>' +
         '</div></td></tr>';
     }).join('');
     setText('resultShown', list.length + ' / ' + state.results.length);

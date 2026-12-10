@@ -42,6 +42,29 @@ class MatchResult:
     sources: dict = None
 
 
+def review_reasons(line, match):
+    reasons = [line.qty_issue] if line.qty_issue else []
+    if not match.needs_confirmation:
+        return reasons
+    groups = [group for group in match.currency_prices or [match] if group.suggested_price is not None]
+    if match.tier == "无匹配":
+        reasons.append("缺少历史参考，需询价")
+    elif not groups:
+        reasons.append("缺少符合条件的历史单价")
+    else:
+        if match.tier == "相似匹配":
+            reasons.append("品牌或规格需核对")
+        if match.tier == "弱匹配":
+            reasons.append("仅品类相同，需核对设备")
+        if any(group.tax_included is None for group in groups):
+            reasons.append("税况未标注")
+        if any(not group.unit for group in groups):
+            reasons.append("计价单位未标注")
+        if any(not group.currency or group.currency == "币种未标注" for group in groups):
+            reasons.append("币种未标注")
+    return reasons or ["需核对价格依据"]
+
+
 def _aggregate_prices(rows, basis_of):
     groups = defaultdict(list)
     for row in rows:

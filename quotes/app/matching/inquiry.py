@@ -1,8 +1,11 @@
 """解析新项目询价清单 xlsx：定位 Inquiry 表、容错映射表头、产出清单行。"""
 import logging
+import re
+import unicodedata
 from contextlib import closing
 from dataclasses import dataclass
 from itertools import islice
+from math import isfinite
 
 import openpyxl
 
@@ -18,10 +21,12 @@ class InquiryLine:
     unit: str = None
     category: str = None
     model: str = None
+    qty_original: str = None
+    qty_issue: str = None
 
 # 表头别名：列表顺序 = 优先级（category 优先于 commodity 列；含真实清单的 Descripton 拼写）
 ALIASES = {
-    "product": ["product", "product name", "名称"],
+    "product": ["product", "product name", "产品", "名称"],
     "spec": ["descripton", "description", "规格", "描述", "说明"],
     "qty": ["qty.", "qty", "数量"],
     "category": ["category", "品类", "commodity"],
@@ -29,7 +34,11 @@ ALIASES = {
     "unit": ["unit", "单位", "uom"],
     "model": ["model", "型号", "part no.", "物料号"],
 }
-NUM = "0123456789."
+QUANTITY = re.compile(
+    r"(?P<number>(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?|\.[0-9]+)"
+    r"\s*(?:台|套|件|个|只|支|组|条|根|块|卷|盒|包|箱|对|米|千克|公斤|pcs?|sets?|kg|m)?",
+    re.I,
+)
 NOT_BRAND = {"推荐", "tbd", "无", "/"}
 
 def _norm(s) -> str:
@@ -48,13 +57,21 @@ def _map_header(row) -> dict:
                 break
     return m
 
-def _to_num(v):
-    if v is None or v == "":
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    s = "".join(ch for ch in str(v) if ch in NUM)
-    return float(s) if s else None
+def _parse_quantity(value):
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None, None, "未填写数量"
+    original = str(value)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        number = float(value)
+    else:
+        match = QUANTITY.fullmatch(unicodedata.normalize("NFKC", original).strip())
+        if not match:
+            return None, original, "数量格式需核对"
+        number = float(match["number"].replace(",", ""))
+    if not isfinite(number) or number <= 0:
+        return None, original, "数量需为大于零的数值"
+    return number, original if isinstance(value, str) else None, None
+
 
 def parse_inquiry_xlsx(path) -> list:
     with closing(openpyxl.load_workbook(path, read_only=True, data_only=True)) as wb:
@@ -95,11 +112,12 @@ def _parse_workbook(wb):
                 value = get(field)
                 return str(value).strip() if value is not None else None
 
+            qty, qty_original, qty_issue = _parse_quantity(get("qty"))
             lines.append(InquiryLine(
                 row_index=i, product=str(product).strip() if product else None,
                 spec=str(spec).strip() if spec else None,
-                brand=brand, qty=_to_num(get("qty")),
-                unit=text("unit"), category=text("category"), model=text("model")))
+                brand=brand, qty=qty, unit=text("unit"), category=text("category"),
+                model=text("model"), qty_original=qty_original, qty_issue=qty_issue))
         if lines:
             log.info("询价清单解析完成：sheet %r 第 %d 行表头，共 %d 行清单",
                      ws.title, header_row + 1, len(lines))

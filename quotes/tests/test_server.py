@@ -226,3 +226,34 @@ def test_stream_publishes_structured_prices_even_if_explanation_fails(monkeypatc
     assert payloads["meta"]["price_summaries"] == payloads["done"]["price_summaries"]
     assert payloads["done"]["price_summaries"][0]["min"]["amount"] == 100
     assert not payloads["done"]["explanation"]
+
+
+def test_ambiguous_quantity_needs_review_in_upload_and_xlsx(monkeypatch, tmp_path):
+    from app.ingestion.llm_client import FakeLLMClient
+
+    tc, conn = _client(monkeypatch, tmp_path)
+    _seed(conn)
+    monkeypatch.setattr(server, "get_llm", lambda: FakeLLMClient())
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Product", "Brand", "Qty"])
+    ws.append(["7-Axis七轴 机器人七轴 11.5m", "盛允", "2×3"])
+    ws.append(["7-Axis七轴 机器人七轴 11.5m", "盛允", "2套"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    response = tc.post("/api/inquiry/upload", files={"file": ("inq.xlsx", buf.getvalue())})
+    assert response.status_code == 200
+    data = response.json()
+    ambiguous, valid = data["results"]
+    assert ambiguous["tier"] == "精确匹配"
+    assert ambiguous["qty"] is None and ambiguous["qty_original"] == "2×3"
+    assert ambiguous["needs_confirmation"] and ambiguous["review_reasons"] == ["数量格式需核对"]
+    assert valid["qty"] == 2 and not valid["needs_confirmation"]
+    exported = tc.get(f"/api/inquiry/{data['batch_id']}/draft.xlsx")
+    assert exported.status_code == 200
+    draft = openpyxl.load_workbook(io.BytesIO(exported.content))
+    sheet = draft.active
+    assert (sheet["E2"].value, sheet["L2"].value, sheet["Q2"].value, sheet["R2"].value) == (
+        None, "是", "2×3", "数量格式需核对")
+    assert (sheet["E3"].value, sheet["L3"].value, sheet["Q3"].value) == (2, None, "2套")
+    draft.close()

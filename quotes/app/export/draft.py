@@ -6,6 +6,7 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 from ..ingestion.scanner import file_hash
+from ..matching.matcher import review_reasons
 from ..pricing import tax_label
 from ..relpath import resolve_relative, to_relative
 
@@ -13,7 +14,7 @@ log = logging.getLogger(__name__)
 
 COLUMNS = ["行号", "产品", "规格", "品牌", "数量", "建议价", "价格区间",
            "匹配档位", "参考依据", "差异说明", "溯源", "需人工确认", "币种",
-           "计价单位", "税口径", "金额模式"]
+           "计价单位", "税口径", "金额模式", "原始数量", "待核对原因"]
 
 
 def export_draft(conn, lines, matches, out_path, data_root=None, masked=None):
@@ -34,6 +35,7 @@ def export_draft(conn, lines, matches, out_path, data_root=None, masked=None):
     local_hashes = {}
     mode = None if masked is None else ("演示金额" if masked else "原始金额")
     for ln, m in zip(lines, matches):
+        reasons = review_reasons(ln, m)
         for group in m.currency_prices or [m]:
             ids = group.item_ids if group is not m else m.quote_item_ids
             records = _sources(conn, m, ids)
@@ -61,9 +63,10 @@ def export_draft(conn, lines, matches, out_path, data_root=None, masked=None):
                 ln.row_index, ln.product, ln.spec, ln.brand, ln.qty, group.suggested_price,
                 "~".join(f"{v:.8f}".rstrip("0").rstrip(".") for v in interval) if interval else None,
                 m.tier, group.basis, m.explanation, trace,
-                "是" if m.needs_confirmation else "", group.currency,
-                group.unit, tax_label(group.tax_included) if group.currency else None, mode])
-    for sheet, widths in ((ws, [8, 22, 28, 12, 8, 12, 22, 10, 40, 36, 42, 14, 13, 12, 12, 12]),
+                "是" if reasons else "", group.currency,
+                group.unit, tax_label(group.tax_included) if group.currency else None, mode,
+                ln.qty_original, "、".join(reasons) or None])
+    for sheet, widths in ((ws, [8, 22, 28, 12, 8, 12, 22, 10, 40, 36, 42, 14, 13, 12, 12, 12, 16, 34]),
                           (sources, [10, 10, 50, 28, 70])):
         for col, width in enumerate(widths, 1):
             sheet.column_dimensions[openpyxl.utils.get_column_letter(col)].width = width
