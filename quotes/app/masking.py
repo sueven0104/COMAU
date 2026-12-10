@@ -113,10 +113,6 @@ def mask_match(m, display=None):
         suggested_price=display.price(m.suggested_price),
         price_range=tuple(display.price(p) for p in rng) if rng else rng,
         basis=mask_basis(m.basis, display.enabled),
-        comparison={**m.comparison, **{
-            side: {key: redact_amounts(value) for key, value in m.comparison[side].items()}
-            for side in ("requested", "historical")
-        }} if m.comparison else None,
         currency_prices=[replace(group, suggested_price=display.price(group.suggested_price),
                                  price_range=tuple(display.price(p) for p in group.price_range),
                                  basis=mask_basis(group.basis, display.enabled))

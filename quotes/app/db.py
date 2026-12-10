@@ -89,7 +89,6 @@ CREATE TABLE IF NOT EXISTS sap_po_items(
 );
 CREATE INDEX IF NOT EXISTS idx_sap_items_file ON sap_po_items(sap_file_id);
 CREATE INDEX IF NOT EXISTS idx_sap_items_vendor ON sap_po_items(vendor_name);
-CREATE INDEX IF NOT EXISTS idx_sap_items_material ON sap_po_items(material COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_sap_items_date ON sap_po_items(po_date);
 CREATE INDEX IF NOT EXISTS idx_sap_items_po ON sap_po_items(purchase_order);
 """

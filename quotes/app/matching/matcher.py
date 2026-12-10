@@ -40,7 +40,6 @@ class MatchResult:
     tax_included: bool = None
     needs_confirmation: bool = True
     sources: dict = None
-    comparison: dict = None
 
 
 def review_reasons(line, match):
@@ -222,41 +221,17 @@ def match_line(conn, line, client=None, *, categories=None, cache=None) -> Match
     def sources_for(rows):
         return {r["id"]: (r["source_path"], r["source_location"], r["content_hash"]) for r in rows}
 
-    def comparison_for(row):
-        fields = ("brand", "model", "spec", "unit")
-        requested = {key: getattr(line, key) for key in fields}
-        historical = {key: row[key] for key in fields}
-        normalizers = {"unit": pricing.normalize_unit, "brand": _norm_brand,
-                       "model": _norm_brand, "spec": str.casefold}
-        statuses = {}
-        for key in fields:
-            left, right = requested[key], historical[key]
-            if not left or not right:
-                statuses[key] = "缺失"
-            else:
-                normalize = normalizers[key]
-                statuses[key] = "一致" if normalize(left) == normalize(right) else "有差异"
-        return {
-            "requested": requested,
-            "historical": historical,
-            "statuses": statuses,
-            "source_path": row["source_path"],
-            "source_location": row["source_location"],
-            "source_version": row["content_hash"],
-        }
-
     if exact:
         best = next((row for row in exact if eligible(row)), None)
         if best is None:
             return MatchResult(line.row_index, "精确匹配",
                                quote_item_ids=[exact[0]["id"]], sources=sources_for(exact[:1]),
-                               basis=basis_of(exact[:1]), comparison=comparison_for(exact[0]),
+                               basis=basis_of(exact[:1]),
                                explanation="设备匹配，缺少同单位的有效价格，需重新询价")
         currency, unit, tax = pricing.price_key(best)
         return MatchResult(line.row_index, "精确匹配", suggested_price=best["unit_price"],
                            currency=currency, unit=unit, tax_included=tax,
                            quote_item_ids=[best["id"]], sources=sources_for([best]), basis=basis_of([best]),
-                           comparison=comparison_for(best),
                            needs_confirmation=(currency == "币种未标注" or unit is None
                                                or tax is None),
                            explanation="型号或同品牌规格相近，可核对历史报价依据")
@@ -265,16 +240,12 @@ def match_line(conn, line, client=None, *, categories=None, cache=None) -> Match
         diffs = []
         if line.brand and brands and not any(_brand_equal(line.brand, b) for b in brands):
             diffs.append(f"品牌差异：清单 {line.brand} vs 历史 {'/'.join(sorted(brands)[:3])}")
-        priced = [row for row in similar if eligible(row)]
-        return MatchResult(line.row_index, "相似匹配", **_aggregate_prices(priced, basis_of),
-                           comparison=comparison_for((priced or similar)[0]),
+        return MatchResult(line.row_index, "相似匹配", **_aggregate_prices([row for row in similar if eligible(row)], basis_of),
                            quote_item_ids=[c["id"] for c in similar], sources=sources_for(similar),
                            basis=basis_of(similar),
                            explanation="；".join(filter(None, diffs + ["同品类，品牌/规格存在差异"])))
     refs = [c for c, _, _ in ranked[:WEAK_TOP_K]]
-    priced = [row for row in refs if eligible(row)]
-    return MatchResult(line.row_index, "弱匹配", **_aggregate_prices(priced, basis_of),
-                       comparison=comparison_for((priced or refs)[0]),
+    return MatchResult(line.row_index, "弱匹配", **_aggregate_prices([row for row in refs if eligible(row)], basis_of),
                        quote_item_ids=[c["id"] for c in refs], sources=sources_for(refs),
                        basis=basis_of(refs),
                        explanation="仅品类相同，价格区间跨度大，务必人工判断")
