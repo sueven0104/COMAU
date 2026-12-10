@@ -296,3 +296,24 @@ def test_followup_removes_only_project_and_reuses_other_filters(monkeypatch):
     assert result["query_filters"] == {
         "categories": ["7-Axis"], "keyword": "七轴", "date_from": "2026-01-01"
     }
+
+
+def test_masked_comparison_distinguishes_suppliers_with_the_same_initial(monkeypatch):
+    from app import masking
+
+    monkeypatch.setattr(masking, "_enabled", True)
+    conn = _seed()
+    conn.execute("UPDATE quote_items SET supplier = 'Shanghai One'")
+    other = dict(conn.execute("SELECT * FROM quote_items").fetchone())
+    other.update(supplier="Shanghai Two", unit_price=200, source_location="R3")
+    db.insert_quote_items(conn, other["source_file_id"], "BAIC", [other])
+    fake = FakeLLMClient(chat_responses=[{"irrelevant": []}, ""])
+    answer = chat.answer_question(conn, fake, "比较七轴供应商",
+                                  explicit_query=dict(INTENT, metrics=["supplier_compare"]))
+
+    groups = answer["price_summaries"]
+    labels = {group["supplier"] for group in groups}
+    assert labels == {"供应商 1", "供应商 2"}
+    assert {row["supplier"] for row in answer["evidence_rows"]} == labels
+    for group in groups:
+        assert group["median"]["sources"][0]["supplier"] == group["supplier"]

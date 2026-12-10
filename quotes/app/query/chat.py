@@ -5,6 +5,7 @@ import logging
 import re
 from datetime import date
 from itertools import batched, chain
+from operator import itemgetter
 from statistics import median
 
 from .. import db, masking, pricing
@@ -17,7 +18,8 @@ SYSTEM_INTENT = """把用户关于历史采购/报价的问题转成 JSON 查询
 categories(品类列表), suppliers(供应商列表), projects(项目代号列表),
 date_from, date_to("YYYY-MM-DD"或null), price_status("成交价/本次报价/历史报价/预估价"或null),
 keyword(自由文本关键词或null；复合设备名词要拆成独立词以空格分隔，如"清洗胶泵"→"清洗 胶泵"，
-因为数据描述里这些词往往是分开出现的，整词匹配会漏掉数据；SAP 物料号/型号代码原样放入),
+因为数据描述里这些词往往是分开出现的，整词匹配会漏掉数据；普通型号代码原样放入),
+material(用户明确查询 SAP 物料号时原样填入，不重复放入 keyword；否则 null),
 metrics(["count","min","max","median","table","supplier_compare"]中若干)。
 问明细条数时填 count；问最低、最高或中位价时填对应指标；
 明确比较多家供应商时填 supplier_compare。报价事件次数与明细条数含义不同。
@@ -75,8 +77,8 @@ def _fmt_price(r) -> str:
                                   r.get("currency") or "", tax, pricing.normalize_unit(r.get("unit"))]))
 
 def _fmt_status(r) -> str:
-    """价格状态+年月压成一格；日期只留 YYYY-MM，去掉日减少噪音。"""
-    d = (r.get("quote_date") or "")[:7]
+    """报价按月展示，SAP 采购保留订单日期以便核对。"""
+    d = (r.get("quote_date") or "")[:10 if r.get("origin") == "sap" else 7]
     return f"{r.get('price_status') or '未标注'}{' ' + d if d else ''}"
 
 def _clip(s, n) -> str:
@@ -164,7 +166,7 @@ def _query_rows(conn, filters):
     return chain((first,), records) if first is not None else ()
 
 
-def _summarize(rows, rel_terms, privacy, by_supplier=False):
+def _summarize(rows, rel_terms, privacy, by_supplier=False, distinct_key=_display_key):
     counts = {"quote": 0, "sap": 0}
     groups, candidates = defaultdict(list), []
     for page in batched(rows, 512):
@@ -185,20 +187,23 @@ def _summarize(rows, rel_terms, privacy, by_supplier=False):
                     row["id"], row.get("source_path"), row.get("source_location"),
                     row.get("source_version"), row.get("product_name"),
                     row.get("item_project") or row.get("project_code"), supplier,
-                    _fmt_status(row)))
-        candidates = _first_distinct(_rank(candidates + chunk, rel_terms), TABLE_ROWS)
+                    _fmt_status(row), (row.get("quote_date") or "")[:10]))
+        candidates = _first_distinct(_rank(candidates + chunk, rel_terms), TABLE_ROWS, distinct_key)
     return counts, groups, candidates
 
 
-def _price_summaries(groups, masked=False):
+def _price_summaries(groups, masked=False, supplier_label=lambda name: name):
     summaries = []
     for (currency, unit, tax, *supplier), values in sorted(groups.items(), key=lambda group: str(group[0])):
         values.sort(key=lambda row: (row[0], row[1]))
         middle = (len(values) - 1) // 2
         median_rows = values[middle:len(values) // 2 + 1]
         summary = {"currency": currency, "unit": unit, "tax_included": tax, "count": len(values)}
+        dates = [row[-1] for row in values if row[-1]]
+        if dates:
+            summary.update(first_date=min(dates), last_date=max(dates))
         if supplier:
-            summary["supplier"] = masking.mask_supplier(supplier[0], masked) or "供应商未标注"
+            summary["supplier"] = supplier_label(supplier[0]) or "供应商未标注"
         for key, evidence in (("min", [values[0]]), ("median", median_rows), ("max", [values[-1]])):
             summary[key] = {
                 "amount": median([row[0] for row in evidence]),
@@ -206,19 +211,19 @@ def _price_summaries(groups, masked=False):
                     "uid": uid, "item_id": item_id, "source_path": path,
                     "source_location": location, "source_version": version, "amount": value,
                     "product": masking.redact_amounts(product) if masked else product,
-                    "project": project, "supplier": masking.mask_supplier(name, masked),
+                    "project": project, "supplier": supplier_label(name),
                     "status": status,
-                } for value, uid, item_id, path, location, version, product, project, name, status
+                } for value, uid, item_id, path, location, version, product, project, name, status, _date
                     in evidence],
             }
         summaries.append(summary)
     return summaries
 
 
-def _first_distinct(rows, limit):
+def _first_distinct(rows, limit, key):
     selected = {}
     for row in rows:
-        selected.setdefault(_display_key(row), row)
+        selected.setdefault(key(row), row)
         if len(selected) == limit:
             break
     return list(selected.values())
@@ -319,19 +324,30 @@ def _filter_irrelevant(client, question: str, cands: list) -> list:
         log.info("相关性过滤：展示前剔除 %d 条无关行", len(cands) - len(kept))
     return kept
 
-def _followups(filters, metrics):
-    if metrics == ["count"] or not (filters.categories or filters.keyword):
+def _followups(filters, metrics, latest_date=None):
+    if metrics == ["count"] or not (filters.categories or filters.keyword or filters.material):
         return []
     # 结果展示可使用脱敏值，续查条件必须保留实际检索值。
     query = {key: value for key, value in vars(filters).items() if value}
     query["metrics"] = metrics
     actions = []
+    if filters.material and latest_date:
+        year = latest_date[:4]
+        start = max(filters.date_from or "", year + "-01-01")
+        end = min(filters.date_to or year + "-12-31", year + "-12-31")
+        if (filters.date_from, filters.date_to) != (start, end):
+            actions.append({"label": "最近成交年份", "description": f"查看 {year} 年范围内的成交明细",
+                            "query": dict(query, date_from=start, date_to=end)})
+        if (filters.date_from, filters.date_to) != (latest_date, latest_date):
+            actions.append({"label": "最近采购日", "description": f"查看 {latest_date} 的采购记录",
+                            "query": dict(query, date_from=latest_date, date_to=latest_date,
+                                          metrics=["table"])})
     if filters.projects:
         project = "、".join(filters.projects)
         across = {key: value for key, value in query.items() if key != "projects"}
         actions.append({"label": "跨项目查同款", "description": f"移除 {project} 项目限制，保留其他条件",
                         "query": across})
-    if filters.price_status != "成交价":
+    if not filters.material and filters.price_status != "成交价":
         description = f"将价格状态由{filters.price_status}改为成交价" if filters.price_status else "增加成交价条件，保留其他条件"
         actions.append({"label": "只看成交价", "description": description,
                         "query": dict(query, price_status="成交价")})
@@ -343,7 +359,8 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
     """回答问题。on_delta 流式回调答案增量；on_meta 在检索完成、生成开始前
     回调命中数与溯源信息，便于前端提前展示表格和溯源按钮。"""
     log.info("收到提问：%s", question)
-    cats, suppliers, projects = _vocabulary(conn)
+    local_material = explicit_query and explicit_query.get("material") and client is None
+    cats, suppliers, projects = ([], [], []) if local_material else _vocabulary(conn)
     known_categories = {c.casefold() for c in cats}
     display = masking.DisplayMask()
     privacy = masking.QueryNames(suppliers, projects, display) if display.enabled else None
@@ -367,19 +384,25 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
         if f.keyword:
             f.keyword = privacy.restore(f.keyword)
     rows = _query_rows(conn, f)
-    approximate = len((f.keyword or "").split()) > 1
+    latest_date = None
+    if f.material and rows:
+        # _query_rows returns newest first, including when other filters are applied.
+        first = next(rows)
+        latest_date = (first["quote_date"] or "")[:10]
+        rows = chain((first,), rows)
+    approximate = not f.material and len((f.keyword or "").split()) > 1
     rel_terms = [t for t in re.split(r"\s+", (f.keyword or "").strip()) if t]
-    if explicit_query is None and not rows and f.keyword:  # 关键词兜底：复合词整词匹配不上（拆成分词重查）
+    if explicit_query is None and not f.material and not rows and f.keyword:  # 关键词兜底：复合词整词匹配不上（拆成分词重查）
         approximate = True
         rows, kw_terms = _keyword_fallback(conn, client, question, f, privacy)
         rel_terms += [t for t in kw_terms if t not in rel_terms]
     # 已经识别为库内标准品类时保留它；只有无法识别的品类才允许重新归类。
     known = [c for c in f.categories or [] if c.casefold() in known_categories]
     scope = replace(f, keyword=None, categories=known or None)
-    if explicit_query is None and not rows and not known:
+    if explicit_query is None and not f.material and not rows and not known:
         approximate = True
         rows = _category_fallback(conn, client, question, cats, scope, privacy)
-    if explicit_query is None and not rows:
+    if explicit_query is None and not f.material and not rows:
         approximate = True
         try:
             query = privacy.embedding_text(question) if privacy else question
@@ -394,18 +417,20 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
     by_supplier = "supplier_compare" in metrics
     filters = {key: (masking.redact_amounts(value) if privacy and key == "keyword" else value)
                for key in ("categories", "suppliers", "projects", "date_from", "date_to",
-                           "price_status", "keyword") if (value := getattr(f, key))}
-    if privacy and "suppliers" in filters:
-        filters["suppliers"] = [masking.mask_supplier(name, True) for name in filters["suppliers"]]
+                           "price_status", "material", "keyword") if (value := getattr(f, key))}
     followups = []
     # 只在浏览器可保留原有条件时提供结构化续查，避免把遮蔽值当作过滤条件。
     if not privacy or (not f.suppliers and filters.get("keyword") == f.keyword):
-        followups = _followups(f, metrics)
-    counts, groups, candidates = _summarize(rows, rel_terms, privacy, by_supplier)
+        followups = _followups(f, metrics, latest_date)
+    counts, groups, candidates = _summarize(rows, rel_terms, privacy, by_supplier,
+                                           itemgetter("uid") if f.material else _display_key)
     count = sum(counts.values())
     if not count:
+        if privacy and "suppliers" in filters:
+            filters["suppliers"] = [masking.mask_supplier(name, True) for name in f.suppliers]
         result = {"matched_count": 0, "compared_count": 0, "price_summaries": [],
-                  "evidence_rows": [], "citations": [], "query_filters": filters, "metrics": metrics}
+                  "evidence_rows": [], "citations": [], "query_filters": filters, "metrics": metrics,
+                  "masked": display.enabled}
         answer = "当前查询条件下没有找到对应的历史记录。"
         if on_meta:
             on_meta(result)
@@ -413,7 +438,10 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
             on_delta(answer)
         return {"answer": answer, **result}
     # 本地引用保留原路径，模型只看到替代标识。
-    if privacy:
+    if f.material:
+        shown = candidates
+        selected = [privacy.model_row(row) for row in shown] if privacy else shown
+    elif privacy:
         protected = [privacy.model_row(r) for r in candidates]
         selected = _filter_irrelevant(client, question, protected)
         by_uid = {r.get("uid", r["id"]): r for r in candidates}
@@ -423,7 +451,22 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
     narrowed = approximate or len(shown) != len(candidates)
     if narrowed:
         _, groups, _ = _summarize(shown, (), None, by_supplier)
-    summaries = _price_summaries(groups, display.enabled)
+    # Use the same display label in the chart, evidence and copied results.
+    names = {row[8] for group in groups.values() for row in group if row[8]}
+    names.update(row["supplier"] for row in shown if row.get("supplier"))
+    if privacy and f.material:
+        names.update(row[0] for row in conn.execute(
+            "SELECT DISTINCT vendor_name FROM sap_po_items WHERE material = ? COLLATE NOCASE",
+            (f.material,)) if row[0])
+    names.update(f.suppliers or ())
+    aliases = {name: f"供应商 {index}" for index, name in enumerate(sorted(names), 1)}
+
+    def supplier_label(name):
+        return aliases.get(name, "供应商未标注") if privacy else name
+
+    if privacy and "suppliers" in filters:
+        filters["suppliers"] = [supplier_label(name) for name in f.suppliers]
+    summaries = _price_summaries(groups, display.enabled, supplier_label)
     compared_count = sum(group["count"] for group in summaries)
     stats_txt = f"初步命中 {count} 条，参与比价 {compared_count} 条"
     if narrowed:
@@ -444,7 +487,7 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
                   "source_location": r.get("source_location"), "source_version": r.get("source_version"),
                   "model_citation": _fmt_cite(model_row)}
                  for r, model_row in zip(visible, model_rows)]
-    evidence = [{"uid": r.get("uid"), "supplier": masking.mask_supplier(r.get("supplier"), display.enabled) if privacy else r.get("supplier"),
+    evidence = [{"uid": r.get("uid"), "supplier": supplier_label(r.get("supplier")),
                  "product": (masking.redact_amounts(f"{r.get('product_name') or ''} {r.get('spec') or ''}")
                              if privacy else f"{r.get('product_name') or ''} {r.get('spec') or ''}"),
                  "project": r.get("item_project") or r.get("project_code"),
@@ -461,7 +504,7 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
     answer_prompt = (f"问题：{question}\n统计：{stats_txt}\n"
                      f"检索结果：\n{header}\n{table}")
     explanation = ""
-    if visible and metrics != ["count"]:
+    if client is not None and visible and metrics != ["count"]:
         try:
             if on_delta is None:
                 explanation = client.chat(SYSTEM_ANSWER, answer_prompt)

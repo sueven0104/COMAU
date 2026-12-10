@@ -757,15 +757,15 @@
   .msg{animation:msgIn .42s cubic-bezier(.2,.8,.2,1)}
 
   /* 表格行 */
-  .data-table tbody tr{animation:rowIn .4s cubic-bezier(.2,.8,.2,1) both}
-  .data-table tbody tr:nth-child(2){animation-delay:.035s}
-  .data-table tbody tr:nth-child(3){animation-delay:.07s}
-  .data-table tbody tr:nth-child(4){animation-delay:.105s}
-  .data-table tbody tr:nth-child(5){animation-delay:.14s}
-  .data-table tbody tr:nth-child(6){animation-delay:.175s}
-  .data-table tbody tr:nth-child(7){animation-delay:.21s}
-  .data-table tbody tr:nth-child(8){animation-delay:.245s}
-  .data-table tbody tr:nth-child(n+9){animation-delay:.28s}
+  #view-data .data-table tbody tr{animation:rowIn .4s cubic-bezier(.2,.8,.2,1) both}
+  #view-data .data-table tbody tr:nth-child(2){animation-delay:.035s}
+  #view-data .data-table tbody tr:nth-child(3){animation-delay:.07s}
+  #view-data .data-table tbody tr:nth-child(4){animation-delay:.105s}
+  #view-data .data-table tbody tr:nth-child(5){animation-delay:.14s}
+  #view-data .data-table tbody tr:nth-child(6){animation-delay:.175s}
+  #view-data .data-table tbody tr:nth-child(7){animation-delay:.21s}
+  #view-data .data-table tbody tr:nth-child(8){animation-delay:.245s}
+  #view-data .data-table tbody tr:nth-child(n+9){animation-delay:.28s}
   .data-table tbody td{transition:background .25s ease,box-shadow .25s ease}
   .data-table tbody tr:hover td{background:rgba(165,180,252,.06);box-shadow:inset 0 0 24px rgba(99,102,241,.05)}
   .data-table tbody tr:hover td:first-child{box-shadow:inset 2px 0 0 rgba(165,180,252,.75)}
@@ -801,7 +801,7 @@
   .cite-inline{color:#a5b4fc;border-color:rgba(165,180,252,.3);background:rgba(165,180,252,.12)}
 
   @media (prefers-reduced-motion:reduce){
-    *,*::before,*::after{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.001s!important}
+    *,*::before,*::after{animation:none!important;transition:none!important}
     html{scroll-behavior:auto}
   }
 
@@ -892,9 +892,59 @@
   #copyQuoteDialog::backdrop{background:rgba(5,8,14,.7)}
   #copyQuoteText{width:100%;margin:8px 0;color:var(--text);background:#0d1422;border:1px solid var(--line);padding:8px}
   .row-review{display:block;color:var(--violet-3);font-size:12px;margin-top:4px}
+  .amount-mode{color:var(--mute);font-size:12px}
+  .jump-latest{align-self:center;margin:0 0 8px}
+  .chat-log{scroll-behavior:auto;overflow-anchor:none}
+  .msg.bot .masked-retry,.masked-inquiry{display:none}
+  body.demo-amounts .original-result .stack > :not(.masked-retry),
+  body.demo-amounts .original-inquiry #resultContent{display:none}
+  body.demo-amounts .original-result .masked-retry,
+  body.demo-amounts .original-inquiry .masked-inquiry{display:block}
+  .comparison{padding:12px;border:1px solid var(--line);border-radius:12px;margin:10px 0}
+  .comparison label{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:var(--mute)}
+  .comparison select{max-width:100%;background:#141c2d;color:var(--text);border:1px solid var(--line);padding:5px}
+  .comparison-row{border-top:1px solid var(--line);padding:10px 0 4px;margin-top:8px;overflow-wrap:anywhere}
+  .comparison-name{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+  .comparison-name small{white-space:nowrap;color:var(--mute)}
+  .price-track{height:14px;margin:10px 5px;position:relative;background:rgba(165,180,252,.12);border-radius:8px}
+  .price-segment{position:absolute;top:5px;height:4px;background:var(--violet-3);border-radius:4px}
+  .price-point{position:absolute;top:2px;width:10px;height:10px;border-radius:50%;
+    background:var(--violet-3);transform:translateX(-50%)}
+  .msg.bot:has(.comparison){width:100%;max-width:100%}
+  .msg.bot:has(.comparison) .stack{flex:1}
+  button.price-point{border:0;padding:0;cursor:pointer}
+  button.price-point::after{content:"";position:absolute;inset:-8px}
+  .comparison-row:has(.price-evidence[open]) .comparison-name b{color:var(--violet-3)}
+  .comparison-note{color:var(--mute);font-size:12px;margin-top:6px}
+  .comparison-values{display:flex;gap:4px 12px;flex-wrap:wrap}
+  .comparison-axis{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--mute)}
+  .result-filters{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:14px}
+  .result-filters .filters{margin:0}
+  .result-count{margin-left:auto;color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
+  .price-point:focus-visible,.price-evidence summary:focus-visible,.fchip:focus-visible{
+    outline:2px solid var(--violet-3);outline-offset:3px}
+  button.price-point:hover,button.price-point:focus-visible,
+  .comparison-row:has([data-metric="median"] details[open]) .price-point{
+    box-shadow:0 0 0 4px rgba(165,180,252,.28)}
+  button.price-point:not(:disabled):active{transform:translateX(-50%)}
+  .price-evidence[open] > summary{color:var(--text);font-weight:600}
+  .price-evidence li{border-inline-start:3px solid var(--violet-3)}
+  @media (prefers-reduced-motion:no-preference){
+    .price-segment{transform-origin:left center;animation:rangeIn .28s ease-out}
+    .price-point::before{content:"";position:absolute;inset:-3px;border:1px solid var(--violet-3);
+      border-radius:50%;pointer-events:none;animation:pointRing .42s ease-out forwards}
+    button.price-point{transition:box-shadow .16s ease}
+    .price-evidence[open] > ul{animation:detailIn .18s ease-out}
+    .fchip[aria-pressed="true"] b{animation:detailIn .16s ease-out}
+  }
+  @keyframes rangeIn{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+  @keyframes pointRing{from{opacity:.8;transform:scale(.8)}to{opacity:0;transform:scale(1.6)}}
+  .comparison-table{width:100%;border-collapse:collapse;overflow-wrap:anywhere}
+  .comparison-table th,.comparison-table td{text-align:left;padding:6px;border-bottom:1px solid var(--line)}
+  .comparison-table .different{color:#ffd98f}
 </style>
 </head>
-<body>
+<body class="demo-amounts">
 <div class="veil" aria-hidden="true"><div class="veil-grid"></div></div>
 
 <header class="topbar">
@@ -956,7 +1006,7 @@
         <header class="console-head">
           <div class="console-title">
             <span class="pip" aria-hidden="true"></span>
-            <div><b>报价分析终端</b><small>历史报价与采购记录</small></div>
+            <div><b>报价分析终端</b><small class="amount-mode">金额模式加载中…</small></div>
           </div>
           <div class="console-tools">
             <button type="button" class="btn btn-ghost sm" id="toggleExamples" aria-controls="chatExamples" aria-expanded="false">示例查询</button>
@@ -971,9 +1021,10 @@
         <div class="chat-log" id="chatLog">
         </div>
 
+        <button type="button" class="btn btn-ghost sm jump-latest" id="jumpLatest" hidden>回到最新回答</button>
         <div class="composer">
           <div class="composer-bar">
-            <textarea id="chatInput" rows="1" placeholder="例如：BAIC 项目的气液增力缸报价是多少？" aria-label="输入问题"></textarea>
+            <textarea id="chatInput" rows="1" placeholder="输入报价问题，或直接粘贴 SAP 物料号" aria-label="输入问题"></textarea>
             <button type="button" class="send-btn" id="sendBtn" aria-label="发送问题">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
             </button>
@@ -996,6 +1047,7 @@
         <p>上传新项目询价清单，系统逐行匹配历史报价，输出带依据、价格区间与人工确认标记的报价建议草稿。</p>
       </div>
       <div class="view-head-actions">
+        <span class="amount-mode">金额模式加载中…</span>
         <button type="button" class="btn btn-ghost sm" id="resetInquiry" hidden>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
           重新上传
@@ -1065,6 +1117,11 @@
     </div>
 
     <div id="resultStage" hidden>
+      <div class="panel panel-pad masked-inquiry">
+        <p>这份清单按原始金额匹配，已收起结果与下载入口。</p>
+        <button type="button" class="btn btn-primary sm" id="rerunInquiry">按演示金额重新匹配</button>
+      </div>
+      <div id="resultContent">
       <div class="stat-strip" id="resultStats"></div>
 
       <div class="panel panel-pad">
@@ -1086,7 +1143,10 @@
         </div>
 
         <div class="dist" id="distBar" aria-hidden="true"></div>
-        <div class="filters" id="tierFilters"></div>
+        <div class="result-filters">
+          <div class="filters" id="tierFilters" role="group" aria-label="按核对状态或匹配档位筛选"></div>
+          <span class="result-count" id="resultShown" role="status"></span>
+        </div>
 
         <div class="table-wrap">
           <table class="data-table" id="resultTable">
@@ -1099,8 +1159,8 @@
 
         <div class="result-foot">
           <span>点击任意行展开匹配说明与人工确认提示</span>
-          <span>显示 <b id="resultShown" style="color:var(--violet-3)">0</b> 行</span>
         </div>
+      </div>
       </div>
     </div>
   </section>
@@ -1259,11 +1319,11 @@
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const fmtInt = new Intl.NumberFormat('zh-CN');
-  const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (!REDUCED) {
+  const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+  {
     let spotRaf = 0;
     window.addEventListener('pointermove', (e) => {
-      if (spotRaf) return;
+      if (motionPreference.matches || spotRaf) return;
       spotRaf = requestAnimationFrame(() => {
         document.documentElement.style.setProperty('--mx', e.clientX + 'px');
         document.documentElement.style.setProperty('--my', e.clientY + 'px');
@@ -1282,7 +1342,7 @@
     view:'chat', busy:false, controller:null, file:null, uploading:null,
     batch:null, results:[], tierFilter:'全部', resultQuery:'',
     files:[], meta:null, itemTotal:0,
-    dataQuery:''
+    dataQuery:'', maskEnabled:true, followLog:true
   };
   let procTimer = null;
 
@@ -1334,11 +1394,11 @@
   function countUp(id, target) {
     const el = $('#' + id);
     if (!el) return;
-    if (REDUCED) { el.textContent = fmtInt.format(target); return; }
+    if (motionPreference.matches) { el.textContent = fmtInt.format(target); return; }
     const start = Number(String(el.textContent).replace(/[^\d]/g, '')) || 0;
     const t0 = performance.now();
     const tick = (t) => {
-      const p = Math.min(1, (t - t0) / 620);
+      const p = motionPreference.matches ? 1 : Math.min(1, (t - t0) / 620);
       const v = Math.round(start + (target - start) * (1 - Math.pow(1 - p, 3)));
       el.textContent = fmtInt.format(v);
       if (p < 1) requestAnimationFrame(tick);
@@ -1359,7 +1419,7 @@
       const input = $('#chatInput');
       if (input) setTimeout(() => input.focus({preventScroll:true}), 80);
     }
-    if (!REDUCED) window.scrollTo({top:0, behavior:'smooth'});
+    window.scrollTo({top:0, behavior:motionPreference.matches ? 'instant' : 'smooth'});
   }
 
   /* ---------- Markdown 轻量渲染 ---------- */
@@ -1513,15 +1573,20 @@
   }
 
   /* ---------- 对话 ---------- */
+  const sapExample = {
+    material:'TSXXX-0000049335', price_status:'成交价', metrics:['supplier_compare']
+  };
   const examples = [
     ['查一笔价格', 'BAIC 项目的气液增力缸报价是多少？'],
     ['比较供应商', '比较 BAIC 项目视觉设备的供应商报价。'],
+    ['SAP 成交价比价', '比较 SAP 物料 TSXXX-0000049335（接地线螺钉）的供应商成交单价。', sapExample],
     ['统计历史明细', '工具刀具有多少条历史报价明细？']
   ];
 
   function exampleButtons() {
-    return examples.map(([label, question]) =>
-      '<button type="button" data-q="' + esc(question) + '"><span><b>' + esc(label) +
+    return examples.map(([label, question, query]) =>
+      '<button type="button" data-q="' + esc(question) +
+      (query ? '" data-example-query="' + esc(JSON.stringify(query)) : '') + '"><span><b>' + esc(label) +
       '</b><small>' + esc(question) + '</small></span><em aria-hidden="true">→</em></button>'
     ).join('');
   }
@@ -1533,9 +1598,13 @@
       '<div class="empty-list">' + exampleButtons() + '</div></div>';
   }
 
-  function scrollLog() {
+  let programmaticScroll;
+  function scrollLog(target) {
     const log = $('#chatLog');
-    if (log) log.scrollTop = log.scrollHeight;
+    log.scrollTop = target
+      ? log.scrollTop + target.getBoundingClientRect().top - log.getBoundingClientRect().top - 10
+      : log.scrollHeight;
+    programmaticScroll = log.scrollTop;
   }
 
   function appendUser(question) {
@@ -1608,7 +1677,7 @@
 
   function renderQueryFilters(data) {
     const labels = {categories:'品类', suppliers:'供应商', projects:'项目', date_from:'起始日期',
-      date_to:'结束日期', price_status:'价格状态', keyword:'关键词'};
+      date_to:'结束日期', price_status:'价格状态', keyword:'关键词', material:'SAP 物料号'};
     const filters = Object.entries(data.query_filters || {}).map(([key, value]) =>
       labels[key] + ' ' + (Array.isArray(value) ? value.join('、') : value));
     return filters.length ? '<p class="query-scope">识别的查询条件 · ' + esc(filters.join(' · ')) + '</p>' : '';
@@ -1662,6 +1731,54 @@
     }).join('\t')).join('\n');
   }
 
+  function metricEvidence(group, metric, masked, label) {
+    const {amount, sources} = group[metric];
+    const calculation = metric === 'median' && sources.length === 2
+      && sources.every(source => source.amount != null)
+      ? '(' + sources.map(source => num(source.amount)).join(' + ') + ') ÷ 2 = ' + num(amount)
+      : '';
+    return priceEvidence(label, sources, priceScope(group), masked, calculation);
+  }
+
+  function supplierComparison(groups, masked) {
+    const scopes = new Map();
+    for (const group of groups) {
+      const scope = priceScope(group);
+      if (!scopes.has(scope)) scopes.set(scope, []);
+      scopes.get(scope).push(group);
+    }
+    const ranked = [...scopes].sort((a, b) => b[1].length - a[1].length);
+    const panels = ranked.map(([scope, entries], index) => {
+      const ordered = [...entries].sort((a, b) => a.median.amount - b.median.amount);
+      const low = Math.min(...ordered.map(g => g.min.amount));
+      const high = Math.max(...ordered.map(g => g.max.amount));
+      const position = amount => high === low ? 50 : (amount - low) / (high - low) * 100;
+      return '<div data-scope-panel="' + index + '"' + (index ? ' hidden' : '') + '>' +
+        '<div class="comparison-axis"><span>' + num(low) + '</span><span>' + num(high) + '</span></div>' +
+        ordered.map(group => {
+          const dates = [group.first_date, group.last_date].filter(Boolean);
+          const period = [...new Set(dates.map(date => date.slice(0, 4)))].join('–');
+          const left = position(group.min.amount);
+          const width = position(group.max.amount) - left;
+          return '<div class="comparison-row"><div class="comparison-name"><b>' +
+            esc(group.supplier || '供应商未标注') + '</b><small>' + fmtInt.format(group.count) +
+            ' 条记录' + (period ? ' · ' + esc(period) + ' 年' : '') + '</small></div><div class="price-track">' +
+            '<span class="price-segment" style="left:' + left + '%;width:' + width + '%"></span>' +
+            '<button type="button" class="price-point" aria-label="' +
+            esc((group.supplier || '供应商未标注') + '，查看中位价依据') + '" style="left:' +
+            position(group.median.amount) + '%"></button></div>' +
+            '<div class="comparison-values">' + Object.keys(priceMetricLabels).map(metric =>
+              '<div data-metric="' + metric + '">' +
+              metricEvidence(group, metric, masked, priceMetricLabels[metric] + ' ' + num(group[metric].amount)) +
+              '</div>'
+            ).join('') + '</div></div>';
+        }).join('') + '</div>';
+    }).join('');
+    return '<section class="comparison"><label>计价口径 <select class="scope-picker">' +
+      ranked.map(([scope], index) => '<option value="' + index + '">' + esc(scope) + '</option>').join('') +
+      '</select></label><div class="comparison-note">区间表示最低至最高价，点圆点查看中位价依据</div>' + panels + '</section>';
+  }
+
   function renderEvidence(data) {
     if (!Array.isArray(data.evidence_rows)) return '';
     const groups = data.price_summaries || [];
@@ -1688,25 +1805,19 @@
     }
     const columns = priceMetrics(metrics);
     const bySupplier = metrics.includes('supplier_compare');
-    const summary = groups.length ? evidenceTable(
-      [...(bySupplier ? ['供应商'] : []), '计价口径', '条数', ...columns.map(metric => priceMetricLabels[metric])],
-      groups.map(group => [...(bySupplier ? [esc(group.supplier || '供应商未标注')] : []),
-        esc(priceScope(group)), fmtInt.format(group.count), ...columns.map(metric => {
-          const {amount, sources} = group[metric];
-          const label = (data.masked ? '演示 ' : '') + num(amount);
-          const calculation = metric === 'median' && sources.length === 2
-            && sources.every(source => source.amount != null)
-            ? '(' + sources.map(source => num(source.amount)).join(' + ') + ') ÷ 2 = ' + num(amount)
-            : '';
-          return priceEvidence(label, sources, priceScope(group), data.masked, calculation);
-        })
-      ])) : '<p>当前范围内没有可用于比价的单价。</p>';
+    const summary = !groups.length ? '<p>当前范围内没有可用于比价的单价。</p>' :
+      bySupplier ? supplierComparison(groups, data.masked) : evidenceTable(
+        ['计价口径', '条数', ...columns.map(metric => priceMetricLabels[metric])],
+        groups.map(group => [esc(priceScope(group)), fmtInt.format(group.count),
+          ...columns.map(metric => metricEvidence(group, metric, data.masked, num(group[metric].amount)))]));
     const detail = rows.length ? evidenceTable(['供应商', '产品/规格', '单价', '计价口径', '状态·日期', '来源'],
       rows.map((row, i) => [esc(row.supplier || '—'), esc(row.product || '—'),
         row.unit_price == null ? '—' : esc((data.masked ? '演示 ' : '') + num(row.unit_price)),
         esc(priceScope(row)), esc(row.status), evidenceLink(data.citations?.[i], '查看')])) : '';
     return filters + (metrics.includes('count') ? '<p>' + esc(counts) + '</p>' : '') +
-      summary + '<p>' + esc(detailScope) + '</p>' + detail;
+      (bySupplier ? '<p>' + esc('命中 ' + fmtInt.format(data.matched_count) + ' 条 · ' + counts) + '</p>' : '') +
+      summary + (detail ? '<details><summary>' + esc(detailScope) + '</summary>' + detail + '</details>' :
+        '<p>' + esc(detailScope) + '</p>');
   }
 
   function renderChatResult(data, answer) {
@@ -1716,13 +1827,13 @@
     return renderEvidence(data) + (answer ? '<p>' + esc(answer) + '</p>' : '');
   }
 
-  function buildBotMessage(data, secs) {
+  function buildBotMessage(data, secs, includeBubble) {
     const el = document.createElement('div');
     el.className = 'msg bot';
     const matched = data.matched_count == null ? 0 : data.matched_count;
     el.innerHTML = '<div class="avatar"><span class="mark" aria-hidden="true"></span></div><div class="stack">' +
-      '<div class="bubble">' + renderChatResult(data, data.explanation ?? data.answer) + '</div>' +
-      '<div class="msg-meta"><span class="ok">已完成</span><span>命中 ' + fmtInt.format(matched) + ' 条</span><span>' + secs + 's</span></div>' +
+      (includeBubble ? '<div class="bubble">' + renderChatResult(data, data.explanation ?? data.answer) + '</div>' : '') +
+      '<div class="msg-meta"><span class="ok">已完成</span><span>' + amountMode(data.masked) + '</span><span>命中 ' + fmtInt.format(matched) + ' 条</span><span>' + secs + 's</span></div>' +
       (!Array.isArray(data.evidence_rows) ? citesHTML(data.citations) : '') +
       followupButtons(data.followups) +
     '</div>';
@@ -1733,10 +1844,12 @@
       button.className = 'btn btn-ghost sm copy-quote';
       button.textContent = '复制报价与依据';
       button.addEventListener('click', async () => {
+        if (state.maskEnabled && data.masked === false) return;
         try {
           await navigator.clipboard.writeText(copy);
           toast('报价与依据已复制');
         } catch (err) {
+          if (state.maskEnabled && data.masked === false) return;
           $('#copyQuoteText').value = copy;
           $('#copyQuoteDialog').showModal();
           $('#copyQuoteText').select();
@@ -1834,6 +1947,8 @@
     const empty = $('#chatEmpty');
     if (empty) empty.remove();
     appendUser(question);
+    state.followLog = true;
+    $('#jumpLatest').hidden = true;
     const thinking = appendThinking();
     scrollLog();
     const controller = new AbortController();
@@ -1841,63 +1956,85 @@
     const t0 = performance.now();
     const elapsed = () => ((performance.now() - t0) / 1000).toFixed(1);
     let streamEl = null;
-    let bubble = null;
     let streamText = '';
-    let cites = [];
     let evidence = null;
-    let scrollQueued = false;
-    let renderQueued = false;
-    const scheduleScroll = () => {
-      if (scrollQueued) return;
-      scrollQueued = true;
-      requestAnimationFrame(() => { scrollQueued = false; scrollLog(); });
+    let structured = false;
+    const renderAtTop = el => {
+      if (state.followLog) scrollLog(el);
+      $('#jumpLatest').hidden = state.followLog;
     };
-    const ensureBubble = () => {  // 检索完成即建气泡，不等首个答案增量
+    const protectOriginal = (el, data) => {
+      el.classList.toggle('original-result', data.masked === false);
+      if (data.masked !== false || el.querySelector('.masked-retry')) return;
+      const retry = document.createElement('div');
+      retry.className = 'bubble masked-retry';
+      retry.innerHTML = '<p>这条回答包含原始金额，已收起。</p>';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-ghost sm';
+      button.textContent = '按演示金额重新查询';
+      button.addEventListener('click', () => sendQuestion(question, query));
+      retry.append(button);
+      el.querySelector('.stack').append(retry);
+    };
+    const ensureBubble = () => {
       if (streamEl) return;
-      if (thinking._stop) thinking._stop();
+      thinking._stop();
       streamEl = document.createElement('div');
       streamEl.className = 'msg bot';
       streamEl.innerHTML = '<div class="avatar"><span class="mark" aria-hidden="true"></span></div>' +
-        '<div class="stack"><div class="bubble streaming"></div>' +
-        '<div class="stream-meta msg-meta"></div><div class="stream-cites"></div></div>';
+        '<div class="stack"><div class="bubble streaming"><div class="stream-content"></div>' +
+        '<p class="stream-explanation" hidden></p></div><div class="stream-meta msg-meta"></div>' +
+        '<div class="stream-cites"></div></div>';
       thinking.replaceWith(streamEl);
-      bubble = streamEl.querySelector('.bubble');
-    };
-    const renderStream = () => {
-      if (!bubble) return;
-      bubble.innerHTML = renderChatResult(evidence, streamText) || '<p>正在整理结果…</p>';
-      scheduleScroll();
-    };
-    const scheduleRender = () => {
-      if (renderQueued) return;
-      renderQueued = true;
-      requestAnimationFrame(() => { renderQueued = false; renderStream(); });
     };
     try {
       await streamChat(question, {
         onMeta(meta) {
           evidence = meta;
-          cites = meta.citations || [];
           ensureBubble();
-          const metaEl = streamEl.querySelector('.stream-meta');
-          metaEl.innerHTML = '<span class="ok">生成中</span><span>命中 ' +
-            fmtInt.format(meta.matched_count || 0) + ' 条</span>';
-          // 溯源按钮先出现，表格随答案增量同步渲染
-          streamEl.querySelector('.stream-cites').innerHTML = Array.isArray(meta.evidence_rows) ? '' : citesHTML(cites);
-          renderStream();
+          protectOriginal(streamEl, meta);
+          structured = !!meta.matched_count && Array.isArray(meta.evidence_rows);
+          streamEl.querySelector('.stream-content').innerHTML = structured ? renderEvidence(meta) :
+            '<p>正在整理结果…</p>';
+          streamEl.querySelector('.stream-meta').textContent = '正在整理 · ' + amountMode(meta.masked);
+          streamEl.querySelector('.stream-cites').innerHTML = Array.isArray(meta.evidence_rows) ? '' :
+            citesHTML(meta.citations);
+          renderAtTop(streamEl);
         },
         onDelta(text) {
-          if (!text) return;
           streamText += text;
           ensureBubble();
-          scheduleRender();
+          if (structured) {
+            const explanation = streamEl.querySelector('.stream-explanation');
+            explanation.textContent = streamText;
+            explanation.hidden = !streamText;
+          } else {
+            streamEl.querySelector('.stream-content').innerHTML = renderChatResult(evidence, streamText);
+          }
         },
         onDone(data) {
-          if (thinking._stop) thinking._stop();
-          const finished = buildBotMessage(data, elapsed());
-          if (streamEl) streamEl.replaceWith(finished);
-          else thinking.replaceWith(finished);
-          scrollLog();
+          thinking._stop();
+          const finished = buildBotMessage(data, elapsed(), !structured);
+          if (!structured) protectOriginal(finished, data);
+          if (structured) {
+            const bubble = streamEl.querySelector('.bubble.streaming');
+            const explanation = bubble.querySelector('.stream-explanation');
+            explanation.textContent = data.explanation || '';
+            explanation.hidden = !data.explanation;
+            bubble.classList.remove('streaming');
+            // Keep the existing chart, evidence and keyboard focus in the document.
+            streamEl.querySelector('.stream-meta').replaceWith(finished.querySelector('.msg-meta'));
+            streamEl.querySelector('.stream-cites').remove();
+            const followups = finished.querySelector('.followups');
+            if (followups) streamEl.querySelector('.stack').append(followups);
+            protectOriginal(streamEl, data);
+          } else if (streamEl) {
+            streamEl.replaceWith(finished);
+          } else {
+            thinking.replaceWith(finished);
+          }
+          renderAtTop(structured ? streamEl : finished);
         }
       }, controller.signal, query);
     } catch (err) {
@@ -1909,7 +2046,7 @@
         const meta = document.createElement('div');
         meta.className = 'msg-meta';
         meta.innerHTML = '<span>生成中断</span><span>' + elapsed() + 's</span>';
-        streamEl.querySelector('.stack').appendChild(meta);
+        streamEl.querySelector('.stream-meta').replaceWith(meta);
         toast('问答失败：' + friendlyError(err.message || err), 'error');
       } else {
         thinking.replaceWith(buildError(err.message || String(err)));
@@ -1919,9 +2056,9 @@
       state.busy = false;
       state.controller = null;
       setSending(false);
-      scrollLog();
-      const input = $('#chatInput');
-      if (input) input.focus({preventScroll:true});
+      if (state.view === 'chat' && document.activeElement === document.body) {
+        $('#chatInput').focus({preventScroll:true});
+      }
     }
   }
 
@@ -2012,6 +2149,7 @@
       if (state.uploading !== request) return;
       state.batch = data.batch_id;
       state.batchMasked = data.masked;
+      $('#resultStage').classList.toggle('original-inquiry', data.masked === false);
       state.results = Array.isArray(data.results) ? data.results : [];
       state.tierFilter = '全部';
       state.resultQuery = '';
@@ -2023,7 +2161,7 @@
       toast('匹配完成，共 ' + fmtInt.format(data.count || state.results.length) + ' 行');
       setTimeout(() => {
         const el = $('#resultStage');
-        if (el && state.batch === data.batch_id && state.view === 'inquiry') el.scrollIntoView({behavior: REDUCED ? 'auto' : 'smooth', block:'start'});
+        if (el && state.batch === data.batch_id && state.view === 'inquiry') el.scrollIntoView({behavior: motionPreference.matches ? 'auto' : 'smooth', block:'start'});
       }, 60);
     } catch (err) {
       if (state.uploading !== request) return;
@@ -2070,6 +2208,25 @@
     paintResultRows();
   }
 
+  function matchComparison(comparison) {
+    if (!comparison) return '';
+    const fields = {brand:'品牌', model:'型号', spec:'规格', unit:'单位'};
+    const rows = Object.entries(fields).map(([key, label]) => {
+      const requested = comparison.requested[key];
+      const historical = comparison.historical[key];
+      const status = comparison.statuses[key];
+      return {cells:[label, requested || '未填写', historical || '未记录', status],
+        different: status !== '一致'};
+    }).sort((a, b) => Number(b.different) - Number(a.different));
+    return '<div class="detail-item wide"><span>清单与历史参考记录</span>' +
+      '<table class="comparison-table"><thead><tr><th>字段</th><th>本次清单</th>' +
+      '<th>历史记录</th><th>核对</th></tr></thead><tbody>' +
+      rows.map(row => '<tr>' + row.cells.map((cell, index) =>
+        '<td' + (index === 3 && row.different ? ' class="different"' : '') + '>' +
+        esc(cell) + '</td>').join('') + '</tr>').join('') + '</tbody></table>' +
+      evidenceLink(comparison, '查看这条历史记录的来源') + '</div>';
+  }
+
   function paintResultRows() {
     const q = state.resultQuery.trim().toLowerCase();
     const list = state.results.map((r, i) => ({r, i})).filter(({r}) => {
@@ -2080,9 +2237,9 @@
       return [r.row_index, r.product, r.tier, r.basis, r.explanation, r.qty_original, ...(r.review_reasons || [])].some((v) => String(v || '').toLowerCase().includes(q));
     });
     const body = $('#resultBody');
+    setText('resultShown', '显示 ' + list.length + ' / ' + state.results.length + ' 行');
     if (!list.length) {
       body.innerHTML = '<tr><td colspan="7"><div class="table-empty"><span class="mark"></span><b>当前筛选条件下没有匹配行</b>试试切换档位或清空搜索关键词</div></td></tr>';
-      setText('resultShown', '0');
       return;
     }
     body.innerHTML = list.map(({r, i}) => {
@@ -2114,6 +2271,7 @@
           '<td><button type="button" class="row-toggle" aria-expanded="false">详情 ＋</button></td>' +
         '</tr>' +
         '<tr class="detail-row" data-detail="' + i + '" hidden><td colspan="7"><div class="detail-panel">' +
+          matchComparison(r.comparison) +
           '<div class="detail-item"><span>清单数量</span><b>' + esc(quantity) + '</b></div>' +
           '<div class="detail-item"><span>匹配说明</span><b>' + esc(r.explanation || '—') + '</b></div>' +
           '<div class="detail-item"><span>参考依据</span><b>' + esc(r.basis || '—') + '</b></div>' +
@@ -2121,7 +2279,6 @@
           '<div class="detail-item wide"><span>人工确认</span><b>' + esc(confirmText) + '</b></div>' +
         '</div></td></tr>';
     }).join('');
-    setText('resultShown', list.length + ' / ' + state.results.length);
   }
 
   /* ---------- 数据管理 ---------- */
@@ -2200,8 +2357,20 @@
   }
 
   /* ---------- 数据脱敏 ---------- */
+  function amountMode(masked) {
+    return masked === true ? '演示金额' : masked === false ? '原始金额' : '金额模式未标注';
+  }
+
   function applyMaskState(st) {
     const on = !!(st && st.enabled);
+    if (on && !state.maskEnabled) {
+      $('#sourceDialog').close();
+      $('#copyQuoteDialog').close();
+      $('#copyQuoteText').value = '';
+    }
+    state.maskEnabled = on;
+    document.body.classList.toggle('demo-amounts', on);
+    $$('.amount-mode').forEach(label => { label.textContent = amountMode(on); });
     const box = $('#maskToggle');
     if (box) box.checked = on;
     const wrap = $('#maskToggleWrap');
@@ -2212,7 +2381,7 @@
     try {
       applyMaskState(await api('/api/masking'));
     } catch (e) {
-      // 接口不可用时保持默认关闭，不打断页面加载
+      $$('.amount-mode').forEach(label => { label.textContent = '金额模式暂不可用'; });
     }
   }
 
@@ -2283,7 +2452,7 @@
         closeHelp();
         setExamplePanel(false);
         switchView('chat', {focus:false});
-        setTimeout(() => sendQuestion(q), 60);
+        sendQuestion(q, qel.dataset.exampleQuery ? JSON.parse(qel.dataset.exampleQuery) : undefined);
         return;
       }
       const vel = e.target.closest('[data-view]');
@@ -2332,20 +2501,49 @@
     $('#clearChat').addEventListener('click', () => {
       if (state.busy) { toast('请等待当前回答完成后再清空', 'error'); return; }
       $('#chatLog').innerHTML = emptyStateHTML();
+      $('#jumpLatest').hidden = true;
       toast('会话已清空');
     });
+    $('#chatLog').addEventListener('scroll', (event) => {
+      const log = event.currentTarget;
+      if (Math.abs(log.scrollTop - programmaticScroll) < 2) return;
+      state.followLog = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
+      $('#jumpLatest').hidden = state.followLog || !log.querySelector('.msg.bot');
+    });
+    $('#jumpLatest').addEventListener('click', () => {
+      state.followLog = true;
+      scrollLog($$('#chatLog .msg.bot').at(-1));
+      $('#jumpLatest').hidden = true;
+    });
+    $('#chatLog').addEventListener('change', event => {
+      const picker = event.target.closest('.scope-picker');
+      if (!picker) return;
+      $$('[data-scope-panel]', picker.closest('.comparison')).forEach(panel => {
+        panel.hidden = panel.dataset.scopePanel !== picker.value;
+      });
+    });
+    document.addEventListener('click', (e) => {
+      const chip = e.target.closest('.cite-chip, .cite-ref');
+      if (!chip) return;
+      const citation = JSON.parse(decodeURIComponent(chip.dataset.cite));
+      openSource(citation.source_path, citation.source_version, citation.source_location);
+    });
     $('#chatLog').addEventListener('click', (e) => {
+      const point = e.target.closest('.price-point');
+      if (point) {
+        const median = point.closest('.comparison-row').querySelector('[data-metric="median"] details');
+        if (median) {
+          median.open = true;
+          median.querySelector('summary').focus();
+        }
+        return;
+      }
       const button = e.target.closest('[data-followup]');
       if (button) {
         const action = JSON.parse(decodeURIComponent(button.dataset.followup));
         sendQuestion(action.label + ' · ' + action.description, action.query);
         return;
       }
-      const chip = e.target.closest('.cite-chip, .cite-ref');
-      if (!chip) return;
-      let c = {};
-      try { c = JSON.parse(decodeURIComponent(chip.getAttribute('data-cite') || '')); } catch (err) { c = {}; }
-      openSource(c.source_path, c.source_version, c.source_location);
     });
 
     // 清单匹配
@@ -2396,30 +2594,39 @@
     });
     $('#tierFilters').addEventListener('click', (e) => {
       const chip = e.target.closest('[data-tier]');
-      if (!chip) return;
-      state.tierFilter = chip.getAttribute('data-tier');
-      renderResults();
+      if (!chip || chip.dataset.tier === state.tierFilter) return;
+      state.tierFilter = chip.dataset.tier;
+      for (const option of $$('[data-tier]', e.currentTarget)) {
+        const selected = option === chip;
+        option.classList.toggle('active', selected);
+        option.setAttribute('aria-pressed', String(selected));
+      }
+      paintResultRows();
+      $('#resultBody').closest('.table-wrap').scrollTop = 0;
     });
     $('#resultSearch').addEventListener('input', (e) => {
       state.resultQuery = e.target.value;
       paintResultRows();
     });
+    $('#rerunInquiry').addEventListener('click', doUpload);
     $('#downloadDraft').addEventListener('click', async (event) => {
       event.preventDefault();
       const button = event.currentTarget;
       if (!state.batch || button.getAttribute('aria-busy') === 'true') return;
       const batch = state.batch;
+      const canDownload = () => state.batch === batch && !(state.maskEnabled && state.batchMasked === false);
+      if (!canDownload()) return;
       button.setAttribute('aria-busy', 'true');
       try {
         const response = await fetch(button.href);
-        if (state.batch !== batch) return;
+        if (!canDownload()) return;
         if (response.status === 404) {
           toast('匹配批次已过期，请重新上传清单', 'error');
           return;
         }
         if (!response.ok) throw new Error('下载失败，请稍后重试');
         const file = await response.blob();
-        if (state.batch !== batch) return;
+        if (!canDownload()) return;
         const url = URL.createObjectURL(file);
         const link = document.createElement('a');
         link.href = url;
@@ -2455,6 +2662,7 @@
     });
     $('#maskToggle').addEventListener('change', async (e) => {
       const on = e.target.checked;
+      e.target.disabled = true;
       try {
         const st = await api('/api/masking', {
           method: 'POST',
@@ -2468,6 +2676,8 @@
       } catch (err) {
         e.target.checked = !on;
         toast('切换失败：' + friendlyError(err.message || err), 'error');
+      } finally {
+        e.target.disabled = false;
       }
     });
 

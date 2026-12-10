@@ -17,6 +17,7 @@ class QueryFilter:
     date_to: str = None
     price_status: str = None
     keyword: str = None
+    material: str = None
 
 def filter_from_dict(d: dict) -> QueryFilter:
     def clean(v):
@@ -43,7 +44,7 @@ def filter_from_dict(d: dict) -> QueryFilter:
         categories=lst("categories"), suppliers=lst("suppliers"),
         projects=lst("projects"), date_from=clean(d.get("date_from")),
         date_to=clean(d.get("date_to")), price_status=clean(d.get("price_status")),
-        keyword=clean(kw))
+        keyword=clean(kw), material=clean(d.get("material")))
 
 def _where(f: QueryFilter):
     # 统一数据源已把报价与 SAP 采购行对齐，列名全限定避免歧义
@@ -57,12 +58,15 @@ def _where(f: QueryFilter):
         vals = [v.lower() for v in f.projects]
         q += f" AND LOWER({db.PROJECT_SQL}) IN ({','.join('?' * len(vals))})"
         args += vals
+    if f.material:
+        q += " AND v.origin='sap' AND v.model = ? COLLATE NOCASE"
+        args.append(f.material)
     if f.price_status:
         q += " AND v.price_status=?"; args.append(f.price_status)
     if f.date_from:
         q += " AND v.quote_date>=?"; args.append(f.date_from)
     if f.date_to:
-        q += " AND v.quote_date<=?"; args.append(f.date_to)
+        q += " AND substr(v.quote_date, 1, 10)<=?"; args.append(f.date_to)
     if f.keyword:
         # 多词 keyword 按空格分词 OR 匹配：词可能分布在不同列（如 brand=Fronius + name=CMT）
         terms = [t for t in re.split(r"\s+", f.keyword.strip()) if t] or [f.keyword]

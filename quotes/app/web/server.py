@@ -2,6 +2,7 @@
 import json
 import logging
 import queue
+import re
 from io import BytesIO
 from urllib.parse import quote
 import threading
@@ -76,6 +77,7 @@ class ChatQuery(BaseModel):
     date_to: str | None = None
     price_status: str | None = None
     keyword: str | None = None
+    material: str | None = None
     metrics: list[str] | None = None
 
 
@@ -107,6 +109,22 @@ def _relative_sources(payload):
     return payload
 
 
+def _answer_chat(body, **callbacks):
+    conn = get_conn()
+    query = body.query.model_dump(exclude_none=True) if body.query else None
+    term = body.question.strip()
+    if query is None:
+        labeled = re.fullmatch(r"(?:SAP\s*)?物料号\s*[:：]?\s*([A-Za-z0-9_.-]+)", term, re.I)
+        if labeled:
+            query = {"material": labeled[1], "metrics": ["supplier_compare"]}
+        elif len(term) <= 128 and conn.execute(
+            "SELECT 1 FROM sap_po_items WHERE material = ? COLLATE NOCASE LIMIT 1", (term,)
+        ).fetchone():
+            query = {"material": term, "metrics": ["supplier_compare"]}
+    client = None if query and query.get("material", "").strip() else get_query_llm()
+    return chat_mod.answer_question(conn, client, term, explicit_query=query, **callbacks)
+
+
 @app.post("/api/chat")
 def api_chat(body: ChatIn):
     if not body.question.strip():
@@ -114,9 +132,7 @@ def api_chat(body: ChatIn):
         raise HTTPException(400, "问题不能为空")
     t0 = time.perf_counter()
     try:
-        out = chat_mod.answer_question(
-            get_conn(), get_query_llm(), body.question,
-            explicit_query=body.query.model_dump(exclude_none=True) if body.query else None)
+        out = _answer_chat(body)
         _relative_sources(out)
         logger.info("对话接口完成：耗时 %.1fs，命中 %d 条",
                     time.perf_counter() - t0, out["matched_count"])
@@ -141,9 +157,8 @@ def api_chat_stream(body: ChatIn):
 
     def worker():
         try:
-            out = chat_mod.answer_question(
-                get_conn(), get_query_llm(), body.question,
-                explicit_query=body.query.model_dump(exclude_none=True) if body.query else None,
+            out = _answer_chat(
+                body,
                 on_delta=lambda text: events.put(("delta", text)),
                 # 检索完成即推送命中数和溯源，前端可先渲染溯源按钮
                 on_meta=lambda meta: events.put(("meta", _relative_sources(meta))))
@@ -215,6 +230,9 @@ def api_inquiry_upload(file: UploadFile = File(...)):
     results = []
     for line, match in zip(lines, matches):
         reasons = matcher_mod.review_reasons(line, match)
+        comparison = match.comparison
+        if comparison:
+            comparison = dict(comparison, source_path=to_relative(comparison["source_path"]))
         results.append({
             "row_index": line.row_index, "product": line.product,
             "qty": line.qty, "qty_original": line.qty_original, "qty_issue": line.qty_issue,
@@ -226,6 +244,7 @@ def api_inquiry_upload(file: UploadFile = File(...)):
                                  "price_range": group.price_range, "unit": group.unit,
                                  "tax_included": group.tax_included} for group in match.currency_prices],
             "basis": match.basis, "explanation": match.explanation,
+            "comparison": comparison,
         })
     return {"batch_id": batch_id, "count": len(lines), "masked": display.enabled, "results": results}
 
@@ -236,6 +255,8 @@ def api_inquiry_draft(batch_id: str):
         logger.warning("草稿下载失败：批次 %s… 不存在或已过期", batch_id[:8])
         raise HTTPException(404, "批次不存在或已过期，请重新上传")
     lines, matches, masked = BATCHES[batch_id]
+    if not masked and masking.is_enabled():
+        raise HTTPException(409, "当前为演示金额模式，请重新匹配清单")
     out = BytesIO()
     draft_mod.export_draft(None, lines, matches, out,
                            data_root=CFG["data_root_abs"], masked=masked)

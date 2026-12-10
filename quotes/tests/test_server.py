@@ -229,10 +229,12 @@ def test_stream_publishes_structured_prices_even_if_explanation_fails(monkeypatc
 
 
 def test_ambiguous_quantity_needs_review_in_upload_and_xlsx(monkeypatch, tmp_path):
+    from app import masking
     from app.ingestion.llm_client import FakeLLMClient
 
     tc, conn = _client(monkeypatch, tmp_path)
     _seed(conn)
+    monkeypatch.setattr(masking, "_enabled", False)
     monkeypatch.setattr(server, "get_llm", lambda: FakeLLMClient())
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -249,7 +251,14 @@ def test_ambiguous_quantity_needs_review_in_upload_and_xlsx(monkeypatch, tmp_pat
     assert ambiguous["qty"] is None and ambiguous["qty_original"] == "2×3"
     assert ambiguous["needs_confirmation"] and ambiguous["review_reasons"] == ["数量格式需核对"]
     assert valid["qty"] == 2 and not valid["needs_confirmation"]
-    exported = tc.get(f"/api/inquiry/{data['batch_id']}/draft.xlsx")
+    assert ambiguous["comparison"]["requested"]["brand"] == "盛允"
+    assert ambiguous["comparison"]["historical"]["spec"] == "11.5m"
+    assert ambiguous["comparison"]["statuses"]["brand"] == "一致"
+    draft_url = f"/api/inquiry/{data['batch_id']}/draft.xlsx"
+    with monkeypatch.context() as context:
+        context.setattr(masking, "_enabled", True)
+        assert tc.get(draft_url).status_code == 409
+    exported = tc.get(draft_url)
     assert exported.status_code == 200
     draft = openpyxl.load_workbook(io.BytesIO(exported.content))
     sheet = draft.active
@@ -257,3 +266,29 @@ def test_ambiguous_quantity_needs_review_in_upload_and_xlsx(monkeypatch, tmp_pat
         None, "是", "2×3", "数量格式需核对")
     assert (sheet["E3"].value, sheet["L3"].value, sheet["Q3"].value) == (2, None, "2套")
     draft.close()
+
+
+def test_exact_material_and_recent_purchases(monkeypatch, tmp_path):
+    tc, conn = _client(monkeypatch, tmp_path)
+    monkeypatch.setattr(server, "get_query_llm", lambda: (_ for _ in ()).throw(
+        AssertionError("精确物料查询应直接读取订单")))
+    with conn:
+        conn.execute("INSERT INTO sap_po_files(id,path,file_name,content_hash,imported_at) "
+                     "VALUES (1,'SAP/orders.xlsx','orders.xlsx','hash',?)", (db.now(),))
+        rows = [('M-10', 'A', '2023-02-01', 3), ('M-10', 'B', '2025-03-05 08:00:00', 5),
+                ('M-10', 'B', '2025-03-05 08:00:00', 5), ('M-100', 'C', '2026-01-01', 8)]
+        conn.executemany("INSERT INTO sap_po_items(sap_file_id,material,vendor_name,po_date,"
+                         "net_price,currency,order_unit,material_desc,purchase_order,po_item,row_no,created_at) "
+                         "VALUES (1,?,?,?,?,'CNY','NR','零件','123',?,?,?)",
+                         [(*row, str(i), i, db.now()) for i, row in enumerate(rows, 2)])
+    result = tc.post("/api/chat", json={"question": "m-10"}).json()
+    assert result["origin_counts"] == {"quote": 0, "sap": 3}
+    assert result["comparison_limited"] is False
+    actions = {action["label"]: action["query"] for action in result["followups"]}
+    for label in ("最近成交年份", "最近采购日"):
+        follow = tc.post("/api/chat", json={"question": label, "query": actions[label]}).json()
+        assert follow["matched_count"] == 2
+        assert len({row["source_location"] for row in follow["citations"]}) == 2
+        assert follow["evidence_rows"][0]["supplier"] == result["evidence_rows"][0]["supplier"]
+    missing = tc.post("/api/chat", json={"question": "SAP 物料号 M-1"}).json()
+    assert missing["matched_count"] == 0
