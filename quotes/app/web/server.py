@@ -212,23 +212,19 @@ def api_inquiry_upload(file: UploadFile = File(...)):
     logger.info("清单上传完成：%r 共 %d 行，批次 %s…，耗时 %.1fs",
                 file.filename, len(lines), batch_id[:8],
                 time.perf_counter() - t0)
-    results = []
-    for line, match in zip(lines, matches):
-        reasons = matcher_mod.review_reasons(line, match)
-        results.append({
-            "row_index": line.row_index, "product": line.product,
-            "qty": line.qty, "qty_original": line.qty_original, "qty_issue": line.qty_issue,
-            "tier": match.tier, "suggested_price": match.suggested_price,
-            "price_range": match.price_range, "currency": match.currency,
-            "unit": match.unit, "tax_included": match.tax_included,
-            "needs_confirmation": bool(reasons), "review_reasons": reasons,
-            "currency_prices": [{"currency": group.currency, "suggested_price": group.suggested_price,
-                                 "price_range": group.price_range, "unit": group.unit,
-                                 "tax_included": group.tax_included} for group in match.currency_prices],
-            "basis": match.basis, "explanation": match.explanation,
-        })
-    return {"batch_id": batch_id, "count": len(lines), "masked": display.enabled, "results": results}
-
+    return {"batch_id": batch_id,
+            "count": len(lines), "masked": display.enabled,
+            "results": [{"row_index": ln.row_index, "product": ln.product,
+                         "tier": m.tier, "suggested_price": m.suggested_price,
+                         "price_range": m.price_range, "currency": m.currency,
+                         "unit": m.unit, "tax_included": m.tax_included,
+                         "needs_confirmation": m.needs_confirmation,
+                         "currency_prices": [{"currency": g.currency, "suggested_price": g.suggested_price,
+                                              "price_range": g.price_range, "unit": g.unit,
+                                              "tax_included": g.tax_included} for g in m.currency_prices],
+                         "basis": m.basis,
+                         "explanation": m.explanation}
+                        for ln, m in zip(lines, matches)]}
 
 @app.get("/api/inquiry/{batch_id}/draft.xlsx")
 def api_inquiry_draft(batch_id: str):

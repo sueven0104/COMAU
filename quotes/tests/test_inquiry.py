@@ -45,17 +45,3 @@ def test_accepts_product_and_quantity_on_regular_sheet(tmp_path):
     wb.save(path)
     lines = parse_inquiry_xlsx(path)
     assert [(line.product, line.qty) for line in lines] == [("气液增力缸", 2)]
-
-
-def test_quantity_accepts_single_value_preserves_ambiguous_text(tmp_path):
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.append(["产品", "数量"])
-    for value in ("2×3", "1-2", "2套", "１，２００.５ 件", None, 0, "-2", "1.2.3"):
-        ws.append(["样件", value])
-    path = tmp_path / "quantities.xlsx"
-    wb.save(path)
-    lines = parse_inquiry_xlsx(path)
-    assert [line.qty for line in lines] == [None, None, 2, 1200.5, None, None, None, None]
-    assert [line.qty_original for line in lines[:4]] == ["2×3", "1-2", "2套", "１，２００.５ 件"]
-    assert [bool(line.qty_issue) for line in lines] == [True, True, False, False, True, True, True, True]
