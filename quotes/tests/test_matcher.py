@@ -78,7 +78,7 @@ def test_mixed_currency_and_selected_source_in_workbook(tmp_path):
     from app.export.draft import export_draft
     conn = _seed()
     conn.execute("UPDATE quote_items SET currency='EUR', brand='盛允' WHERE source_location='R3'")
-    lines = [InquiryLine(2, "7-Axis七轴", "机器人七轴", brand, 1) for brand in ("盛允", "另一品牌")]
+    lines = [InquiryLine(2, "7-Axis七轴", "机器人七轴 11.5m 含底座", brand, 1) for brand in ("盛允", "另一品牌")]
     exact, similar = match_batch(conn, None, lines)
     assert (exact.suggested_price, exact.currency) == (100, "CNY")
     assert similar.suggested_price is None and similar.price_range is None
@@ -89,3 +89,12 @@ def test_mixed_currency_and_selected_source_in_workbook(tmp_path):
     assert [(r[5], r[12], r[10].split()[-1]) for r in rows[1:]] == [
         (100, "CNY", "R2"), (100, "CNY", "R2"), (200, "EUR", "R3")]
     book.close()
+
+
+def test_exact_match_prefers_matching_spec_over_newer_transaction():
+    conn = _seed()
+    conn.execute("UPDATE quote_items SET brand='盛允', price_status='成交价', spec='5m 含底座' WHERE source_location='R3'")
+    conn.execute("UPDATE quote_items SET quote_date='2026-09-03' WHERE source_location='R3'")
+    line = InquiryLine(2, "7-Axis七轴", "11.5m 含底座", "盛允", 1)
+    result, = match_batch(conn, None, [line])
+    assert (result.tier, result.suggested_price) == ("精确匹配", 100)

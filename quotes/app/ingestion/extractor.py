@@ -47,7 +47,9 @@ def extract_from_payload(client, file_label, payload_text, images=None,
     for attempt in range(1, max_tries + 1):  # 初次 + 2 次重试
         try:
             data = client.chat_json(SYSTEM_EXTRACT, hint, images=images)
-            items = [validate_item(it)[0] for it in (data.get("items") or [])]
+            if not isinstance(data.get("items"), list):
+                raise LLMError("抽取响应缺少有效的 items 列表")
+            items = [validate_item(it)[0] for it in data["items"]]
             log.debug("抽取 %s：原始条目 %d 条", file_label, len(items))
             return {"items": items,
                     "email_terms": data.get("email_terms"),

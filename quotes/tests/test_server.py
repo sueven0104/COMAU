@@ -57,8 +57,8 @@ def test_inquiry_upload_and_draft(monkeypatch, tmp_path):
     from app.ingestion.llm_client import FakeLLMClient
     monkeypatch.setattr(server, "get_llm", lambda: FakeLLMClient())
     wb = openpyxl.Workbook(); ws = wb.active; ws.title = "Inquiry table"
-    ws.append(["Product", "Brand", "Qty"])
-    ws.append(["7-Axis七轴 机器人七轴 11.5m", "盛允", 2])
+    ws.append(["Product", "Brand", "Qty", "Description"])
+    ws.append(["7-Axis七轴 机器人七轴", "盛允", 2, "11.5m"])
     buf = io.BytesIO(); wb.save(buf); buf.seek(0)
     r = tc.post("/api/inquiry/upload", files={"file": ("inq.xlsx", buf,
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
@@ -140,7 +140,7 @@ def test_inquiry_upload_releases_file_after_bad_workbook(monkeypatch, tmp_path):
 
 def test_slow_inquiry_upload_keeps_other_routes_responsive(monkeypatch, tmp_path):
     import asyncio
-    import httpx
+    from starlette.testclient import httpx
     from threading import Event
     tc, _ = _client(monkeypatch, tmp_path)
     entered, release = Event(), Event()

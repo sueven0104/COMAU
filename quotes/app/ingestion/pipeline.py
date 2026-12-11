@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .. import db
 from ..config import load_config
+from ..relpath import ANCHOR, to_relative
 from ..logsetup import setup_logging
 from . import chunker, msg_parser, pdf_parser, scanner, xlsx_parser
 from .extractor import extract_from_payload
@@ -71,12 +72,18 @@ def build_work_units(rec, tmpdir, payload_max_chars, xlsx_max_rows,
     超限（payload>payload_max_chars 或任一 sheet 行数>xlsx_max_rows）走内存分片。"""
     if rec.file_type == ".xlsx":
         sheets = xlsx_parser.parse_xlsx(rec.path)          # 全量读取，不再静默截断
-        text = "\n\n".join(
-            f"## Sheet {s.name}\n" + "\n".join(" | ".join(r) for r in s.rows)
-            for s in sheets)
-        if len(text) <= payload_max_chars and all(
-                len(s.rows) <= xlsx_max_rows for s in sheets):
-            return [WorkUnit(text, None, 0, 1)]
+        if all((s.row_numbers[-1] if s.row_numbers else len(s.rows)) <= xlsx_max_rows
+               for s in sheets):
+            sections = []
+            for sheet in sheets:
+                numbers = sheet.row_numbers or range(1, len(sheet.rows) + 1)
+                lines = [""] * numbers[-1]
+                for number, row in zip(numbers, sheet.rows):
+                    lines[number - 1] = " | ".join(row)
+                sections.append(f"## Sheet {sheet.name}\n" + "\n".join(lines))
+            text = "\n\n".join(sections)
+            if len(text) <= payload_max_chars:
+                return [WorkUnit(text, None, 0, 1)]
         payloads = chunker.chunk_xlsx_sheets(sheets, chunk_rows, chunk_chars)
         return [WorkUnit(p, None, i, len(payloads)) for i, p in enumerate(payloads)]
     if rec.file_type == ".pdf":
@@ -90,6 +97,37 @@ def build_work_units(rec, tmpdir, payload_max_chars, xlsx_max_rows,
     if rec.file_type in (".png", ".jpg", ".jpeg"):
         return [WorkUnit("这是一张报价/价格截图，请抽取其中全部价格信息。", [rec.path], 0, 1)]
     raise ValueError(f"unsupported {rec.file_type}")
+
+def _rebind_moved_sources(conn, root, records, review_rows):
+    """保留搬移后的文件 ID，避免同一相对路径被当作新来源入库。"""
+    root = Path(root)
+    if root.name.lower() != ANCHOR.rstrip("/"):
+        return records
+    current_paths = {record.path for record in records}
+    previous = {}
+    for (path,) in conn.execute("SELECT DISTINCT path FROM source_files"):
+        if path in current_paths or Path(path).is_file():
+            continue
+        relative = to_relative(path)
+        if relative.lower().startswith(ANCHOR):
+            previous.setdefault(relative[len(ANCHOR):], []).append(path)
+    ready = []
+    with conn:
+        for record in records:
+            relative = Path(record.path).relative_to(root).as_posix()
+            candidates = previous.get(relative, [])
+            if len(candidates) > 1:
+                review_rows.append([record.path, "ERROR", "存在多个旧来源路径，无法唯一迁移"])
+                continue
+            if candidates:
+                old_path = candidates[0]
+                conn.execute(
+                    """UPDATE source_files SET path=? WHERE path=?
+                       AND NOT EXISTS (SELECT 1 FROM source_files WHERE path=?)""",
+                    (record.path, old_path, record.path))
+            ready.append(record)
+    return ready
+
 
 def prune_missing_files(conn, root, review_rows, n_scanned=None):
     """清理库中属于 root 之下但磁盘已不存在的源文件（级联删条目/向量）。
@@ -170,10 +208,12 @@ def run_ingestion(root, conn, client, report_path, workers=1,
     log.info("建库开始：root=%s workers=%d payload上限=%d xlsx行判定=%d "
              "分片预算=%d行/%d字符", root, workers, payload_max_chars,
              xlsx_max_rows, xlsx_chunk_rows, xlsx_chunk_chars)
+    root = Path(root).resolve()
     records, skipped = scanner.scan_directory(root)
     review_rows, failures, n_items = [], [], 0
     for p in skipped:  # 扫描期哈希失败的文件进报告，避免静默丢失
         review_rows.append([p, "SKIP", "无法读取文件（被占用？）"])
+    records = _rebind_moved_sources(conn, root, records, review_rows)
     if prune:  # 处理前清理：删除 root 之下磁盘已不存在的源文件（级联删条目/向量）
         prune_missing_files(conn, root, review_rows, n_scanned=len(records))
 

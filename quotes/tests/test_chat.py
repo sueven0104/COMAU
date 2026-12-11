@@ -201,3 +201,21 @@ def test_no_match_returns_local_message_even_when_model_would_guess():
     assert "没有找到" in result["answer"]
     assert deltas == [result["answer"]]
     assert fake.chat_responses == ["错误的跨项目价格"]
+
+
+def test_irrelevant_rows_do_not_affect_price_statistics(monkeypatch):
+    from app import masking
+    monkeypatch.setattr(masking, "_enabled", False)
+    conn = _seed()
+    _seed2(conn)
+
+    class StatsClient(FakeLLMClient):
+        def chat(self, system, user, images=None):
+            assert "最低 100 / 中位 100 / 最高 100" in user
+            return "最低 100 元"
+
+    client = StatsClient(chat_responses=[
+        dict(INTENT, categories=["7-Axis", "Vision"], metrics=["min"]),
+        {"irrelevant": [1]}])
+    result = chat.answer_question(conn, client, "七轴最低价")
+    assert len(result["citations"]) == 1

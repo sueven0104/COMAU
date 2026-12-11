@@ -64,7 +64,7 @@ def _where(f: QueryFilter):
     if f.date_from:
         q += " AND v.quote_date>=?"; args.append(f.date_from)
     if f.date_to:
-        q += " AND v.quote_date<=?"; args.append(f.date_to)
+        q += " AND v.quote_date < date(?, '+1 day')"; args.append(f.date_to)
     if f.keyword:
         # 多词 keyword 按空格分词 OR 匹配：词可能分布在不同列（如 brand=Fronius + name=CMT）
         terms = [t for t in re.split(r"\s+", f.keyword.strip()) if t] or [f.keyword]

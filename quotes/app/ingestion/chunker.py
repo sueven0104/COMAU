@@ -15,7 +15,7 @@ def chunk_xlsx_sheets(sheets: list[SheetData], max_rows: int, max_chars: int) ->
     单行自身超长时强制收 1 行，防死循环。每片重复该 sheet 首行（表头），
     标题标注数据行的源文件行号（1-based，表头占第 1 行）。
     """
-    plans = []  # (name, header_line, body_lines, groups)：groups 为 body 下标分组
+    plans = []  # (name, header_line, body_lines, groups, row_numbers)：groups 为 body 下标分组
     for s in sheets:
         if not s.rows:  # 空 sheet 不产片（与 parse_xlsx 丢弃空 sheet 一致）
             continue
@@ -24,25 +24,28 @@ def chunk_xlsx_sheets(sheets: list[SheetData], max_rows: int, max_chars: int) ->
         # 标题长度按最大片号估算，保证预算判断不被标题长度击穿
         overhead = len(_TITLE.format(name=s.name, k=9999, n=9999, a=99999, b=99999)) \
             + len(header_line) + 2
+        row_numbers = s.row_numbers or list(range(1, len(s.rows) + 1))
         groups: list[list[int]] = []
         cur: list[int] = []
         cur_chars = 0
         for i, line in enumerate(body):
             w = len(line) + 1  # 含换行
-            if cur and (len(cur) >= max_rows or cur_chars + w > max_chars - overhead):
+            if cur and (row_numbers[i + 1] != row_numbers[i] + 1
+                        or len(cur) >= max_rows or cur_chars + w > max_chars - overhead):
                 groups.append(cur)
                 cur, cur_chars = [], 0
             cur.append(i)
             cur_chars += w
         groups.append(cur)  # 收尾组；body 为空 → 单表头片
-        plans.append((s.name, header_line, body, groups))
-    total = sum(len(groups) for _, _, _, groups in plans)
+        plans.append((s.name, header_line, body, groups, row_numbers))
+    total = sum(len(groups) for _, _, _, groups, _ in plans)
     chunks: list[str] = []
     k = 0
-    for name, header_line, body, groups in plans:
+    for name, header_line, body, groups, row_numbers in plans:
         for g in groups:
             k += 1
-            a, b = (g[0] + 2, g[-1] + 2) if g else (1, 1)  # 源行号：表头占第 1 行
+            a, b = ((row_numbers[g[0] + 1], row_numbers[g[-1] + 1])
+                    if g else (row_numbers[0], row_numbers[0]))
             title = _TITLE.format(name=name, k=k, n=total, a=a, b=b)
             rows_text = "".join(body[i] + "\n" for i in g)
             chunks.append(title + header_line + "\n" + rows_text)

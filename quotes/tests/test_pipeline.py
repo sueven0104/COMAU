@@ -280,3 +280,34 @@ def test_attachment_links_follow_content_and_report_ambiguous_messages(tmp_path,
     hashes[source.content_hash][emails[0].path] = emails[0]
     email, issue = pipeline._linked_email(source, hashes, names, meta)
     assert email is None and "无法唯一确定" in issue
+
+
+def test_incomplete_extraction_preserves_existing_quote(tmp_path):
+    folder = _make_data(tmp_path)
+    path = next(folder.glob("*.xlsx"))
+    conn = db.connect(":memory:")
+    report = tmp_path / "review.csv"
+    pipeline.run_ingestion(tmp_path, conn, FakeLLMClient([XLSX_REPLY]), report)
+    wb = openpyxl.load_workbook(path)
+    wb.active["C2"] = 42
+    wb.save(path)
+    wb.close()
+    pipeline.run_ingestion(tmp_path, conn, FakeLLMClient([{}, {}, {}]), report)
+    assert db.count_items(conn) == 1
+    assert "ERROR" in report.read_text(encoding="utf-8-sig")
+    assert conn.execute("SELECT unit_price FROM quote_items").fetchone()[0] == 30375
+
+
+def test_move_raw_data_reuses_existing_source(tmp_path):
+    old_parent, new_parent = tmp_path / "old", tmp_path / "new"
+    old_root = old_parent / "raw_data"
+    _make_data(old_root)
+    conn = db.connect(":memory:")
+    report = tmp_path / "review.csv"
+    pipeline.run_ingestion(old_root, conn, FakeLLMClient([XLSX_REPLY]), report)
+    new_parent.mkdir()
+    new_root = new_parent / "raw_data"
+    old_root.rename(new_root)
+    pipeline.run_ingestion(new_root, conn, FakeLLMClient([XLSX_REPLY]), report, prune=True)
+    assert db.count_items(conn) == 1
+    assert conn.execute("SELECT path FROM source_files").fetchone()[0] == str(next(new_root.rglob("*.xlsx")))

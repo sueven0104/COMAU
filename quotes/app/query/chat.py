@@ -182,7 +182,8 @@ def _rank(rows, terms=()) -> list:
         STATUS_PRIORITY.get(r.get("price_status") or "未标注", 9)))
 
 def _display_key(row):
-    return (row.get("supplier"), row.get("product_name"), row.get("unit_price"),
+    return (row.get("supplier"), row.get("product_name"), row.get("spec"), row.get("model"),
+            row.get("category"), row.get("unit_price"),
             row.get("currency"), row.get("item_project") or row.get("project_code"))
 
 
@@ -385,8 +386,8 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
         except Exception as e:
             log.warning("语义检索失败：%s", e)
             rows = []
-    count, stats_txt, candidates, omitted = _summarize(
-        rows, rel_terms, privacy, intent.get("metrics") or ())
+    metrics = intent.get("metrics") or ()
+    count, stats_txt, candidates, omitted = _summarize(rows, rel_terms, privacy, metrics)
     if not count:
         result = {"matched_count": 0, "citations": []}
         answer = "当前查询条件下没有找到对应的历史记录。"
@@ -403,6 +404,10 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
         shown = [by_uid[r.get("uid", r["id"])] for r in selected]
     else:
         selected = shown = _filter_irrelevant(client, question, candidates)
+    if len(shown) != len(candidates):
+        # SQL 命中包含已判定无关的记录时，统计只使用通过筛选的候选。
+        _, stats_txt, _, omitted = _summarize(shown, rel_terms, None, metrics)
+        stats_txt = f"已核对样本：{stats_txt}"
     if privacy:
         selected = [dict(row, source_label=f"记录 {i}") for i, row in enumerate(selected, 1)]
     if shown:

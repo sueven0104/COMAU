@@ -130,7 +130,13 @@ def _date(v):
         return v.date().isoformat()
     if isinstance(v, date):
         return v.isoformat()
-    return _text(v)
+    text = _text(v)
+    if text:
+        try:
+            return datetime.fromisoformat(text.replace("/", "-")).date().isoformat()
+        except ValueError:
+            pass
+    return text
 
 
 def _num(v):
@@ -190,7 +196,7 @@ def parse_workbook(path: Path) -> tuple:
                 rec = []
                 for name in HEADER_MAP:
                     pos = idx.get(name)
-                    rec.append(_convert(name, raw[pos] if pos is not None and pos < len(raw) else None))
+                    rec.append(_convert(HEADER_MAP[name], raw[pos] if pos is not None and pos < len(raw) else None))
                 values = dict(zip(COLUMNS, rec))
                 if not values.get("purchase_order") and not values.get("material_desc"):
                     continue

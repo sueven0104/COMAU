@@ -8,6 +8,7 @@ import openpyxl
 class SheetData:
     name: str
     rows: list[list[str]]
+    row_numbers: list[int] | None = None
 
 def _cell(v) -> str:
     if v is None:
@@ -33,15 +34,18 @@ def parse_xlsx(path: Path, max_rows: int | None = None, max_cols: int = 40) -> l
     try:
         for ws in wb.worksheets:
             rows: list[list[str]] = []
-            for row in ws.iter_rows(max_row=max_rows, max_col=max_cols, values_only=True):
+            row_numbers = []
+            for number, row in enumerate(
+                    ws.iter_rows(max_row=max_rows, max_col=max_cols, values_only=True), start=1):
                 cells = [_cell(c) for c in row[:max_cols]]
                 # read_only 模式下 iter_rows 会 pad 到 max_cols，裁掉行尾空单元格
                 last = max((i for i, c in enumerate(cells) if c.strip()), default=-1)
                 cells = cells[:last + 1]
                 if cells:
                     rows.append(cells)
+                    row_numbers.append(number)
             if rows:
-                sheets.append(SheetData(ws.title, rows))
+                sheets.append(SheetData(ws.title, rows, row_numbers))
     finally:
         wb.close()
     return sheets

@@ -44,3 +44,16 @@ def test_header_only_sheet():
 
 def test_empty_sheet_skipped():
     assert chunk_xlsx_sheets([SheetData("空", [])], max_rows=220, max_chars=30_000) == []
+
+
+def test_chunk_labels_use_excel_rows_after_blank_rows(tmp_path):
+    from openpyxl import Workbook
+    from app.ingestion.xlsx_parser import parse_xlsx
+    path = tmp_path / "gap.xlsx"
+    book = Workbook()
+    book.active["A1"] = "Product"
+    book.active["A2"] = "Pump"
+    book.active["A4"] = "Motor"
+    book.save(path)
+    chunks = chunk_xlsx_sheets(parse_xlsx(path), max_rows=10, max_chars=30000)
+    assert "对应源文件第4-4行" in chunks[-1]

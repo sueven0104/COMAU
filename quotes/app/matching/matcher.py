@@ -104,6 +104,19 @@ def guess_category(conn, line, client=None):
             log.debug("LLM 品类兜底失败（降级为无品类）：%s", e)
     return None
 
+def _compatible_specs(requested, historical):
+    if not requested or not historical:
+        return False
+    requested_tokens, historical_tokens = _tokens(requested), _tokens(historical)
+    if not requested_tokens or not historical_tokens:
+        return False
+    measurements = r"\d+(?:[.,]\d+)?[a-z]*"
+    requested_values = set(re.findall(measurements, requested.lower()))
+    historical_values = set(re.findall(measurements, historical.lower()))
+    return requested_values == historical_values and (
+        requested_tokens <= historical_tokens or historical_tokens <= requested_tokens)
+
+
 def _line_text(line) -> str:
     return " ".join(str(x) for x in (line.product, line.spec, line.category) if x)
 
@@ -121,7 +134,12 @@ def match_line(conn, line, client=None) -> MatchResult:
         s = max(similarity(lt, f"{c['product_name']} {c['spec'] or ''}"),
                 similarity(lt, f"{c['category']} {c['product_name']}"))
         scored.append((c, s))
-    exact = [c for c, s in scored if s >= 0.5 and _brand_equal(line.brand, c["brand"])]
+    exact = [
+        c for c, s in scored
+        if s >= 0.5 and _brand_equal(line.brand, c["brand"])
+        and _compatible_specs(line.spec, c["spec"])
+        and c["unit_price"] is not None and c["unit_price"] > 0
+    ]
     similar = [c for c, s in scored if s >= 0.25]
     prefer = lambda lst: sorted(
         _by_recent(lst), key=lambda c: c["price_status"] != "成交价")[0]

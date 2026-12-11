@@ -1,7 +1,7 @@
 @echo off
 rem ============================================================
 rem  AI 报价查询系统 - 一键启动
-rem  双击运行：自动加载 .env 密钥 -> 清理旧实例 -> 校验 -> 启动服务 -> 打开浏览器
+rem  双击运行：自动加载 .env 密钥 -> 检查端口 -> 校验 -> 启动服务 -> 打开浏览器
 rem  停止服务：关闭本窗口（或按 Ctrl+C）
 rem  注意：本文件需保存为 ANSI(GBK) 编码 + CRLF 行尾，cmd 才能正确解析中文
 rem ============================================================
@@ -16,13 +16,13 @@ if not exist ".env" (
 )
 for /f "usebackq tokens=1,* delims==" %%a in (`findstr /r "^[A-Za-z_]" ".env"`) do set "%%a=%%b"
 
-rem --- 2. 清理占用 %PORT% 的旧实例（上次未关闭的窗口等） ---
+rem --- 2. 端口占用时提示并退出，保护已有服务 ---
 set "OLD_PID="
 for /f "tokens=5" %%p in ('netstat -a -n -o -p tcp ^| findstr ":%PORT% " ^| findstr "LISTENING"') do set "OLD_PID=%%p"
 if defined OLD_PID (
-    echo [!] 端口 %PORT% 被旧实例占用（PID %OLD_PID%），自动结束它...
-    taskkill /f /pid %OLD_PID% >nul 2>&1
-    timeout /t 1 /nobreak >nul
+    echo [X] 端口 %PORT% 已被进程 %OLD_PID% 占用。若报价系统已经运行，请打开 http://127.0.0.1:%PORT% 。
+    pause
+    exit /b 1
 )
 
 rem --- 3. 校验数据库 ---

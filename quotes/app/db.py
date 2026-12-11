@@ -123,7 +123,12 @@ SELECT
   s.material AS model,
   s.po_qty AS qty,
   s.order_unit AS unit,
-  s.net_price AS unit_price,
+  CASE
+    WHEN typeof(s.net_price) IN ('integer', 'real') THEN s.net_price
+    WHEN replace(trim(s.net_price), ',', '') NOT GLOB '*[^0-9.+-]*'
+         AND s.net_price GLOB '*[0-9]*'
+      THEN CAST(replace(trim(s.net_price), ',', '') AS REAL)
+  END AS unit_price,
   s.currency AS currency,
   0 AS tax_included,          -- PO Net Price 为未税净价
   '成交价' AS price_status,     -- 已下 PO，按成交价参与比价
