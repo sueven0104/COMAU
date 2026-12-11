@@ -32,6 +32,9 @@
     --mono:"JetBrains Mono","SFMono-Regular","Cascadia Code",Consolas,monospace;
     --pill:999px;
     --radius:18px;
+    --page-width:1420px;
+    --page-gutter:24px;
+    --page-content-width:calc(var(--page-width) - 2 * var(--page-gutter));
   }
   *{box-sizing:border-box}
   [hidden]{display:none!important}
@@ -100,9 +103,9 @@
   }
 
   /* ---------------- 顶栏 ---------------- */
-  .topbar{position:sticky;top:0;z-index:60;padding:14px 24px 0}
+  .topbar{position:sticky;top:0;z-index:60;padding:14px var(--page-gutter) 0}
   .pillbar{
-    max-width:1420px;margin:0 auto;display:flex;align-items:center;gap:20px;
+    max-width:var(--page-content-width);margin:0 auto;display:flex;align-items:center;gap:20px;
     padding:8px 10px 8px 16px;border:1px solid var(--line-2);border-radius:var(--pill);
     background:rgba(14,19,27,.58);backdrop-filter:blur(24px) saturate(170%);
     -webkit-backdrop-filter:blur(24px) saturate(170%);
@@ -192,7 +195,7 @@
   .eyebrow::before{content:'';width:16px;height:1px;background:var(--violet-2)}
 
   /* ---------------- 布局 ---------------- */
-  main{position:relative;z-index:2;max-width:1420px;margin:0 auto;padding:22px 24px 22px}
+  main{position:relative;z-index:2;max-width:var(--page-width);margin:0 auto;padding:22px var(--page-gutter)}
   .view{display:none}
   .view.active{display:block;animation:rise .42s cubic-bezier(.2,.7,.3,1)}
   .panel{
@@ -215,13 +218,18 @@
   /* ---------------- 对话：左栏 + 控制台 ---------------- */
   /* 首屏按可视高度铺满：左栏与控制台同高，避免整页滚动 */
   .chat-layout{
-    display:grid;grid-template-columns:minmax(330px,.78fr) minmax(0,1.3fr);
+    --intro-column:minmax(330px,.78fr);
+    display:grid;grid-template-columns:var(--intro-column) minmax(0,1.3fr);
     gap:24px;align-items:stretch;
     height:calc(100vh - 158px);min-height:540px;max-height:900px;
+    transition:grid-template-columns .32s ease,grid-template-rows .32s ease,gap .32s ease;
   }
+  .chat-expanded .chat-layout{--intro-column:minmax(0px,0fr);gap:0}
+  .chat-expanded .intro{opacity:0;visibility:hidden}
   .intro{
-    display:flex;flex-direction:column;padding:2px 6px 0 0;min-height:0;
-    overflow-y:auto;scrollbar-width:thin;
+    display:flex;flex-direction:column;padding:2px 6px 0 0;min-width:0;min-height:0;
+    overflow-x:hidden;overflow-y:auto;scrollbar-width:thin;
+    transition:opacity .24s ease,visibility .24s;
   }
   .intro h1{font-size:clamp(32px,3vw,48px);letter-spacing:-.045em;margin:8px 0 0;color:#f0f5fd}
   .intro h1 em{font-style:normal;color:var(--violet-2)}
@@ -315,6 +323,8 @@
   .msg.user .avatar{color:var(--mute);font-family:var(--mono);font-size:10px;letter-spacing:.02em}
   .stack{min-width:0;display:flex;flex-direction:column;gap:7px}
   .msg.user .stack{align-items:flex-end}
+  .chat-expanded .msg{max-width:100%}
+  .chat-expanded .msg.bot .stack{flex:1}
   .bubble{padding:13px 16px;border-radius:16px;font-size:15px;line-height:1.7;word-break:break-word}
   .msg.bot .bubble{
     background:linear-gradient(150deg,rgba(214,219,254,.085),rgba(214,219,254,.035));border:1px solid var(--glass-line);border-top-left-radius:5px;color:#dce5f2;
@@ -677,7 +687,8 @@
   .toast.error::before{background:var(--rose);box-shadow:0 0 8px var(--rose)}
 
   .foot{
-    position:relative;z-index:2;max-width:1420px;margin:0 auto;padding:12px 24px 16px;
+    position:relative;z-index:2;width:calc(100% - 2 * var(--page-gutter));max-width:var(--page-content-width);
+    margin:0 auto;padding:12px 0 16px;
     display:flex;align-items:center;gap:11px;border-top:1px solid var(--line);
     font-family:var(--mono);font-size:12.5px;letter-spacing:.09em;text-transform:uppercase;color:#68758a;
   }
@@ -832,26 +843,28 @@
 
   /* ---------------- 响应式 ---------------- */
   @media (max-width:1280px){
-    .chat-layout{grid-template-columns:minmax(320px,.88fr) minmax(0,1.3fr);gap:20px}
+    .chat-layout{--intro-column:minmax(320px,.88fr);gap:20px}
     .inquiry-grid{grid-template-columns:1fr}
   }
   @media (max-width:1020px){
-    .topbar{position:static;padding:10px 14px 0}
+    :root{--page-gutter:14px}
+    .topbar{position:static;padding-top:10px}
     .pillbar{flex-wrap:wrap;border-radius:24px;padding:10px 12px;gap:12px}
     .nav{order:3;width:100%;justify-content:center;margin:0}
     .nav-btn{flex:1;text-align:center;padding:8px 10px}
     .top-actions{margin-left:auto}
     .brand-text small{display:none}
-    main{padding:18px 14px 30px}
-    .chat-layout{grid-template-columns:1fr;gap:18px;height:auto;min-height:0;max-height:none}
-    .intro{order:2;padding-top:4px;overflow:visible}
+    main{padding-top:18px;padding-bottom:30px}
+    .chat-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:18px;height:auto;min-height:0;max-height:none}
+    .chat-expanded .chat-layout{grid-template-rows:auto minmax(0,0fr)}
+    .intro{order:2;padding:0;overflow:hidden}
     .console{order:1;position:static;height:min(74vh,700px);max-height:none;min-height:480px}
     .intro h1{font-size:clamp(30px,7vw,40px)}
     .intro .lede{max-width:none;font-size:14px;line-height:1.6}
     .stat-strip{margin-bottom:18px}
     .steps{overflow-x:auto;border-bottom:0}
     .step{min-width:190px}
-    .foot{padding:12px 14px 22px}
+    .foot{padding-bottom:22px}
     .foot .hide-sm{display:none}
   }
   /* 矮屏（笔记本常见 768~860 高）进一步收紧，保证首屏完整 */
@@ -1361,7 +1374,7 @@
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + view));
     if (location.hash !== '#' + view) history.replaceState(null, '', '#' + view);
     if (view === 'data') renderData();
-    if (view === 'chat' && opts.focus !== false) {
+    if (view === 'chat' && opts.focus !== false && $('#view-chat').classList.contains('chat-expanded')) {
       const input = $('#chatInput');
       if (input) setTimeout(() => input.focus({preventScroll:true}), 80);
     }
@@ -1519,6 +1532,11 @@
   }
 
   /* ---------- 对话 ---------- */
+  function setChatExpanded(expanded) {
+    $('#view-chat').classList.toggle('chat-expanded', expanded);
+    $('#view-chat .intro').inert = expanded;
+  }
+
   function emptyStateHTML() {
     return '<div class="empty" id="chatEmpty">' +
       '<div class="empty-mark"><span class="mark" aria-hidden="true"></span></div>' +
@@ -1671,6 +1689,7 @@
     if (!question) return;
     if (state.busy) { toast('上一条问题还在分析中，可点击停止后重试'); return; }
     state.busy = true;
+    setChatExpanded(true);
     setSending(true);
     const empty = $('#chatEmpty');
     if (empty) empty.remove();
@@ -2098,6 +2117,7 @@
 
     // 对话
     const chatInput = $('#chatInput');
+    chatInput.addEventListener('focus', () => setChatExpanded(true));
     chatInput.addEventListener('input', () => {
       chatInput.style.height = 'auto';
       chatInput.style.height = Math.min(chatInput.scrollHeight, 132) + 'px';
@@ -2126,6 +2146,8 @@
     $('#clearChat').addEventListener('click', () => {
       if (state.busy) { toast('请等待当前回答完成后再清空', 'error'); return; }
       $('#chatLog').innerHTML = emptyStateHTML();
+      setChatExpanded(false);
+      $('#clearChat').focus({preventScroll:true});
       toast('会话已清空');
     });
     $('#chatLog').addEventListener('click', (e) => {
