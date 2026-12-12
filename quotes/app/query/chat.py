@@ -392,6 +392,7 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
     cats, suppliers, projects = _vocabulary(conn)
     known_categories = {c.casefold() for c in cats}
     privacy = masking.QueryNames(suppliers, projects) if masking.is_enabled() else None
+    raw_question = question
     if privacy:
         question = privacy.hide(question)
         # 只提供本次问题实际提到的标识，避免每次外发完整业务词表。
@@ -408,7 +409,13 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
             if values:
                 setattr(f, field, [privacy.restore(v) for v in values])
         if f.keyword:
-            f.keyword = privacy.restore(f.keyword)
+            f.keyword = privacy.strip_aliases(privacy.restore(f.keyword))
+        # 模型回写占位符可能失真；问句逐字提到的标识以本地匹配为准兜底
+        mentioned_suppliers, mentioned_projects = privacy.identifiers(raw_question)
+        if mentioned_suppliers:
+            f.suppliers = sorted(set(f.suppliers or []) | set(mentioned_suppliers))
+        if mentioned_projects:
+            f.projects = sorted(set(f.projects or []) | set(mentioned_projects))
     if project:
         f.projects = [project]
         f.exact_project = True

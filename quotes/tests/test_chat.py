@@ -1,3 +1,5 @@
+import re
+
 from app import db
 from app.query import chat
 from app.ingestion.llm_client import FakeLLMClient, LLMError
@@ -251,3 +253,44 @@ def test_explicit_project_uses_line_before_directory(monkeypatch):
     conn.execute("UPDATE quote_items SET item_project='line'")
     fake = FakeLLMClient(chat_responses=[INTENT, {}])
     assert chat.answer_question(conn, fake, "报价", project="BAIC")["matched_count"] == 0
+
+
+class _ManglingClient(FakeLLMClient):
+    """模拟模型把本次问句里的占位符丢壳回写为裸 hex。"""
+
+    def __init__(self, field):
+        super().__init__(chat_responses=["成交价 100"])
+        self.field = field
+        self.first = True
+
+    def chat_json(self, system, user):
+        if self.first:
+            self.first = False
+            token = re.search(r"(?:供应商|项目)【([0-9a-f]{12})】", user)[1]
+            return dict(INTENT, **{self.field: token})
+        return {}
+
+
+def test_masked_identifier_survives_bare_hex_echo(monkeypatch):
+    # 模型回写占位符时可能只给裸 hex；还原必须识别，否则过滤条件变成无意义串
+    from app import masking
+    monkeypatch.setattr(masking, "_enabled", True)
+    conn = _seed()
+    assert chat.answer_question(conn, _ManglingClient("projects"), "BAIC")["matched_count"] == 1
+
+
+def test_masked_keyword_bare_hex_restored(monkeypatch):
+    from app import masking
+    monkeypatch.setattr(masking, "_enabled", True)
+    conn = _seed()
+    assert chat.answer_question(conn, _ManglingClient("keyword"), "BAIC 价格")["matched_count"] == 1
+
+
+def test_masked_keyword_drops_unresolved_placeholder(monkeypatch):
+    # 模型臆造的占位符不是检索词，残留进 keyword 会把命中清零
+    from app import masking
+    monkeypatch.setattr(masking, "_enabled", True)
+    conn = _seed()
+    fake = FakeLLMClient(chat_responses=[
+        dict(INTENT, keyword="项目【ffffffffffff】"), "成交价 100"])
+    assert chat.answer_question(conn, fake, "BAIC 价格")["matched_count"] == 1

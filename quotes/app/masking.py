@@ -112,11 +112,13 @@ class QueryNames:
     def __init__(self, suppliers, projects):
         self.coefficient = _coefficient
         self.names = {}
+        self.hex_originals = {}
         for prefix, values in (("供应商", suppliers), ("项目", projects)):
             for value in values:
                 if value and value.strip():
                     token = secrets.token_hex(6)
                     self.names[value.casefold()] = (value, f"{prefix}【{token}】")
+                    self.hex_originals[token] = value
         names = sorted(self.names, key=len, reverse=True)
         patterns = []
         for name in names:
@@ -127,6 +129,8 @@ class QueryNames:
         self.pattern = re.compile("|".join(patterns), re.I) if patterns else None
         self.originals = {alias: name for name, alias in self.names.values()}
         self.alias_pattern = re.compile(r"(?:供应商|项目)【[0-9a-f]{12}】", re.I)
+        # 模型回写占位符时可能丢掉「项目【】」外壳只留 hex，还原需兼容这种形态
+        self.bare_hex_pattern = re.compile(r"(?<![0-9a-zA-Z])[0-9a-f]{12}(?![0-9a-zA-Z])", re.I)
 
     def hide(self, text):
         if not text or not self.pattern:
@@ -143,7 +147,26 @@ class QueryNames:
                        and self.names[v.casefold()][1] in used})
 
     def restore(self, text):
-        return self.alias_pattern.sub(lambda m: self.originals.get(m[0].lower(), m[0]), text)
+        text = self.alias_pattern.sub(lambda m: self.originals.get(m[0].lower(), m[0]), text)
+        return self.bare_hex_pattern.sub(lambda m: self.hex_originals.get(m[0].lower(), m[0]), text)
+
+    def strip_aliases(self, text):
+        """清除还原后仍残留的占位符：它们是传输替身，不是检索词。"""
+        if not text:
+            return text
+        cleaned = " ".join(self.alias_pattern.sub(" ", text).split())
+        return cleaned or None
+
+    def identifiers(self, text):
+        """原始问句中逐字出现的供应商标识，不依赖模型回写占位符。"""
+        suppliers, projects = set(), set()
+        if text and self.pattern:
+            for m in self.pattern.finditer(text):
+                value, alias = self.names.get(m[0].casefold(), (None, None))
+                if value is None:
+                    continue
+                (suppliers if alias.startswith("供应商") else projects).add(value)
+        return sorted(suppliers), sorted(projects)
 
     def price(self, value):
         return None if value is None else round(value * self.coefficient, 2)
