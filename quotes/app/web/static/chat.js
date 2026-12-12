@@ -354,7 +354,6 @@ function createQuoteChat({
           .join('') || (scope.project ? '该项目暂无可展示的品类' : '暂无品类统计');
       get('.qi-terms').hidden = !terms.length;
       get('.qiref-terms').innerHTML = terms
-        .slice(0, 3)
         .map((c) =>
           pick('category', c, esc(label(c)) + icon('arrow-right') + '<small>' + esc(english(c)) + '</small>'),
         )
