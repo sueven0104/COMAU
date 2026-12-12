@@ -428,7 +428,6 @@
 .qi-surface .qi-writing:has(>p:last-child)::after{display:none}
 .qi-surface .qi-writing>p:last-child::after{content:'';display:inline-block;width:3px;height:1em;margin-left:4px;background:#bac4ff;box-shadow:0 0 9px #92a6ff;vertical-align:-.1em}
 .qi-surface .qi-layout{transition:grid-template-columns .28s ease}
-.qi-surface .qi-copy .st{font-size:.95em;white-space:normal}
 .qi-surface .qi-copy .col-sup{min-width:6em}
 .qi-surface .qi-ready .qi-rail{align-self:start;position:sticky;top:85px}
 .qi-surface .qi-layout .qi-proof{scroll-margin-bottom:90px}
