@@ -332,7 +332,7 @@ function createQuoteChat({
       '<div class="qi-question-text">' +
       esc(t.display) +
       '</div></div><div class="qi-agent"><span class="qi-agent-logo"><span class="mark" aria-hidden="true"></span></span><b>QuoteIntel</b><div class="qi-step" role="status"></div></div></div>' +
-      '<div class="qi-layout"><section class="qi-result"><div class="qi-copy"></div><div class="qi-note"></div><div class="qi-options"></div></section></div>';
+      '<div class="qi-layout"><section class="qi-result"><details class="qi-selection" hidden></details><div class="qi-copy"></div><div class="qi-note"></div><div class="qi-options"></div></section></div>';
     controls();
     choices();
     paint(t);
@@ -429,10 +429,35 @@ function createQuoteChat({
     }
     mark(el);
   }
+  function showSelection(data) {
+    const el = get('.qi-selection'), s = data?.selection;
+    if (!s || !el.hidden) return;
+    const pieces = ['筛选与排序', s.target === '不限' ? '不限采购类型' : s.target];
+    if (s.excluded) pieces.push('排除 ' + money(s.excluded) + ' 条');
+    if (s.bundled) pieces.push('整包 ' + money(s.bundled) + ' 条');
+    if (s.uncertain) pieces.push('待确认 ' + money(s.uncertain) + ' 条');
+    if (s.review === '复核失败') pieces.push(s.review);
+    const row = (key, value) => '<div><b>' + esc(key) + '</b><span>' + esc(value) + '</span></div>';
+    const reasons = Object.entries(s.reasons).map(([k, n]) => k + ' ' + money(n) + ' 条');
+    const extra = (key, title) => s[key] ? row(title, '不参与本次比价 · ' +
+      s.examples[key].join('、') + (s[key] > s.examples[key].length ? ' 等' : '')) : '';
+    el.innerHTML = '<summary>' + esc(pieces.join(' · ')) + '</summary>' +
+      row('检索条件', s.criteria) +
+      row(s.route, '原始命中 ' + money(data.matched_count) + ' 条 → 规则筛后 ' + money(s.eligible) +
+        ' 条 → 去重后 ' + money(s.candidates + s.omitted) + ' 条 → 候选 ' + s.candidates + ' 条（最多 ' + s.candidate_limit + ' 条）') +
+      row('排序顺序', s.order) +
+      row('对象复核', s.review + ' · 保留 ' + s.kept + ' 条 → 回答引用 ' + s.shown + ' 条（最多 ' + s.answer_limit + ' 条）') +
+      (reasons.length ? row('排除原因', reasons.join('、')) : '') +
+      extra('bundled', '整包示例') + extra('uncertain', '待确认示例') +
+      row('价格统计', (data.sample_only ? '仅保留的候选样本' : '规则筛后的全部记录') +
+        '，按币种区分，剔除汇总、无效单价和预估价。报价与成交价仅在展示样本内按相同规格、单位和税别比较。');
+    el.hidden = false;
+  }
   function paint(t) {
     if (current !== t) return;
     const data = t.meta,
       cites = data?.citations || [];
+    showSelection(data);
     const state =
       t.error || (busy ? (t.text ? '正在回答' : data ? '正在整理答案' : '正在检索') : '回答完成');
     const status = [

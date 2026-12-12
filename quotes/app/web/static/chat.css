@@ -546,3 +546,14 @@
   .qi-surface .qiref-terms {margin-top:5px}
   .qi-surface .qi-app:not(.qi-ready) .qiref-examples button {padding-block:4px}
 }
+
+.qi-surface .qi-selection{margin:0 0 1em;color:var(--soft);font-size:max(13px,.88em);line-height:1.65;overflow-wrap:anywhere}
+.qi-surface .qi-selection summary{cursor:pointer;color:#bfcfff;width:fit-content;max-width:100%}
+.qi-surface .qi-selection summary:hover{color:white}
+.qi-surface .qi-selection[open]{padding:10px 14px;border:1px solid #9baee136;border-radius:12px;background:#97acff09}
+.qi-surface .qi-selection div{display:grid;grid-template-columns:8em minmax(0,1fr);gap:10px;margin-top:.55em}
+.qi-surface .qi-selection b{color:#d3def9;font-weight:500}
+@media(max-width:600px){
+ .qi-surface .qi-selection div{display:block}
+ .qi-surface .qi-selection b{display:block}
+}

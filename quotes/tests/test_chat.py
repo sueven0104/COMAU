@@ -35,6 +35,7 @@ def test_no_result_falls_back_to_semantic():
     # 意图过滤无命中 -> 品类兜底也无果 -> 走语义兜底（向量：item0 与查询同向、item1 正交）
     fake = FakeLLMClient(
         chat_responses=[{"categories": ["不存在的品类"]}, {"categories": []},
+                        {"matched": [1]},
                         "语义兜底找到相关记录 100 元"],
         embed_responses=[[[1.0, 0.0], [0.0, 1.0]], [[1.0, 0.0]]])
     out = chat.answer_question(conn, fake, "机器人第七轴多少钱")
@@ -91,6 +92,7 @@ def test_no_result_falls_back_to_category():
     fake = FakeLLMClient(
         chat_responses=[{"categories": ["七轴不存在"]},
                         {"categories": ["7-Axis"]},
+                        {"matched": [1]},
                         "七轴品类兜底命中 100 元"])
     out = chat.answer_question(conn, fake, "机器人第七轴多少钱")
     assert out["matched_count"] == 1
@@ -294,3 +296,113 @@ def test_masked_keyword_drops_unresolved_placeholder(monkeypatch):
     fake = FakeLLMClient(chat_responses=[
         dict(INTENT, keyword="项目【ffffffffffff】"), "成交价 100"])
     assert chat.answer_question(conn, fake, "BAIC 价格")["matched_count"] == 1
+
+
+def _robot_db(names):
+    conn = _seed()
+    db.insert_quote_items(conn, 1, "BAIC", [
+        dict(category="Robot 机器人", product_name=name, spec="R1", unit="台",
+             unit_price=i + 1, currency="CNY", tax_included=True, price_status="成交价")
+        for i, name in enumerate(names)])
+    return conn
+
+
+def test_object_filter_before_ranking_and_minimum(monkeypatch):
+    from app import masking
+    monkeypatch.setattr(masking, "_enabled", False)
+    names = [f"机器人调试 {i}" for i in range(28)] + ["机器人底座", "机器人本体含安装调试", "裸机器人"]
+    class Check(FakeLLMClient):
+        def chat(self, system, user, images=None):
+            assert "最低 31" in user and "机器人调试" not in user
+            return "31"
+    out = chat.answer_question(_robot_db(names), Check([{"metrics":["min"]}, {"matched":[1]}]),
+                               "机器人最低价", category="Robot 机器人")
+    assert out["matched_count"] == 31
+    assert [c["product_name"] for c in out["citations"]] == ["裸机器人"]
+    assert out["groups"][0]["成交价"] == 31
+    info = out["selection"]
+    assert info["excluded"] == 29 and info["bundled"] == 1 and info["kept"] == 1
+    assert "最低" in info["order"]
+
+
+def test_commissioning_only_and_stream_metadata():
+    conn = _robot_db(["机器人", "机器人站位调试", "机器人维修", "机器人本体含调试"])
+    events = []
+    fake = FakeLLMClient([{"keyword":"机器人 调试"}, {"matched":[1]}, "服务"])
+    out = chat.answer_question(conn, fake, "机器人调试多少钱", category="Robot 机器人",
+                               on_meta=events.append, on_delta=lambda t: None)
+    assert [r["product_name"] for r in out["citations"]] == ["机器人站位调试"]
+    assert events[0]["selection"] == out["selection"]
+    assert out["selection"]["target"] == "调试服务"
+
+
+def test_review_partitions_exclude_noncomparable_from_sources():
+    conn = _robot_db(["机器人A","机器人B","机器人C","机器人D"])
+    fake = FakeLLMClient([{}, {"matched":[1],"bundled":[2],"uncertain":[3],
+                               "excluded":[{"row":4,"reason":"配件"}]}, "结果"])
+    out = chat.answer_question(conn, fake, "机器人报价", category="Robot 机器人")
+    assert len(out["citations"]) == len(out["groups"]) == 1
+    assert out["sample_only"]
+    assert out["selection"]["uncertain"] == out["selection"]["bundled"] == 1
+    assert out["selection"]["excluded"] == 1
+    assert out["selection"]["reasons"] == {"配件": 1}
+
+
+def test_single_wrong_object_does_not_generate_price():
+    out = chat.answer_question(_robot_db(["机器人调试"]), FakeLLMClient([{}, "错误价格"]),
+                               "机器人本体多少钱", category="Robot 机器人")
+    assert not out["citations"] and out["matched_count"] == 1
+    assert "错误价格" not in out["answer"]
+
+
+def test_spec_service_and_bundle_are_not_body_prices():
+    conn = _robot_db(["机器人", "机器人", "机器人本体不含调试"])
+    conn.execute("UPDATE quote_items SET spec='现场调试服务费' WHERE id=2")
+    conn.execute("UPDATE quote_items SET spec='含安装调试' WHERE id=3")
+    result = chat.answer_question(conn, FakeLLMClient([{}, {"matched":[1]}, "ok"]),
+                                  "机器人本体", category="Robot 机器人")
+    assert [c["product_name"] for c in result["citations"]] == ["机器人本体不含调试"]
+    assert result["selection"]["bundled"] == result["selection"]["excluded"] == 1
+
+
+def test_explicit_bundle_and_accessory_do_not_use_body_minimum():
+    for question, expected in [("机器人含调试价格","机器人+调试"), ("机器人底座","机器人底座")]:
+        conn = _robot_db(["裸机器人", "机器人调试", "机器人+调试", "机器人底座"])
+        out = chat.answer_question(conn, FakeLLMClient([{"metrics":["min"]}, {"irrelevant":[]}, "ok"]),
+                                   question, category="Robot 机器人")
+        assert [c["product_name"] for c in out["citations"]] == [expected]
+
+
+def test_service_scope_across_categories_but_honors_manual_category():
+    conn = _robot_db(["机器人站位调试", "机器人调试服务费", "机器人"])
+    conn.execute("UPDATE quote_items SET category='Commercial 商务费用' WHERE id=3")
+    for category, expected in [(None, 2), ("Robot 机器人", 1)]:
+        fake = FakeLLMClient([{"categories":["Robot 机器人"], "keyword":"机器人调试"},
+                              {"irrelevant":[]}, "ok"])
+        out = chat.answer_question(conn, fake, "机器人调试", category=category)
+        assert len(out["citations"]) == expected
+
+
+def test_failed_targeted_review_is_not_a_price_recommendation():
+    out = chat.answer_question(_robot_db(["机器人A"]), FakeLLMClient([{}, LLMError("error")]),
+                               "机器人", category="Robot 机器人")
+    assert out["selection"]["uncertain"] == 1 and not out["citations"]
+
+
+def test_no_unreviewed_prices_in_object_stats_and_visible_criteria():
+    conn = _robot_db([f"机器人{i}" for i in range(30)])
+    fake = FakeLLMClient([{"keyword":"机器人"}, {"matched":list(range(1,25))}, "ok"])
+    out = chat.answer_question(conn, fake, "机器人价格", category="Robot 机器人", status="成交价")
+    info = out["selection"]
+    assert out["sample_only"] and info["kept"] == 24 and info["shown"] == 8
+    assert "Robot 机器人" in info["criteria"] and "成交价" in info["criteria"]
+    assert "关键词" in info["criteria"] and info["omitted"] == 6
+
+
+def test_non_robot_equipment_and_commissioning_are_distinct():
+    conn = _robot_db(["焊枪", "焊枪调试"])
+    conn.execute("UPDATE quote_items SET category='Welding Gun' WHERE id>1")
+    for target, expected in [("设备本体", "焊枪"), ("调试服务", "焊枪调试")]:
+        fake = FakeLLMClient([{"purchase_type":target}, {"matched":[1]}, "ok"])
+        out = chat.answer_question(conn, fake, expected, category="Welding Gun")
+        assert [c["product_name"] for c in out["citations"]] == [expected]
