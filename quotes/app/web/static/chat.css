@@ -702,30 +702,57 @@ body:has(.qi-dialog[open]){overflow:hidden}
 .qi-surface .qi-bot{
  width:var(--bot-size);height:var(--bot-size);align-self:flex-start;flex:none;
  border-radius:50%;pointer-events:auto;
+ filter:drop-shadow(0 5px 7px #0a0620a6) drop-shadow(0 0 9px #7b7cff2b);
 }
 .qi-surface .qi-bot svg{width:100%;height:100%;pointer-events:none}
 .qi-surface .qi-headpiece{transform-origin:32px 47px;transform:rotate(-5deg)}
 .qi-surface .qi-bubble{
- position:relative;padding:6px 13px;border-radius:15px 15px 4px 15px;
- color:#2b285d;background:linear-gradient(120deg,#f4f6ff,#d5dcff);
- font-size:clamp(12px,1cqw,14px);line-height:1.45;box-shadow:0 3px 14px #10103738;
+ --edge:#dcdfff;--accent:#6651cf;--glow:#9385ff40;
+ position:relative;display:flex;align-items:center;gap:7px;
+ padding:6px 14px 6px 12px;border-radius:13px 13px 5px 13px;
+ color:#282057;background:linear-gradient(108deg,#fbfaff,var(--edge) 88%);
+ box-shadow:inset 0 1px 0 #ffffffed,inset 0 -1px 1px #5144ac20,inset 0 0 0 1px #a9aef04d;
+ filter:drop-shadow(0 3px 5px #0e0a2938) drop-shadow(0 0 8px var(--glow));
+ font-size:clamp(13px,1cqw,15px);font-weight:500;line-height:1.45;
+ transform-origin:right 65%;
+}
+.qi-surface .qi-bubble.qi-greeting{
+ --edge:#bcf5fa;--accent:#077d99;--glow:#6bdff948;color:#153e59;
+}
+.qi-surface .qi-bubble::before{
+ content:"";flex:none;width:16px;height:16px;background:var(--accent);
+ mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 3Q7 8 12 9Q7 10 6 15Q5 10 0 9Q5 8 6 3M12.5 0Q13 3 16 3.5Q13 4 12.5 7Q12 4 9 3.5Q12 3 12.5 0'/%3E%3C/svg%3E") center/contain no-repeat;
 }
 .qi-surface .qi-bubble::after{
- content:"";position:absolute;right:-6px;bottom:4px;
- border:4px solid transparent;border-left:7px solid #d5dcff;border-right:0;
+ content:"";position:absolute;right:-6px;bottom:5px;width:13px;height:11px;
+ background:var(--edge);clip-path:path("M0 0H6Q7 6 13 9Q6 11 0 9Z");
 }
+@container(max-width:360px){
+ .qi-surface .qi-bubble{font-size:12px;gap:4px;padding:5px 9px}
+ .qi-surface .qi-bubble::before{width:13px;height:13px}
+}
+@container(max-width:320px){
+ .qi-surface .qi-bubble::before{display:none}
+ .qi-surface .qi-perch{padding-right:6px}
+}
+.qi-surface .qi-beacon{filter:drop-shadow(0 0 3px #62faffb3)}
 .qi-surface .qi-generating .qi-beacon{fill:#fff;filter:drop-shadow(0 0 4px #62faff)}
 @media(prefers-reduced-motion:no-preference){
  .qi-surface .qi-headpiece{animation:qi-peek 4s ease-in-out infinite}
  .qi-surface .qi-eyes{transform-origin:31px 31px;animation:qi-blink 4.6s infinite}
  .qi-surface .qi-bot:is(:hover,:focus-visible) .qi-hand{transform-origin:50px 55px;animation:qi-wave .45s ease-in-out 3}
  .qi-surface .qi-generating .qi-beacon{animation:qi-pulse 1.2s ease-in-out infinite}
- .qi-surface .qi-bubble:not(.qi-greeting){transform-origin:right bottom;animation:qi-chat-tip 6s ease both}
+ .qi-surface .qi-bubble{animation:qi-pop .36s ease-out both,qi-fade .35s 5.65s ease-in forwards}
+ .qi-surface .qi-bubble.qi-greeting{animation:qi-pop .28s ease-out both}
+ .qi-surface .qi-bubble.qi-greeting::before{animation:qi-twinkle .65s ease-out}
 }
-@keyframes qi-chat-tip{
- 0%,100%{opacity:0;transform:translateY(3px) scale(.92)}
- 6%,92%{opacity:1;transform:none}
+@keyframes qi-pop{
+ from{opacity:0;transform:translate(4px,2px) scale(.87)}
+ 65%{opacity:1;transform:scale(1.025)}
+ to{opacity:1;transform:none}
 }
+@keyframes qi-fade{to{opacity:0;transform:translateY(-3px)}}
+@keyframes qi-twinkle{50%{transform:rotate(18deg) scale(1.18)}}
 @keyframes qi-peek{50%{transform:translateY(2px) rotate(3deg)}}
 @keyframes qi-blink{0%,46%,51%,100%{transform:scaleY(1)}48.5%{transform:scaleY(.08)}}
 @keyframes qi-wave{50%{transform:translate(3px,-6px) rotate(35deg)}}
