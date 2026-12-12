@@ -510,7 +510,6 @@
   .qi-surface .qi-app:not(.qi-ready) .qiref-examples button {min-height:clamp(42px,6.6dvh,76px)}
   .qi-surface .qiref-categories {grid-template-rows:none;grid-auto-rows:1fr}
   .qi-surface .qi-story h2 {font-size:clamp(32px,min(3.25cqw,5.3dvh),50px)}
-  .qi-surface .qi-projects .qiref-projs {flex-wrap:nowrap}
   .qi-surface .qiref-projs button {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .qi-surface .qi-app:not(.qi-ready) .qiref-question {min-height:clamp(32px,calc(10dvh - 38px),78px)}
 }
@@ -519,12 +518,18 @@
     display:flex;
     padding-block:6px;
   }
+  body:has(#view-chat.active .qi-app:not(.qi-ready)) > main {padding-block:6px}
+  .qi-surface .qi-app {padding-block:10px 12px}
+  .qi-surface .qi-app:not(.qi-ready) .qi-panel {gap:12px}
   .qi-surface .qi-app:not(.qi-ready) {font-size:clamp(14px,1.9dvh,15px)}
   .qi-surface .qi-projects {padding-block:.75em}
-  .qi-surface .qi-story {padding-bottom:.75em}
+  .qi-surface .qi-projects .qiref-projs {gap:5px;margin-top:6px}
+  .qi-surface .qi-projects .qiref-projs button {min-height:30px;padding-block:4px}
+  .qi-surface .qi-story {padding-bottom:.4em}
+  .qi-surface .qi-story h2 {font-size:clamp(32px,min(3.25cqw,4.9dvh),46px)}
   .qi-surface .qi-cats {padding-top:.75em}
   .qi-surface .qi-terms {margin-top:.5em;padding-top:.65em}
-  .qi-surface .qiref-categories button {min-height:34px;padding-block:4px}
+  .qi-surface .qi-cats .qiref-categories button {min-height:30px;padding-block:3px}
   .qi-surface .qi-gem {width:clamp(49px,8dvh,64px)}
 }
 @media (min-width:1021px) and (max-height:700px) {
@@ -533,6 +538,5 @@
   .qi-surface .qi-app:not(.qi-ready) .qi-input {padding-block:8px}
   .qi-surface .qi-story button, .qi-surface .qi-projects .qiref-projs,
   .qi-surface .qiref-terms {margin-top:5px}
-  .qi-surface .qiref-categories button {min-height:30px;padding-block:3px}
   .qi-surface .qi-app:not(.qi-ready) .qiref-examples button {padding-block:4px}
 }

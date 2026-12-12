@@ -162,10 +162,10 @@ function createQuoteChat({
   function choices(changedKey) {
     if (changedKey !== 'category') {
       const all = projects(),
-        top = all.slice(0, 4);
-      if (scope.project && !top.includes(scope.project)) top.splice(3, 1, scope.project);
+        top = all.slice(0, 12);
+      if (scope.project && !top.includes(scope.project)) top.splice(11, 1, scope.project);
       get('.qiref-projs').innerHTML = top.map((p) => pick('project', p, esc(p))).join('') || '暂无项目';
-      get('[data-act="more"]').hidden = all.length <= 4;
+      get('[data-act="more"]').hidden = all.length <= 12;
     }
     const available = scope.project ? meta.project_categories?.[scope.project] || [] : null;
     const counts = meta.project_category_counts?.[scope.project];
