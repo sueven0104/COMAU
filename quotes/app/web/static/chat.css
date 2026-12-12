@@ -720,7 +720,7 @@ body:has(.qi-dialog[open]){overflow:hidden}
  .qi-surface .qi-eyes{transform-origin:31px 31px;animation:qi-blink 4.6s infinite}
  .qi-surface .qi-bot:is(:hover,:focus-visible) .qi-hand{transform-origin:50px 55px;animation:qi-wave .45s ease-in-out 3}
  .qi-surface .qi-generating .qi-beacon{animation:qi-pulse 1.2s ease-in-out infinite}
- .qi-surface .qi-bubble{transform-origin:right bottom;animation:qi-chat-tip 6s ease both}
+ .qi-surface .qi-bubble:not(.qi-greeting){transform-origin:right bottom;animation:qi-chat-tip 6s ease both}
 }
 @keyframes qi-chat-tip{
  0%,100%{opacity:0;transform:translateY(3px) scale(.92)}

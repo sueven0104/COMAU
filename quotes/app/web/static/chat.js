@@ -141,7 +141,9 @@ function createQuoteChat({
   }
   input.addEventListener('focus', flow);
 
+  const bot = get('.qi-bot');
   const bubble = get('.qi-bubble');
+  const greetings = ['嗨，很高兴见到你！', '你好呀，今天也加油！', '嘿，我在这儿呢～', '辛苦啦，喝口水吧！'];
   const tips = [
     '今天想查什么设备呀？',
     '给我物料号，帮你查价～',
@@ -151,10 +153,13 @@ function createQuoteChat({
     '点点我，看看怎么提问。',
   ];
   let tipTimer, botVisible = false;
-  function showTip() {
-    const choices = tips.filter((tip) => tip !== bubble.textContent);
+  function say(lines) {
+    const choices = lines.filter((tip) => tip !== bubble.textContent);
     bubble.textContent = choices[Math.floor(Math.random() * choices.length)];
     bubble.hidden = false;
+  }
+  function showTip() {
+    say(tips);
     tipTimer = setTimeout(() => {
       bubble.hidden = true;
       tipTimer = setTimeout(showTip, 8000 + Math.random() * 8000);
@@ -162,6 +167,9 @@ function createQuoteChat({
   }
   function syncTips() {
     clearTimeout(tipTimer);
+    const greeting = botVisible && !document.hidden && bot.matches(':hover');
+    bubble.classList.toggle('qi-greeting', greeting);
+    if (greeting) return say(greetings);
     bubble.hidden = true;
     if (botVisible && !document.hidden && !current && !input.value &&
         !input.matches(':focus') && !app.classList.contains('qi-boot')) {
@@ -171,7 +179,9 @@ function createQuoteChat({
   new IntersectionObserver(([entry]) => {
     botVisible = entry.isIntersecting;
     syncTips();
-  }).observe(get('.qi-bot'));
+  }).observe(bot);
+  bot.addEventListener('mouseenter', syncTips);
+  bot.addEventListener('mouseleave', syncTips);
   document.addEventListener('visibilitychange', syncTips);
   input.addEventListener('focus', syncTips);
   input.addEventListener('blur', syncTips);
