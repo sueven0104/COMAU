@@ -690,3 +690,43 @@ body:has(.qi-dialog[open]){overflow:hidden}
  .qi-surface .qi-panel{--inner:10px}
  .qi-surface .qi-story{background:none}
 }
+
+/* The hands overlap the input border while the head moves independently. */
+.qi-surface .qi-perch{
+ --bot-size:clamp(52px,5cqw,70px);
+ display:flex;align-items:center;justify-content:flex-end;gap:10px;
+ height:calc(var(--bot-size) * .81);padding-right:clamp(12px,2cqw,30px);
+ position:relative;pointer-events:none;
+}
+.qi-surface .qi-ready .qi-perch{--bot-size:46px}
+.qi-surface .qi-bot{
+ width:var(--bot-size);height:var(--bot-size);align-self:flex-start;flex:none;
+ border-radius:50%;pointer-events:auto;
+}
+.qi-surface .qi-bot svg{width:100%;height:100%;pointer-events:none}
+.qi-surface .qi-headpiece{transform-origin:32px 47px;transform:rotate(-5deg)}
+.qi-surface .qi-bubble{
+ position:relative;padding:6px 13px;border-radius:15px 15px 4px 15px;
+ color:#2b285d;background:linear-gradient(120deg,#f4f6ff,#d5dcff);
+ font-size:clamp(12px,1cqw,14px);line-height:1.45;box-shadow:0 3px 14px #10103738;
+}
+.qi-surface .qi-bubble::after{
+ content:"";position:absolute;right:-6px;bottom:4px;
+ border:4px solid transparent;border-left:7px solid #d5dcff;border-right:0;
+}
+.qi-surface .qi-generating .qi-beacon{fill:#fff;filter:drop-shadow(0 0 4px #62faff)}
+@media(prefers-reduced-motion:no-preference){
+ .qi-surface .qi-headpiece{animation:qi-peek 4s ease-in-out infinite}
+ .qi-surface .qi-eyes{transform-origin:31px 31px;animation:qi-blink 4.6s infinite}
+ .qi-surface .qi-bot:is(:hover,:focus-visible) .qi-hand{transform-origin:50px 55px;animation:qi-wave .45s ease-in-out 3}
+ .qi-surface .qi-generating .qi-beacon{animation:qi-pulse 1.2s ease-in-out infinite}
+ .qi-surface .qi-bubble{transform-origin:right bottom;animation:qi-chat-tip 6s ease both}
+}
+@keyframes qi-chat-tip{
+ 0%,100%{opacity:0;transform:translateY(3px) scale(.92)}
+ 6%,92%{opacity:1;transform:none}
+}
+@keyframes qi-peek{50%{transform:translateY(2px) rotate(3deg)}}
+@keyframes qi-blink{0%,46%,51%,100%{transform:scaleY(1)}48.5%{transform:scaleY(.08)}}
+@keyframes qi-wave{50%{transform:translate(3px,-6px) rotate(35deg)}}
+@keyframes qi-pulse{50%{opacity:.35}}

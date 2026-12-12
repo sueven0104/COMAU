@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>QUOTE INTEL · COMAU 报价决策中枢</title>
-<link rel="icon" href="/static/assets/favicon.png" type="image/png">
+<link rel="icon" href="/static/assets/favicon.svg" type="image/svg+xml">
 <style>
   :root{
     --bg:#0d1015;
@@ -690,7 +690,7 @@
     .brand-text b{font-size:16px}
   }
 </style>
-<link rel="stylesheet" href="/static/chat.css">
+<link rel="stylesheet" href="/static/chat.css?v=perch1">
 </head>
 <body>
 <div class="veil" aria-hidden="true"><div class="veil-grid"></div></div>
@@ -753,12 +753,44 @@
     <div class="qi-landing">
      <div class="qi-tech"><span><i data-lucide="sparkles"></i>AI 智能解析</span><span>RAG · 溯源可查 · 本地知识库</span></div>
      <div class="qi-art" aria-hidden="true"><canvas></canvas><div class="qi-gem"><span class="mark" aria-hidden="true"></span></div></div>
-     <h2>向报价知识库提问</h2>
+     <h2>今天想查什么价格？</h2>
      <p>输入设备名称、规格或物料号，查报价、比成交价、核对来源。</p>
     </div>
     <div class="qiref-response"></div>
 
     <div class="qi-entry">
+     <div class="qi-perch">
+      <span class="qi-bubble" aria-hidden="true" hidden></span>
+      <button type="button" class="qi-bot" data-act="tips" aria-label="报价小助手，打开提问指南" title="查看提问指南">
+       <svg viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+         <linearGradient id="qi-shell" x2=".35" y2="1">
+          <stop stop-color="#fff"/><stop offset=".58" stop-color="#dce5ff"/><stop offset="1" stop-color="#929ff0"/>
+         </linearGradient>
+         <linearGradient id="qi-visor" x2=".2" y2="1">
+          <stop stop-color="#414384"/><stop offset="1" stop-color="#121637"/>
+         </linearGradient>
+        </defs>
+        <path d="M13 52Q15 39 32 39T51 52" fill="#8998ee"/>
+        <g class="qi-headpiece">
+         <path d="M31 16 35 8" stroke="#c4ceff" stroke-width="3"/>
+         <circle class="qi-beacon" cx="35" cy="7" r="4" fill="#89faff"/>
+         <rect x="3" y="24" width="58" height="17" rx="7" fill="#838cff"/>
+         <rect x="8" y="13" width="48" height="36" rx="16" fill="url(#qi-shell)"/>
+         <rect x="12" y="19" width="38" height="25" rx="11" fill="url(#qi-visor)"/>
+         <g class="qi-eyes" stroke="#8efaff" stroke-width="4.5" stroke-linecap="round">
+          <path d="M22 28v5m17-5v5"/>
+         </g>
+         <path d="M27 36q3.5 4 7 0" fill="none" stroke="#b1faff" stroke-linecap="round"/>
+         <path d="M16 36h3m23 0h3" stroke="#ffabc9" stroke-width="2.5" stroke-linecap="round"/>
+        </g>
+        <g fill="url(#qi-shell)" stroke="#8b98df" stroke-width="1">
+         <rect x="7" y="45" width="16" height="14" rx="7"/>
+         <rect class="qi-hand" x="41" y="45" width="16" height="14" rx="7"/>
+        </g>
+       </svg>
+      </button>
+     </div>
      <div class="qi-input">
       <textarea class="qiref-question" rows="1" placeholder="例如，七轴各家报价对比？" aria-label="输入报价问题"></textarea>
       <div class="qi-between">
@@ -1031,7 +1063,7 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="/static/chat.js"></script>
+<script src="/static/chat.js?v=perch1"></script>
 <script>
 (function(){
   'use strict';

@@ -140,6 +140,42 @@ function createQuoteChat({
     );
   }
   input.addEventListener('focus', flow);
+
+  const bubble = get('.qi-bubble');
+  const tips = [
+    '今天想查什么设备呀？',
+    '给我物料号，帮你查价～',
+    '要比比各家的报价吗？',
+    '试试问「七轴最近成交价」',
+    '选个项目，查得更准哦！',
+    '点点我，看看怎么提问。',
+  ];
+  let tipTimer, botVisible = false;
+  function showTip() {
+    const choices = tips.filter((tip) => tip !== bubble.textContent);
+    bubble.textContent = choices[Math.floor(Math.random() * choices.length)];
+    bubble.hidden = false;
+    tipTimer = setTimeout(() => {
+      bubble.hidden = true;
+      tipTimer = setTimeout(showTip, 8000 + Math.random() * 8000);
+    }, 6000);
+  }
+  function syncTips() {
+    clearTimeout(tipTimer);
+    bubble.hidden = true;
+    if (botVisible && !document.hidden && !current && !input.value &&
+        !input.matches(':focus') && !app.classList.contains('qi-boot')) {
+      tipTimer = setTimeout(showTip, 900);
+    }
+  }
+  new IntersectionObserver(([entry]) => {
+    botVisible = entry.isIntersecting;
+    syncTips();
+  }).observe(get('.qi-bot'));
+  document.addEventListener('visibilitychange', syncTips);
+  input.addEventListener('focus', syncTips);
+  input.addEventListener('blur', syncTips);
+
   const names = {
     '7-Axis': '七轴',
     Sealing: '涂胶',
@@ -375,6 +411,7 @@ function createQuoteChat({
     } else delete scope.status;
     response.replaceChildren();
     app.classList.remove('qi-ready');
+    syncTips();
     choices();
     reveal(get('.qi-overview'), -18, 0, 340);
     flow();
@@ -392,6 +429,7 @@ function createQuoteChat({
     selected = -1;
     scope = { ...t.filters };
     app.classList.add('qi-ready');
+    syncTips();
     const prior = history[history.indexOf(t) - 1];
     response.innerHTML =
       '<div class="qi-flow"><div class="qi-rush"><span></span></div><div class="qi-title">' +
@@ -930,6 +968,7 @@ function createQuoteChat({
       flow();
       if (app.classList.contains('qi-boot')) {
         app.classList.remove('qi-boot');
+        syncTips();
         if (motion())
           get('.qi-content').animate(
             [

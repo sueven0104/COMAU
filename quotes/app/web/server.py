@@ -361,7 +361,7 @@ def api_coverage(project: str | None = None, category: str | None = None):
 
 @app.get("/favicon.ico")
 def favicon():
-    return FileResponse(Path(__file__).parent / "static" / "assets" / "favicon.png")
+    return FileResponse(Path(__file__).parent / "static" / "assets" / "favicon.svg", media_type="image/svg+xml")
 
 
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"),
