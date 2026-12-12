@@ -219,3 +219,35 @@ def test_irrelevant_rows_do_not_affect_price_statistics(monkeypatch):
         {"irrelevant": [1]}])
     result = chat.answer_question(conn, client, "七轴最低价")
     assert len(result["citations"]) == 1
+
+
+def test_comparison_keeps_quotes_deals_and_estimates_separate(monkeypatch):
+    from app import masking
+    monkeypatch.setattr(masking, "_enabled", False)
+    conn = _seed()
+    fid = conn.execute("SELECT id FROM source_files").fetchone()[0]
+    db.insert_quote_items(conn, fid, "BAIC", [
+        dict(product_name="机器人七轴", supplier="乙", spec="11.5m", unit="套",
+             unit_price=price, price_status=status, tax_included=tax,
+             currency="CNY", category="7-Axis")
+        for status, price, tax in [("本次报价", 120, True), ("历史报价", 115, True),
+                                   ("预估价", 60, True), ("成交价", 80, None)]])
+
+    class CheckPrompt(FakeLLMClient):
+        def chat(self, system, user, images=None):
+            assert "最低 60" not in user
+            assert "中位" not in user
+            return "报价 115，成交 100"
+
+    result = chat.answer_question(conn, CheckPrompt(chat_responses=[INTENT, {}]), "比价")
+    group, = result["groups"]
+    assert (group["报价"], group["成交价"], group["报价减成交价"]) == (115, 100, 15)
+
+
+def test_explicit_project_uses_line_before_directory(monkeypatch):
+    from app import masking
+    monkeypatch.setattr(masking, "_enabled", False)
+    conn = _seed()
+    conn.execute("UPDATE quote_items SET item_project='line'")
+    fake = FakeLLMClient(chat_responses=[INTENT, {}])
+    assert chat.answer_question(conn, fake, "报价", project="BAIC")["matched_count"] == 0

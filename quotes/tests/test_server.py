@@ -168,3 +168,78 @@ def test_slow_inquiry_upload_keeps_other_routes_responsive(monkeypatch, tmp_path
             assert response.status_code == 422
 
     asyncio.run(check())
+
+
+def test_quote_workspace(monkeypatch, tmp_path):
+    from app.ingestion.llm_client import FakeLLMClient
+    tc, conn = _client(monkeypatch, tmp_path)
+    _seed(conn)
+    conn.execute("UPDATE quote_items SET price_status='本次报价'")
+    assert tc.get('/api/meta').json()['counts'] == {'quote': 1, 'sap': 0}
+    monkeypatch.setattr(server.masking, '_enabled', True)
+    fake = FakeLLMClient(chat_responses=[{'categories':['错误']},'询价结果'])
+    monkeypatch.setattr(server, 'get_query_llm', lambda: fake)
+    result = tc.post('/api/chat', json={'question':'比价', 'category':'7-Axis'}).json()
+    assert result['masked'] and result['matched_count'] == 1
+    ref = result['citations'][0]
+    assert ref['key'].startswith('q:') and ref['price_status'] == '本次报价'
+    assert not ref.get('source_path') and '盛允' not in str(ref)
+    assert result['groups'][0]['报价'] == ref['unit_price']
+
+
+def test_price_preview(monkeypatch, tmp_path):
+    tc, conn = _client(monkeypatch, tmp_path)
+    _seed(conn)
+    tmp_path = tmp_path / 'raw_data'
+    tmp_path.mkdir()
+    monkeypatch.setitem(server.CFG, 'data_root_abs', str(tmp_path))
+    book = openpyxl.Workbook()
+    book.active.append(['设备', '单价'])
+    book.active.append(['七轴', 100])
+    book.save(tmp_path / 'test.xlsx')
+    conn.execute("UPDATE source_files SET path='raw_data/test.xlsx'")
+    monkeypatch.setattr(server.masking, '_enabled', True)
+    assert tc.get('/api/preview/q:1').status_code == 403
+    monkeypatch.setattr(server.masking, '_enabled', False)
+    assert tc.get('/api/preview/q:1').json()['cell'] == 'B2'
+    conn.execute('UPDATE quote_items SET unit_price=99')
+    assert not tc.get('/api/preview/q:1').json().get('cell')
+
+
+def test_chat_stream_keeps_masked_citations_and_model_summary(monkeypatch, tmp_path):
+    import json
+    from app.ingestion.llm_client import FakeLLMClient
+
+    tc, conn = _client(monkeypatch, tmp_path)
+    _seed(conn)
+    monkeypatch.setattr(server.masking, "_enabled", True)
+
+    class StreamClient(FakeLLMClient):
+        def chat_stream(self, system, user):
+            assert "记录 1" in user and "盛允" not in user
+            yield "供应商 A [来源:记录 1]"
+            yield "\n这笔已成交，可以用来核对预算。"
+
+    monkeypatch.setattr(server, "get_query_llm", lambda: StreamClient(chat_responses=[{}]))
+    r = tc.post("/api/chat/stream", json={"question": "查价", "project": "BAIC", "status": "成交价"})
+    blocks = r.text.strip().split("\n\n")
+    assert [b.splitlines()[0] for b in blocks] == [
+        "event: meta", "event: delta", "event: delta", "event: done"]
+    meta, first, last, done = [json.loads(b.split("data: ")[1]) for b in blocks]
+    assert meta["citations"] == done["citations"]
+    assert meta["citations"][0]["source_location"] == "第 2 行"
+    assert "source_path" not in r.text and "盛允" not in r.text
+    assert done["answer"] == first["text"] + last["text"]
+
+
+def test_project_coverage_excludes_other_projects(monkeypatch, tmp_path):
+    tc, conn = _client(monkeypatch, tmp_path)
+    fid = _seed(conn)
+    db.insert_quote_items(conn, fid, "BAIC", [
+        {"category": "7-Axis", "product_name": "七轴"},
+        {"category": "Cable 线缆", "product_name": "线缆"},
+    ])
+    conn.execute("UPDATE quote_items SET item_project='CD6' WHERE category='Cable 线缆'")
+    meta = tc.get("/api/meta").json()
+    assert meta["project_category_counts"] == {"BAIC": {"7-Axis": 2}, "CD6": {"Cable 线缆": 1}}
+    assert len(meta["category_stats"]) == 2

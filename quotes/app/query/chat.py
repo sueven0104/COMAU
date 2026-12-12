@@ -1,6 +1,7 @@
 """对话编排：意图解析 → SQL 检索 → 关键词扩展兜底 → 品类兜底 → 语义兜底 → 相关性过滤 → 带溯源汇总。"""
 from collections import defaultdict
 from dataclasses import replace
+import json
 import logging
 import re
 from datetime import date
@@ -31,33 +32,36 @@ price_status 仅在用户明确说出"成交价/本次报价/历史报价/预估
 
 SYSTEM_ANSWER = """采购报价分析助手。只用"检索结果"作答，禁止编造。
 
-严格按此结构输出，不多不少：
+像熟悉采购的同事一样回答。按下列顺序输出：
 第1行 结论：**加粗**一句话给出直接答案（最低价/建议价/条数），可跟半句依据。
 第2行 统计：照抄输入中已算好的统计行，禁止自己重算或改写数字。
 第3部分 表格：≥2 条数据时必须给，列名照抄检索结果表头。
+第4部分 小结：表后紧接一两句解释，说明哪些记录适合预算、哪些仅供议价，或指出需要核实的差异。不要重复表格。
 最后1行 固定输出：建议价为参考，需人工确认。
 
 硬性规则：
 - 表格最多 8 行，按检索结果给的顺序自上而下取，不要自行重排；被截断时表下补一行"另有 N 条未列出"。
 - 只转写与问题相关的行；若仍见与问题明显无关的行，直接舍弃。
 - 单价、状态·日期、来源三列原样转写，禁止改数字、禁止省略 [来源:...]、禁止合并行。
+- 先报展示样本中同口径最低报价的供应商和金额，再列最低成交。缺少税别或规格时只陈述各笔金额，明确需核实的字段，不能直接比价。金额保留原币种。
 - 同时出现多种币种时分别比较，不跨币种计算或推荐最低价。
-- 除上述四部分外不写任何内容。禁止：开场白、复述问题、解释检索过程、逐行点评、
-  方法论说明、风险提示堆砌、总结段、"如需进一步分析"之类收尾。
-- 正文（表格行除外）合计 ≤120 字。
+- 报价仅含本次和历史报价，成交价单列，预估价单列且不得作为比价依据。明确区分报价最低与成交最低，只有同规格、单位、税别、币种才可比较。仅引用已给出的分组价差，标明样本范围。禁止：开场白、复述问题、解释检索过程、逐行点评、
+  方法论说明、风险提示堆砌、"如需进一步分析"之类收尾。
+- 正文（表格行除外）合计 ≤180 字。
 - 仅 1 条数据：不建表，结论行内说清价格与来源即可，统计行省略。
 - 无数据：只回"库中无对应数据，建议发起新询价。"，其余全部省略。
 
 示例（问"七轴各家报价对比"）：
-**甲方供应商 100,000 CNY 未税为当前最低成交价**，建议以此为基准议价。
-统计：命中 3 条（供应商 3 家）；设备单价 最低 100,000 / 中位 118,000 / 最高 135,000 CNY
+这批同规格记录里，**乙方供应商报价最低，118,000 CNY**。最低成交价是**甲方供应商的 100,000 CNY**，两笔都是未税价。
+统计：命中 3 条（供应商 3 家）；CNY 包含多种价格类型或规格口径，分组查看
 
 | 供应商 | 产品/规格 | 单价 | 状态·日期 | 来源 |
 |---|---|---|---|---|
 | 甲方供应商 | 机器人七轴 11.5m | 100,000 CNY 未税 | 成交价 2026-09 | [来源:甲方供应商报价.xlsx R2] |
-| 乙方供应商 | 七轴 12m | 118,000 CNY 未税 | 本次报价 2026-09 | [来源:乙方供应商.xlsx R5] |
-| 丙方供应商 | 七轴 11m | 135,000 CNY 含税 | 历史报价 2026-08 | [来源:丙方供应商.pdf 第2页] |
+| 乙方供应商 | 机器人七轴 11.5m | 118,000 CNY 未税 | 本次报价 2026-09 | [来源:乙方供应商.xlsx R5] |
+| 丙方供应商 | 机器人七轴 11.5m | 135,000 CNY 未税 | 历史报价 2026-08 | [来源:丙方供应商.pdf 第2页] |
 
+如果你要定议价目标，我会先参考甲方的成交价，再确认这次的供货范围是否一致。
 建议价为参考，需人工确认。"""
 
 # 展示优先级：成交价最可信，未标注最次
@@ -183,7 +187,8 @@ def _rank(rows, terms=()) -> list:
 
 def _display_key(row):
     return (row.get("supplier"), row.get("product_name"), row.get("spec"), row.get("model"),
-            row.get("category"), row.get("unit_price"),
+            row.get("category"), row.get("unit_price"), row.get("unit"),
+            row.get("price_status"), row.get("tax_included"),
             row.get("currency"), row.get("item_project") or row.get("project_code"))
 
 
@@ -198,6 +203,8 @@ def _summarize(rows, rel_terms, privacy, metrics):
     count = sap_n = priced = 0
     groups, suppliers, distinct = defaultdict(list), set(), set()
     candidates, extremes = [], {}
+    dimensions = defaultdict(set)
+    representatives = {}
     for page in batched(rows, 512):
         chunk = []
         for record in page:
@@ -210,10 +217,19 @@ def _summarize(rows, rel_terms, privacy, metrics):
             if row.get("supplier"):
                 suppliers.add(row["supplier"])
             distinct.add(_display_key(row))
-            if _has_price(row) and not _is_summary(row):
+            if _has_price(row) and not _is_summary(row) and row.get("price_status") != "预估价":
                 currency = (row.get("currency") or "").strip().upper() or "币种未标注"
                 price = row["unit_price"]
                 groups[currency].append(price)
+                status = row.get("price_status")
+                kind = "报价" if status in ("本次报价", "历史报价") else status
+                dimensions[currency].add((kind, row.get("product_name"), row.get("spec"),
+                                          row.get("unit"), row.get("tax_included")))
+                # Do not let the deal-first sort crowd all offers out of a comparison.
+                if kind in ("报价", "成交价") and not rel_terms:
+                    key = (currency, kind)
+                    if key not in representatives or price < representatives[key]["unit_price"]:
+                        representatives[key] = row
                 priced += 1
                 for metric in ("min", "max"):
                     if metric not in metrics:
@@ -223,17 +239,22 @@ def _summarize(rows, rel_terms, privacy, metrics):
                     if best is None or (price < best["unit_price"] if metric == "min" else price > best["unit_price"]):
                         extremes[key] = row
         candidates = _first_distinct(_rank(candidates + chunk, rel_terms), TABLE_ROWS)
-    candidates = _first_distinct([*extremes.values(), *candidates], TABLE_ROWS)
+    both = [row for (currency, kind), row in representatives.items()
+            if (currency, "成交价" if kind == "报价" else "报价") in representatives]
+    candidates = _first_distinct([*extremes.values(), *both, *candidates], TABLE_ROWS)
     head = (f"命中 {count} 条（供应商 {len(suppliers)} 家"
             f"{'，SAP 采购 ' + str(sap_n) + ' 条' if sap_n else ''}）")
     parts = [head]
     for currency, prices in sorted(groups.items()):
+        if len(dimensions[currency]) > 1:
+            parts.append(f"{currency} 包含多种价格类型或规格口径，分组查看")
+            continue
         parts.append(f"{currency} 设备单价 最低 {_fmt_num(min(prices))} / "
                      f"中位 {_fmt_num(median(prices))} / 最高 {_fmt_num(max(prices))}")
     if not priced:
         parts.append("无可比价的设备单价")
     elif priced < count:
-        parts.append(f"已剔除 {count - priced} 条汇总/无价行")
+        parts.append(f"已剔除 {count - priced} 条汇总/无价行或预估价")
     return count, "；".join(parts), candidates, len(distinct) - len(candidates)
 
 
@@ -344,7 +365,27 @@ def _filter_irrelevant(client, question: str, cands: list) -> list:
         log.info("相关性过滤：展示前剔除 %d 条无关行", len(cands) - len(kept))
     return kept
 
-def answer_question(conn, client, question: str, on_delta=None, on_meta=None) -> dict:
+def _comparison(rows):
+    """Keep comparison metrics scoped to the records sent with citations."""
+    groups = {}
+    for r in rows:
+        status = r.get("price_status")
+        if status not in ("本次报价", "历史报价", "成交价") or not _has_price(r) or _is_summary(r):
+            continue
+        fields = ("product_name", "spec", "unit", "currency", "tax_included")
+        key = tuple(r.get(k) for k in fields)
+        if any(v is None or v == "" for v in key):
+            continue
+        group = groups.setdefault(key, dict(zip(fields, key)))
+        kind = "成交价" if status == "成交价" else "报价"
+        group[kind] = min(r["unit_price"], group.get(kind, r["unit_price"]))
+        if "报价" in group and "成交价" in group:
+            group["报价减成交价"] = round(group["报价"] - group["成交价"], 2)
+    return list(groups.values())
+
+
+def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
+                    project=None, category=None, status=None) -> dict:
     """回答问题。on_delta 流式回调答案增量；on_meta 在检索完成、生成开始前
     回调命中数与溯源信息，便于前端提前展示表格和溯源按钮。"""
     log.info("收到提问：%s", question)
@@ -368,6 +409,13 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
                 setattr(f, field, [privacy.restore(v) for v in values])
         if f.keyword:
             f.keyword = privacy.restore(f.keyword)
+    if project:
+        f.projects = [project]
+        f.exact_project = True
+    if category:
+        f.categories = [category]
+    if status:
+        f.price_status = status
     rows = _query_rows(conn, f)
     rel_terms = [t for t in re.split(r"\s+", (f.keyword or "").strip()) if t]
     if not rows and f.keyword:  # 关键词兜底：复合词整词匹配不上（拆成分词重查）
@@ -375,8 +423,8 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
         rel_terms += [t for t in kw_terms if t not in rel_terms]
     # 已经识别为库内标准品类时保留它；只有无法识别的品类才允许重新归类。
     known = [c for c in f.categories or [] if c.casefold() in known_categories]
-    scope = replace(f, keyword=None, categories=known or None)
-    if not rows and not known:
+    scope = replace(f, keyword=None, categories=[category] if category else known or None)
+    if not rows and not known and not category:
         rows = _category_fallback(conn, client, question, cats, scope, privacy)
     if not rows:
         try:
@@ -389,7 +437,7 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
     metrics = intent.get("metrics") or ()
     count, stats_txt, candidates, omitted = _summarize(rows, rel_terms, privacy, metrics)
     if not count:
-        result = {"matched_count": 0, "citations": []}
+        result = {"matched_count": 0, "citations": [], "masked": privacy is not None}
         answer = "当前查询条件下没有找到对应的历史记录。"
         if on_meta:
             on_meta(result)
@@ -404,12 +452,21 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
         shown = [by_uid[r.get("uid", r["id"])] for r in selected]
     else:
         selected = shown = _filter_irrelevant(client, question, candidates)
-    if len(shown) != len(candidates):
+    sample_only = len(shown) != len(candidates)
+    if sample_only:
         # SQL 命中包含已判定无关的记录时，统计只使用通过筛选的候选。
         _, stats_txt, _, omitted = _summarize(shown, rel_terms, None, metrics)
         stats_txt = f"已核对样本：{stats_txt}"
+    omitted += max(0, len(selected) - ANSWER_ROWS)
+    selected, shown = selected[:ANSWER_ROWS], shown[:ANSWER_ROWS]
     if privacy:
         selected = [dict(row, source_label=f"记录 {i}") for i, row in enumerate(selected, 1)]
+        # Use readable aliases within this answer instead of random model identifiers.
+        aliases = {}
+        for row in selected:
+            supplier = row.get("supplier")
+            if supplier:
+                row["supplier"] = aliases.setdefault(supplier, f"供应商 {chr(65 + len(aliases))}")
     if shown:
         header, table = _fmt_rows(selected)
         more = f"，另有 {omitted} 条未列出" if omitted > 0 else ""
@@ -418,10 +475,17 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None) ->
     else:
         data_block = "检索结果：无"
     citations = [{"item_id": r["id"], "source_path": r.get("source_path"),
+                  "key": r["uid"], "origin": r["origin"],
+                  **{k: model_row.get(k) for k in ("product_name", "spec", "unit", "currency",
+                     "tax_included", "price_status", "quote_date", "supplier", "unit_price")},
                   "source_location": r.get("source_location"),
                   "model_citation": _fmt_cite(model_row)}
-                 for r, model_row in zip(shown[:ANSWER_ROWS], selected)]
-    result_meta = {"matched_count": count, "citations": citations}
+                 for r, model_row in zip(shown, selected)]
+    groups = _comparison(selected)
+    result_meta = {"matched_count": count, "citations": citations, "groups": groups,
+                   "masked": privacy is not None, "sample_only": sample_only}
+    if groups:
+        data_block += "\n可引用样本同口径最低值（仅限展示候选，非全库）：" + json.dumps(groups, ensure_ascii=False)
     if on_meta:
         on_meta(result_meta)
     answer_prompt = (f"问题：{question}\n统计：{stats_txt}\n"

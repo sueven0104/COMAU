@@ -112,11 +112,12 @@
     box-shadow:0 18px 50px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.10);
   }
   .brand{display:flex;align-items:center;gap:11px;border:0;background:transparent;padding:0;cursor:pointer;text-align:left}
-  .brand-mark{width:28px;height:28px}
-  .brand-sep{width:1px;height:24px;background:var(--line-2)}
-  .brand-text b{display:block;font-size:14.5px;font-weight:600;letter-spacing:.01em;line-height:1.15;color:#eff4fc}
+  .brand-mark{width:34px;height:34px}
+  .brand-word{width:clamp(110px,9.2vw,142px);aspect-ratio:364/54;background-image:linear-gradient(120deg,#70c0ff,#449aff)}
+  .brand-sep{width:1px;height:34px;margin:0 4px;background:rgba(198,213,255,.32)}
+  .brand-text b{display:block;white-space:nowrap;font-size:clamp(18px,1.52vw,23px);font-weight:700;letter-spacing:.025em;line-height:1.15;color:#eff4fc}
   .brand-text b span{color:var(--violet-2)}
-  .brand-text small{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--mute);text-transform:uppercase;margin-top:2px}
+  .brand-text small{display:block;font-size:12px;letter-spacing:.2em;color:#b4bfd9;text-transform:uppercase;margin-top:2px}
   .nav{display:flex;align-items:center;gap:2px;margin:0 auto}
   .nav-btn{
     position:relative;padding:9px 18px;border:1px solid transparent;border-radius:var(--pill);
@@ -215,132 +216,6 @@
   .label span{font-size:11.5px;color:var(--mute)}
   .label.mt{margin-top:12px}
 
-  /* ---------------- 对话：左栏 + 控制台 ---------------- */
-  /* 首屏按可视高度铺满：左栏与控制台同高，避免整页滚动 */
-  .chat-layout{
-    --intro-column:minmax(330px,.78fr);
-    display:grid;grid-template-columns:var(--intro-column) minmax(0,1.3fr);
-    gap:24px;align-items:stretch;
-    height:calc(100vh - 158px);min-height:540px;max-height:900px;
-    transition:grid-template-columns .32s ease,grid-template-rows .32s ease,gap .32s ease;
-  }
-  .chat-expanded .chat-layout{--intro-column:minmax(0px,0fr);gap:0}
-  .chat-expanded .intro{opacity:0;visibility:hidden}
-  .intro{
-    display:flex;flex-direction:column;padding:2px 6px 0 0;min-width:0;min-height:0;
-    overflow-x:hidden;overflow-y:auto;scrollbar-width:thin;
-    transition:opacity .24s ease,visibility .24s;
-  }
-  .intro h1{font-size:clamp(32px,3vw,48px);letter-spacing:-.045em;margin:8px 0 0;color:#f0f5fd}
-  .intro h1 em{font-style:normal;color:var(--violet-2)}
-  .intro h1 .stop{color:var(--violet)}
-  .intro .lede{margin-top:8px;font-size:14px;line-height:1.55;color:var(--dim);max-width:420px}
-  .intro-actions{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
-  .intro-actions .btn{padding:9px 18px;font-size:14px}
-
-  .stat-row{display:flex;gap:0;margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
-  .stat{flex:1;padding:0 14px;border-left:1px solid var(--line)}
-  .stat:first-child{border-left:0;padding-left:0}
-  .stat b{display:block;font-family:var(--mono);font-size:24px;font-weight:500;letter-spacing:-.03em;color:#ecf3fd;line-height:1.1}
-  .stat span{display:block;margin-top:2px;font-size:11.5px;letter-spacing:.06em;color:var(--mute)}
-  .stat.hot b{color:var(--violet-2)}
-
-  .signal{margin-top:10px}
-  .signal-head{display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);margin-bottom:6px}
-  .signal-list{display:flex;flex-direction:column;gap:3px}
-  .signal-item{display:grid;grid-template-columns:1fr 104px 40px;align-items:center;gap:10px;font-size:12px;line-height:1.4;color:var(--dim)}
-  .signal-item .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .signal-track{display:block;height:4px;border-radius:2px;background:rgba(219,230,246,.07);overflow:hidden}
-  .signal-fill{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,#818cf8,#e0e7ff);box-shadow:0 0 12px rgba(165,180,252,.55);transition:width .7s cubic-bezier(.2,.7,.3,1)}
-  .signal-item .c{font-family:var(--mono);font-size:11.5px;color:var(--mute);text-align:right}
-
-  .intro-divider{height:1px;background:var(--line);margin:10px 0 8px}
-  .tips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-  .tip-row{display:flex;gap:7px;padding:7px 9px;border:1px solid var(--line);border-radius:12px;background:rgba(219,230,246,.02);animation:rise .5s cubic-bezier(.2,.7,.3,1) both;transition:border-color .25s ease,background .25s ease,transform .25s ease}
-  .tip-row:nth-child(2){animation-delay:.06s}
-  .tip-row:nth-child(3){animation-delay:.12s}
-  .tip-row:hover{border-color:var(--glass-line);background:rgba(165,180,252,.06);transform:translateX(2px)}
-  .tip-row i{font-family:var(--mono);font-size:10.5px;line-height:1.4;color:var(--violet-2);letter-spacing:.04em;font-style:normal;margin-top:1px;flex:none}
-  .tip-row b{display:block;font-size:13px;font-weight:500;line-height:1.35;color:#dfe8f5}
-  .tip-row p{font-size:12px;line-height:1.5;color:var(--mute);margin-top:2px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-  .terms{display:flex;flex-wrap:wrap;gap:5px}
-  .terms span{
-    font-size:12px;padding:2px 9px;border-radius:var(--pill);border:1px solid var(--line);
-    color:var(--dim);background:rgba(219,230,246,.03);white-space:nowrap;
-  }
-  .terms span i{font-style:normal;color:var(--violet-2);margin:0 3px}
-
-  .console{
-    display:flex;flex-direction:column;min-height:0;height:100%;
-    overflow:hidden;border-radius:22px;
-    border:1px solid rgba(224,231,255,.18);
-    background:linear-gradient(180deg,rgba(26,35,48,.62),rgba(11,16,23,.52));
-    -webkit-backdrop-filter:blur(28px) saturate(170%);
-    backdrop-filter:blur(28px) saturate(170%);
-    box-shadow:0 30px 80px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.14),0 0 44px rgba(99,102,241,.10);
-    animation:consoleGlow 8s ease-in-out infinite;
-  }
-  .console-head{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 20px;border-bottom:1px solid var(--line)}
-  .console-title{display:flex;align-items:center;gap:11px;min-width:0}
-  .console-title .pip{width:7px;height:7px;border-radius:50%;background:var(--violet-2);box-shadow:0 0 12px var(--violet-2);animation:blink 2.6s infinite;flex:none}
-  .console-title b{font-size:15.5px;font-weight:500;letter-spacing:.01em;display:block;line-height:1.2}
-  .console-title small{display:block;font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:var(--mute);text-transform:uppercase;margin-top:2px}
-  .console-tools{display:flex;align-items:center;gap:8px}
-  .chip-static{
-    font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--violet-3);
-    border:1px solid rgba(165,180,252,.3);background:rgba(165,180,252,.09);border-radius:var(--pill);padding:5px 11px;white-space:nowrap;
-  }
-
-  .chat-log{flex:1;min-height:0;overflow-y:auto;padding:24px;display:flex;flex-direction:column;gap:22px;scroll-behavior:smooth}
-  .empty{margin:auto;width:100%;max-width:540px;text-align:center}
-  .empty-mark{width:54px;height:54px;margin:0 auto 12px;position:relative;display:grid;place-items:center}
-  .empty-mark::before{content:'';position:absolute;inset:-12px;border-radius:50%;background:radial-gradient(circle,rgba(165,180,252,.24),transparent 68%);filter:blur(8px);animation:haloPulse 4.2s ease-in-out infinite}
-  .empty-mark .mark{width:52px;height:52px;position:relative;z-index:1;animation:breathe 5.5s ease-in-out infinite}
-  .empty h3{font-size:28px;letter-spacing:-.03em;color:#f0f5fd}
-  .empty > p{margin-top:7px;font-size:14px;line-height:1.6;color:var(--mute)}
-  .empty > p b{color:var(--violet-3);font-family:var(--mono);font-size:13px}
-  .empty-list{margin-top:16px;border-top:1px solid var(--line);text-align:left}
-  .empty-list button{
-    display:flex;align-items:center;gap:12px;width:100%;padding:9px 4px;border:0;border-bottom:1px solid var(--line);
-    background:transparent;cursor:pointer;text-align:left;transition:.2s;
-  }
-  .empty-list button:hover{padding-left:10px;background:linear-gradient(90deg,rgba(165,180,252,.07),transparent)}
-  .empty-list i{font-family:var(--mono);font-size:11px;font-style:normal;color:var(--mute);letter-spacing:.04em;flex:none;width:20px}
-  .empty-list span{flex:1;min-width:0}
-  .empty-list b{display:block;font-size:15px;font-weight:500;color:#e2ebf7;transition:.2s}
-  .empty-list small{display:block;font-size:12.5px;color:var(--mute);margin-top:2px}
-  .empty-list em{font-style:normal;color:var(--mute);transition:.2s;font-size:15px}
-  .empty-list button:hover b{color:#fff}
-  .empty-list button:hover em{color:var(--violet-2);transform:translateX(3px)}
-
-  .msg{display:flex;gap:11px;max-width:92%;animation:rise .34s cubic-bezier(.2,.7,.3,1)}
-  .msg.user{align-self:flex-end;flex-direction:row-reverse}
-  .msg .avatar{
-    width:28px;height:28px;flex:none;margin-top:2px;border-radius:9px;display:grid;place-items:center;
-    border:1px solid var(--line-2);background:rgba(219,230,246,.04);
-  }
-  .msg .avatar .mark{width:15px;height:15px;opacity:.85}
-  .msg.user .avatar{color:var(--mute);font-family:var(--mono);font-size:10px;letter-spacing:.02em}
-  .stack{min-width:0;display:flex;flex-direction:column;gap:7px}
-  .msg.user .stack{align-items:flex-end}
-  .chat-expanded .msg{max-width:100%}
-  .chat-expanded .msg.bot .stack{flex:1}
-  .bubble{padding:13px 16px;border-radius:16px;font-size:15px;line-height:1.7;word-break:break-word}
-  .msg.bot .bubble{
-    background:linear-gradient(150deg,rgba(214,219,254,.085),rgba(214,219,254,.035));border:1px solid var(--glass-line);border-top-left-radius:5px;color:#dce5f2;
-    -webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 10px 30px rgba(0,0,0,.14);
-  }
-  .msg.user .bubble{
-    background:linear-gradient(135deg,rgba(99,102,241,.34),rgba(99,102,241,.18));
-    border:1px solid rgba(165,180,252,.38);border-top-right-radius:5px;color:#eff6ff;
-    -webkit-backdrop-filter:blur(12px) saturate(150%);backdrop-filter:blur(12px) saturate(150%);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 12px 32px rgba(99,102,241,.14);
-  }
-  .bubble p{margin:0 0 9px}
-  .bubble p:last-child{margin-bottom:0}
-  .bubble strong{color:#fff;font-weight:600}
-  .bubble code{font-family:var(--mono);font-size:13px;color:var(--violet-3);background:rgba(165,180,252,.11);border:1px solid rgba(165,180,252,.2);border-radius:4px;padding:1px 5px}
   .md-h{margin:12px 0 6px;font-size:14px;font-weight:600;letter-spacing:.02em;color:#e9f2ff}
   .md-list{margin:4px 0 9px;padding-left:18px}
   .md-list li{margin:3px 0}
@@ -364,79 +239,6 @@
     color:var(--violet-3);background:rgba(165,180,252,.08);border:1px solid rgba(165,180,252,.18);
     white-space:nowrap;max-width:min(100%,320px);overflow:hidden;text-overflow:ellipsis;vertical-align:text-bottom;
   }
-  .msg-meta{display:flex;flex-wrap:wrap;gap:12px;font-family:var(--mono);font-size:11px;letter-spacing:.04em;color:var(--mute)}
-  .msg-meta .ok{color:var(--violet-3)}
-  .cite-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-  .cite-label{font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--mute);text-transform:uppercase}
-  .cite-chip{
-    display:inline-flex;align-items:center;gap:7px;max-width:280px;padding:4px 9px;border-radius:var(--pill);
-    border:1px solid var(--line-2);background:rgba(219,230,246,.03);color:var(--dim);
-    font-family:var(--mono);font-size:11.5px;cursor:pointer;transition:.2s;
-  }
-  .cite-chip:hover{border-color:var(--violet-2);background:rgba(165,180,252,.12);color:#fff}
-  .cite-chip .hash{color:var(--violet-2);flex:none}
-  .cite-file{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .cite-loc{color:var(--mute);flex:none}
-  .cite-more{font-family:var(--mono);font-size:11.5px;color:var(--mute)}
-  .bubble.thinking{min-width:300px}
-  .bubble.streaming{min-height:24px}
-  .bubble.streaming::after{content:'';display:inline-block;width:7px;height:14px;margin-left:3px;vertical-align:-2px;border-radius:2px;
-    background:var(--violet-2);box-shadow:0 0 12px rgba(165,180,252,.85);animation:blink .8s steps(1) infinite}
-  .think-head{display:flex;align-items:center;gap:10px;font-size:14px;color:#d8e4f5}
-  .think-time{margin-left:auto;font-family:var(--mono);font-size:11.5px;color:var(--mute)}
-  .spinner{width:13px;height:13px;flex:none;border-radius:50%;border:1.5px solid rgba(165,180,252,.25);border-top-color:var(--violet-2);animation:spin .8s linear infinite}
-  .phases{display:flex;flex-direction:column;gap:7px;margin-top:12px;padding-top:11px;border-top:1px solid var(--line)}
-  .phase{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--mute);transition:.2s}
-  .phase i{width:5px;height:5px;flex:none;border-radius:50%;background:rgba(219,230,246,.22)}
-  .phase.running{color:var(--violet-3)}
-  .phase.running i{background:var(--violet-2);box-shadow:0 0 10px var(--violet-2);animation:blink 1.3s infinite}
-  .phase.done{color:var(--dim)}
-  .phase.done i{background:var(--violet-2)}
-  .bubble.error-bubble{border-color:rgba(255,111,145,.34);background:rgba(255,111,145,.07)}
-  .bubble.error-bubble b{color:#ffadbf;font-size:14px}
-  .bubble.error-bubble p{font-size:13px;color:#d8b6c0;margin-top:5px}
-
-  .composer{padding:12px 16px 11px;border-top:1px solid var(--glass-line);background:linear-gradient(180deg,rgba(10,15,22,.34),rgba(10,15,22,.56));-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
-  .quick-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:9px}
-  .quick-chip{
-    padding:5px 12px;border-radius:var(--pill);border:1px solid var(--line);background:rgba(219,230,246,.03);
-    color:var(--mute);font-size:12px;cursor:pointer;transition:.2s;
-  }
-  .quick-chip:hover{color:#fff;border-color:var(--violet-2);background:rgba(165,180,252,.1)}
-  .composer-bar{
-    display:flex;align-items:flex-end;gap:10px;padding:7px 7px 7px 18px;border-radius:26px;
-    border:1px solid var(--glass-line);
-    background:linear-gradient(135deg,rgba(28,38,52,.55),rgba(11,16,24,.42));
-    -webkit-backdrop-filter:blur(20px) saturate(175%);backdrop-filter:blur(20px) saturate(175%);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.12);transition:.24s;
-  }
-  .composer-bar:focus-within{border-color:rgba(165,180,252,.55);box-shadow:0 0 0 3px rgba(99,102,241,.14),inset 0 1px 0 rgba(255,255,255,.18),0 10px 34px rgba(99,102,241,.16)}
-  #chatInput{
-    flex:1;min-width:0;max-height:132px;padding:8px 0;border:0;outline:0;resize:none;
-    background:transparent;color:var(--text);font:inherit;font-size:15px;line-height:1.6;
-  }
-  #chatInput::placeholder{color:#576374}
-  .send-btn{
-    width:38px;height:38px;flex:none;display:grid;place-items:center;border-radius:50%;color:#f4f9ff;cursor:pointer;transition:.22s;
-    border:1px solid rgba(199,210,254,.5);
-    background:linear-gradient(140deg,rgba(129,140,248,.78),rgba(99,102,241,.5));
-    -webkit-backdrop-filter:blur(14px) saturate(170%);backdrop-filter:blur(14px) saturate(170%);
-    box-shadow:0 6px 20px rgba(99,102,241,.4),inset 0 1px 0 rgba(255,255,255,.4);
-  }
-  .send-btn svg{width:16px;height:16px}
-  .send-btn:hover:not(:disabled){background:linear-gradient(140deg,rgba(165,180,252,.9),rgba(129,140,248,.6));border-color:rgba(224,231,255,.7);transform:scale(1.06)}
-  .send-btn:disabled{opacity:.35;cursor:not-allowed;box-shadow:none}
-  .send-btn.stopping{background:#eef4fc;color:#12171f;box-shadow:0 6px 20px rgba(219,230,246,.22)}
-  .composer-foot{display:flex;justify-content:space-between;gap:12px;margin-top:8px;font-family:var(--mono);font-size:11px;color:#626e80}
-  .composer-foot kbd{font-family:var(--mono);font-size:10.5px;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--dim)}
-
-  /* ---------------- 首屏（对话视图）字号加强：仅作用于首页，避免影响其他视图 ---------------- */
-  #view-chat .eyebrow{font-size:11px;letter-spacing:.2em}
-  #view-chat .label b{font-size:11.5px;letter-spacing:.16em}
-  #view-chat .label span{font-size:12.5px}
-  #view-chat .label{margin-bottom:6px}
-  #view-chat .label.mt{margin-top:10px}
-
   /* ---------------- 视图头 ---------------- */
   .view-head{display:flex;align-items:flex-end;justify-content:space-between;gap:26px;margin-bottom:24px;flex-wrap:wrap}
   .view-head h1{font-size:clamp(30px,3.2vw,46px);letter-spacing:-.04em;margin:14px 0 0;color:#f0f5fd}
@@ -789,9 +591,6 @@
   .dropzone{transition:transform .25s ease,border-color .25s ease,background .25s ease,box-shadow .25s ease}
   .dropzone:hover,.dropzone.drag{transform:translateY(-2px);box-shadow:0 24px 60px rgba(99,102,241,.14)}
 
-  /* 对话消息 */
-  .msg{animation:msgIn .42s cubic-bezier(.2,.8,.2,1)}
-
   /* 表格行 */
   .data-table tbody tr{animation:rowIn .4s cubic-bezier(.2,.8,.2,1) both}
   .data-table tbody tr:nth-child(2){animation-delay:.035s}
@@ -808,10 +607,6 @@
   .detail-panel{animation:detailIn .32s ease both}
 
   /* ---------------- 回答文字与配色增强 ---------------- */
-  .msg.bot .bubble{font-size:15px;line-height:1.75;color:#dfe9f7}
-  .msg.bot .bubble p{margin:0 0 10px}
-  .msg.bot .bubble strong{color:#fff;font-weight:600;text-shadow:0 0 16px rgba(165,180,252,.3)}
-  .msg.bot .bubble .num{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:.95em;color:#a5b4fc;letter-spacing:-.01em}
   .md-h{display:flex;align-items:center;gap:8px;margin:15px 0 8px;font-size:14.5px;color:#f0f7ff}
   .md-h::before{content:'';width:3px;height:14px;border-radius:2px;background:linear-gradient(180deg,var(--violet-2),#4f46e5);box-shadow:0 0 10px rgba(165,180,252,.65)}
   .md-list{margin:5px 0 10px}
@@ -843,7 +638,6 @@
 
   /* ---------------- 响应式 ---------------- */
   @media (max-width:1280px){
-    .chat-layout{--intro-column:minmax(320px,.88fr);gap:20px}
     .inquiry-grid{grid-template-columns:1fr}
   }
   @media (max-width:1020px){
@@ -855,12 +649,6 @@
     .top-actions{margin-left:auto}
     .brand-text small{display:none}
     main{padding-top:18px;padding-bottom:30px}
-    .chat-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:18px;height:auto;min-height:0;max-height:none}
-    .chat-expanded .chat-layout{grid-template-rows:auto minmax(0,0fr)}
-    .intro{order:2;padding:0;overflow:hidden}
-    .console{order:1;position:static;height:min(74vh,700px);max-height:none;min-height:480px}
-    .intro h1{font-size:clamp(30px,7vw,40px)}
-    .intro .lede{max-width:none;font-size:14px;line-height:1.6}
     .stat-strip{margin-bottom:18px}
     .steps{overflow-x:auto;border-bottom:0}
     .step{min-width:190px}
@@ -870,57 +658,35 @@
   /* 矮屏（笔记本常见 768~860 高）进一步收紧，保证首屏完整 */
   @media (min-width:1021px) and (max-height:860px){
     main{padding-top:16px;padding-bottom:16px}
-    .chat-layout{height:calc(100vh - 146px);min-height:470px}
-    .intro h1{font-size:clamp(28px,2.8vw,42px)}
-    .intro .lede{margin-top:8px}
-    .intro-actions{margin-top:12px}
-    .stat-row{margin-top:12px;padding-top:8px}
-    .signal{margin-top:10px}
-    .intro-divider{margin:6px 0 4px}
-    .label.mt{margin-top:10px}
-    .tips{gap:6px}
-    .tip-row{padding:6px 8px}
-    .console-head{padding:12px 18px}
-    .chat-log{padding:18px}
   }
   /* 极矮屏：让出页脚空间，优先保证首屏内容 */
   @media (min-width:1021px) and (max-height:760px){
     .foot{display:none}
-    .chat-layout{height:calc(100vh - 100px)}
-    .intro h1{font-size:clamp(26px,2.6vw,36px)}
-    .signal-list{gap:3px}
-    .signal{margin-top:8px}
-    .intro-divider{margin:4px 0 3px}
-    .tips{gap:5px}
-    .tip-row{padding:5px 8px}
-    .tip-row p{line-height:1.45}
-    #view-chat .label{margin-bottom:5px}
   }
   @media (max-width:720px){
     .stat-cell{min-width:50%;padding:13px 12px}
     .stat-cell:nth-child(odd){border-left:0;padding-left:0}
-    .stat-row{margin-top:20px;padding-top:14px}
-    .stat b{font-size:22px}
-    .empty-list button{padding:11px 2px}
     .composer-foot span:last-child{display:none}
     .view-head h1{font-size:clamp(27px,8vw,34px)}
     .detail-panel{grid-template-columns:1fr}
     .detail-item.wide{grid-column:auto}
-    .brand-text b{font-size:13px}
+    .brand-text b{font-size:16px}
   }
 </style>
+<link rel="stylesheet" href="/static/chat.css">
 </head>
 <body>
 <div class="veil" aria-hidden="true"><div class="veil-grid"></div></div>
 
 <header class="topbar">
   <div class="pillbar">
-    <button type="button" class="brand" data-view="chat" aria-label="返回对话查询">
+    <button type="button" class="brand" data-view="chat" aria-label="COMAU QUOTEINTEL 报价决策中枢，返回对话查询">
       <span class="brand-mark mark" aria-hidden="true"></span>
+      <span class="brand-word mark-word" aria-hidden="true"></span>
       <span class="brand-sep" aria-hidden="true"></span>
       <span class="brand-text">
         <b>QUOTE<span>INTEL</span></b>
-        <small>comau 报价决策中枢</small>
+        <small>报价决策中枢</small>
       </span>
     </button>
 
@@ -931,7 +697,7 @@
     </nav>
 
     <div class="top-actions">
-      <span class="status" id="sysPill"><i></i><span id="sysText">连接中</span></span>
+      <span id="maskLabel" hidden>已脱敏</span><span class="status" id="sysPill"><i></i><span id="sysText">连接中</span></span>
       <button type="button" class="btn btn-ghost sm" id="helpBtn">使用说明</button>
     </div>
   </div>
@@ -940,99 +706,65 @@
 <main>
   <!-- ============ 对话查询 ============ -->
   <section class="view active" id="view-chat">
-    <div class="chat-layout">
-      <aside class="intro">
-        <span class="eyebrow">quote intelligence · local knowledge base</span>
-        <h1>把历史报价<br>问成<em>一句话</em><span class="stop">.</span></h1>
-        <p class="lede">基于本地报价知识库，用自然语言提问，答案带来源文件与位置。</p>
-
-        <div class="intro-actions">
-          <button type="button" class="btn btn-primary" id="heroAsk">
-            开始提问
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-          </button>
-          <button type="button" class="btn btn-ghost" data-view="inquiry">上传清单匹配</button>
-        </div>
-
-        <div class="stat-row">
-          <div class="stat"><b id="heroProjects">0</b><span>历史项目</span></div>
-          <div class="stat"><b id="heroSuppliers">0</b><span>供应商</span></div>
-        </div>
-
-        <div class="signal">
-          <div class="signal-head"><span>品类覆盖</span><span>条目</span></div>
-          <div class="signal-list" id="heroCats">
-            <div class="signal-item"><span class="n">加载中…</span><span class="signal-track"></span><span class="c">—</span></div>
-          </div>
-        </div>
-
-        <div class="intro-divider"></div>
-        <div class="label"><b>提问技巧</b><span>三步问清楚</span></div>
-        <div class="tips">
-          <div class="tip-row"><i>01</i><div><b>带上项目与品类</b><p>如「BE22 七轴」「Tesla 吊具」，检索范围更聚焦。</p></div></div>
-          <div class="tip-row"><i>02</i><div><b>明确想要的结果</b><p>对比 / 最低价 / 报价次数 / 价格区间，一句话说清。</p></div></div>
-          <div class="tip-row"><i>03</i><div><b>关注溯源标签</b><p>每个价格都标注来源文件，点击可直接打开源文件。</p></div></div>
-        </div>
-
-        <div class="label mt"><b>术语映射</b><span>自动归一</span></div>
-        <div class="terms">
-          <span>七轴<i>→</i>7-Axis</span>
-          <span>滚床<i>→</i>Roller bed</span>
-          <span>涂胶<i>→</i>Sealing</span>
-          <span>打码<i>→</i>Marking</span>
-          <span>换枪盘<i>→</i>Tool Changer</span>
-          <span>修磨器<i>→</i>Tip Dresser</span>
-          <span>吊具<i>→</i>Hoist</span>
-        </div>
-      </aside>
-
-      <section class="console">
-        <header class="console-head">
-          <div class="console-title">
-            <span class="pip" aria-hidden="true"></span>
-            <div><b>报价分析终端</b><small>rag · 溯源可查 · 本地知识库</small></div>
-          </div>
-          <div class="console-tools">
-            <span class="chip-static">AI 智能解析</span>
-            <button type="button" class="icon-btn" id="clearChat" title="清空会话" aria-label="清空会话">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>
-            </button>
-          </div>
-        </header>
-
-        <div class="chat-log" id="chatLog">
-          <div class="empty" id="chatEmpty">
-            <div class="empty-mark"><span class="mark" aria-hidden="true"></span></div>
-            <h3>向报价知识库提问</h3>
-            <p>描述品类、项目或供应商即可，问题越具体，命中越准确。</p>
-            <div class="empty-list">
-              <button type="button" data-q="涂胶（Sealing）各家供应商报价对比？"><i>01</i><span><b>涂胶各家报价对比？</b><small>多供应商横向比较</small></span><em>→</em></button>
-              <button type="button" data-q="滚床（Roller bed）历史最低价是多少？"><i>02</i><span><b>滚床最低价是多少？</b><small>极值与中位数统计</small></span><em>→</em></button>
-              <button type="button" data-q="工具刀具（Tooling）报过几次价？"><i>03</i><span><b>工具刀具报过几次价？</b><small>品类报价记录统计</small></span><em>→</em></button>
-              <button type="button" data-q="焊枪（Welding Gun）供应商报价区间？"><i>04</i><span><b>焊枪价格区间？</b><small>品类价格分布</small></span><em>→</em></button>
-            </div>
-          </div>
-        </div>
-
-        <div class="composer">
-          <div class="quick-chips">
-            <button type="button" class="quick-chip" data-q="7-Axis 历史最低价是多少？">7-Axis 最低价</button>
-            <button type="button" class="quick-chip" data-q="协作机器人（Cobot）报价情况？">协作机器人报价</button>
-            <button type="button" class="quick-chip" data-q="碳纤维（Carbon fiber）报价情况？">碳纤维报价</button>
-          </div>
-          <div class="composer-bar">
-            <textarea id="chatInput" rows="1" placeholder="例如：涂胶各家报价对比？" aria-label="输入问题"></textarea>
-            <button type="button" class="send-btn" id="sendBtn" aria-label="发送问题">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
-            </button>
-          </div>
-          <div class="composer-foot">
-            <span><kbd>Enter</kbd> 发送 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 换行</span>
-            <span>答案均标注来源 · 建议价需人工确认</span>
-          </div>
-        </div>
-      </section>
+    <div class="qi-surface story"><div class="qi-app">
+  <div class="qi-content">
+   <section class="qi-overview" aria-label="知识库范围">
+    <div class="qi-story">
+     <h2>把历史报价<br>问成<em>一句话<span>.</span></em></h2>
+     <button data-act="library"><i data-lucide="database"></i>历史报价与 SAP 采购订单<i data-lucide="chevron-right"></i></button>
     </div>
+    <div class="qi-projects">
+     <div class="qi-between"><h3>项目范围</h3><button class="qi-link" data-act="more" aria-expanded="false">更多项目<i data-lucide="chevron-down"></i></button></div>
+     <div class="qiref-projs"></div>
+    </div>
+    <div class="qi-cats">
+     <div class="qi-between"><h3>品类覆盖</h3><span>全库记录数</span></div>
+     <div class="qiref-categories"></div>
+    </div>
+    <div class="qi-terms">
+     <div class="qi-between"><h3>术语映射</h3><span>自动归一</span></div>
+     <div class="qiref-terms"></div>
+    </div>
+
+   </section>
+   <div class="qi-rail">
+    <button data-act="home" aria-label="展开知识库，更改查询范围"><i data-lucide="panel-left-open"></i><span>概览</span></button>
+    <button data-act="fresh" aria-label="新建查询"><i data-lucide="square-pen"></i><span>新建</span></button>
+    <button data-act="past" aria-label="本次查询记录"><i data-lucide="history"></i><span>记录</span></button>
+   </div>
+   <div class="qi-panel">
+    <div class="qi-landing">
+     <div class="qi-tech"><span><i data-lucide="sparkles"></i>AI 智能解析</span><span>RAG · 溯源可查 · 本地知识库</span></div>
+     <div class="qi-art" aria-hidden="true"><canvas></canvas><div class="qi-gem"><span class="mark" aria-hidden="true"></span></div></div>
+     <h2>向报价知识库提问</h2>
+     <p>基于本地报价知识库，用自然语言提问，答案带来源文件与位置。</p>
+    </div>
+    <div class="qiref-response"></div>
+
+    <div class="qi-entry">
+     <div class="qi-input">
+      <textarea class="qiref-question" rows="1" placeholder="例如，七轴各家报价对比？" aria-label="输入报价问题"></textarea>
+      <div class="qi-between">
+       <div class="qiref-conditions"></div>
+       <button data-act="send" class="qi-send" aria-label="发送问题"><i data-lucide="arrow-up"></i></button>
+      </div>
+     </div>
+
+    </div>
+    <section class="qi-suggest" aria-label="示例问题">
+     <div class="qi-between qi-asktips"><button class="qi-tip" data-act="tips"><strong>三步问清楚</strong><span>选项目与品类</span><i data-lucide="chevron-right"></i><span>问价格</span><i data-lucide="chevron-right"></i><span>查来源</span></button><button data-act="recent" class="qi-link" hidden>返回上次回答<i data-lucide="arrow-right"></i></button></div>
+     <div class="qiref-examples"></div>
+    </section>
+   </div>
+  </div>
+  <div class="qi-dialog" hidden>
+   <div role="dialog" aria-modal="true" aria-label="报价系统说明">
+    <div class="qi-between"><h3 class="qiref-caption"></h3><button data-act="close" aria-label="关闭窗口"><i data-lucide="x"></i></button></div>
+    <div class="qiref-extra"></div>
+   </div>
+  </div>
+ </div>
+</div>
   </section>
 
   <!-- ============ 清单匹配 ============ -->
@@ -1178,7 +910,7 @@
     </div>
 
     <div class="stat-strip">
-      <div class="stat-cell"><span>历史项目</span><b id="dProjects">0</b><small>跨项目历史报价</small></div>
+      <div class="stat-cell"><span>项目与 WBS 前缀</span><b id="dProjects">0</b><small>报价与 SAP 查询范围</small></div>
       <div class="stat-cell"><span>已入库文件</span><b id="dFiles">0</b><small>邮件 / 表格 / PDF / 图片</small></div>
       <div class="stat-cell accent"><span>报价条目</span><b id="dItems">0</b><small>标准化报价明细</small></div>
     </div>
@@ -1202,7 +934,7 @@
   <span class="sep" aria-hidden="true"></span>
   <span>quote intel · 报价决策中枢</span>
   <span class="sep hide-sm" aria-hidden="true"></span>
-  <span class="hide-sm">本地知识库 · 数据不出本机</span>
+  <span class="hide-sm">本地知识库 · 报价可追溯</span>
   <span class="grow"></span>
   <span>v0.1</span>
 </footer>
@@ -1219,15 +951,15 @@
     <button type="button" class="icon-btn" id="helpClose" aria-label="关闭使用说明">×</button>
   </div>
   <div class="drawer-body">
-    <p class="drawer-intro">三个工作台共享同一个本地报价知识库，所有结果都能追溯到原始文件。点击下方示例可直接开始提问。</p>
+    <p class="drawer-intro">三个工作台共享同一个本地报价知识库，有来源的报价可逐笔核对。点击下方示例可直接开始提问。</p>
 
     <div class="guide">
       <div class="guide-head"><span class="guide-no">01</span><h4>对话查询</h4></div>
-      <p>像询问同事一样描述需求，系统会自动解析品类、供应商、项目与时间范围，并基于库内数据回答。</p>
+      <p>可先选项目和品类，再点示例直接查，或像询问同事一样描述需求，系统会自动解析品类、供应商、项目与时间范围，并基于库内数据回答。</p>
       <ul>
         <li>支持报价对比、最低价、报价次数、价格区间等问题</li>
         <li>口语词自动映射到标准品类，如「七轴」→ 7-Axis</li>
-        <li>点击答案下方的溯源标签，可查看源文件与具体位置</li>
+        <li>点击金额或来源核对原文，按 Esc 收起凭证。脱敏时只显示记录摘要</li>
       </ul>
       <div class="samples">
         <button type="button" data-q="涂胶（Sealing）各家供应商报价对比？">涂胶各家报价对比？</button>
@@ -1268,10 +1000,11 @@
   </div>
 </aside>
 
-<!-- 溯源：点击来源标签经 /api/source 直接打开源文件（浏览器内联预览 PDF/图片，其余下载） -->
+<!-- 溯源：凭证面板经 /api/source 打开源文件（浏览器内联预览 PDF/图片，其余下载） -->
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
+<script src="/static/chat.js"></script>
 <script>
 (function(){
   'use strict';
@@ -1299,7 +1032,7 @@
   ];
 
   const state = {
-    view:'chat', busy:false, controller:null, file:null, uploading:false,
+    view:'chat', file:null, uploading:false,
     batch:null, results:[], tierFilter:'全部', resultQuery:'',
     files:[], meta:null, itemTotal:0,
     dataQuery:''
@@ -1366,18 +1099,13 @@
   }
 
   /* ---------- 视图 ---------- */
-  function switchView(view, options) {
-    const opts = options || {};
+  function switchView(view) {
     if (!['chat','inquiry','data'].includes(view)) view = 'chat';
     state.view = view;
     $$('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + view));
     if (location.hash !== '#' + view) history.replaceState(null, '', '#' + view);
     if (view === 'data') renderData();
-    if (view === 'chat' && opts.focus !== false && $('#view-chat').classList.contains('chat-expanded')) {
-      const input = $('#chatInput');
-      if (input) setTimeout(() => input.focus({preventScroll:true}), 80);
-    }
     if (!REDUCED) window.scrollTo({top:0, behavior:'smooth'});
   }
 
@@ -1391,27 +1119,11 @@
   }
 
   /* 表格「来源」单元格 → 溯源角标：与下方 citations 顺序一一对应 */
-  function clipName(name, n) {
-    name = String(name || '');
-    return name.length <= n ? name : name.slice(0, n - 1).trimEnd() + '…';
-  }
-
   function citeIndexOf(rawCell, cites) {
-    const t = String(rawCell || '')
-      .replace(/^\[?来源[:：]\s*/, '').replace(/\]$/, '')
-      .replace(/\s+/g, ' ').trim().toLowerCase();
-    if (!t || !cites || !cites.length) return -1;
-    for (let i = 0; i < cites.length; i++) {
-      const modelText = String(cites[i].model_citation || '').replace(/^\[来源[:：]\s*/, '').replace(/\]$/, '')
-        .replace(/\s+/g, ' ').trim().toLowerCase();
-      if (t === modelText) return i;
-      const name = basename(cites[i].source_path || '').toLowerCase();
-      const loc = String(cites[i].source_location || '').toLowerCase().trim();
-      if ((name + (loc ? ' ' + loc : '')).trim() === t) return i;
-      const key = clipName(name, 24).toLowerCase().replace(/…$/, '');
-      if (key && t.startsWith(key) && (!loc || t.endsWith(loc))) return i;
-    }
-    return -1;
+    const normalize = s => String(s || '').trim().replace(/^\[?来源[:：]\s*/, '').replace(/\]$/, '').replace(/\s+/g, ' ').trim();
+    const matches = cites.map(c => normalize(esc(c.model_citation)));
+    const label = normalize(rawCell);
+    return label && matches.indexOf(label) === matches.lastIndexOf(label) ? matches.indexOf(label) : -1;
   }
 
   function renderAnswer(raw, cites) {
@@ -1453,18 +1165,15 @@
           if (cls[n] === 'col-src') {
             const idx = citeIndexOf(v, cites);
             if (idx >= 0) {
-              const cite = cites[idx];
-              const tip = (cite.source_path || '') +
-                (cite.source_location ? ' · ' + cite.source_location : '');
-              return '<td class="col-src"><button type="button" class="cite-ref" data-cite="' +
-                encodeURIComponent(JSON.stringify(cite)) + '" title="' + esc(tip) +
-                '（点击打开源文件）">' + (idx + 1) + '</button></td>';
+              return '<td class="col-src"><button class="cite-ref" data-src="' + idx +
+                '" aria-label="核对来源 ' + (idx + 1) + '">[' + (idx + 1) + ']</button></td>';
             }
           }
           let inner = inlineFmt(v);
           if (cls[n] === 'col-status') {
             const t = String(v || '');
-            const st = /无|缺|未|失|否|^0$/.test(t) ? 'bad'
+            const st = /成交价/.test(t) ? 'ok' : /预估价/.test(t) ? 'wait' : /未标注/.test(t) ? ''
+              : /无|缺|未|失|否|^0$/.test(t) ? 'bad'
               : (/待|询|pending/i.test(t) ? 'wait'
               : (/有|在|匹|可|是|ok|✓/i.test(t) ? 'ok' : ''));
             if (st) inner = '<span class="st st-' + st + '">' + inner + '</span>';
@@ -1507,103 +1216,14 @@
       while (i < lines.length && lines[i].trim() && !/^\s*(#{1,4})\s+/.test(lines[i]) &&
              !/^\s*[-*•]\s+/.test(lines[i]) && !/^\s*\d+[.、)]\s+/.test(lines[i]) &&
              !lines[i].includes('|')) {
+        if (para.length && /^统计[:：]/.test(lines[i])) break;
         para.push(lines[i]);
         i++;
       }
-      if (para.length) out.push('<p>' + inlineFmt(para.join('<br>')) + '</p>');
+      if (para.length) out.push((/^统计[:：]/.test(para[0]) ? '<p class="qi-meta">' : '<p>') + inlineFmt(para.join('<br>')) + '</p>');
       else { out.push('<p>' + inlineFmt(line) + '</p>'); i++; }
     }
     return out.join('');
-  }
-
-  function citesHTML(cites) {
-    if (!cites || !cites.length) return '';
-    const chips = cites.slice(0, 8).map((c, n) =>
-      '<button type="button" class="cite-chip" data-cite="' + encodeURIComponent(JSON.stringify(c)) +
-        '" title="' + esc((c.source_path || '') + (c.source_location ? ' · ' + c.source_location : '') +
-        '（点击打开源文件）') + '">' +
-        '<span class="hash">' + (n + 1) + '</span>' +
-        '<span class="cite-file">' + esc(basename(c.source_path)) + '</span>' +
-        '<span class="cite-loc">' + esc(c.source_location || '') + '</span>' +
-      '</button>'
-    ).join('');
-    const more = cites.length > 8 ? '<span class="cite-more">+' + (cites.length - 8) + '</span>' : '';
-    return '<div class="cite-row"><span class="cite-label">溯源</span>' + chips + more + '</div>';
-  }
-
-  /* ---------- 对话 ---------- */
-  function setChatExpanded(expanded) {
-    $('#view-chat').classList.toggle('chat-expanded', expanded);
-    $('#view-chat .intro').inert = expanded;
-  }
-
-  function emptyStateHTML() {
-    return '<div class="empty" id="chatEmpty">' +
-      '<div class="empty-mark"><span class="mark" aria-hidden="true"></span></div>' +
-      '<h3>向报价知识库提问</h3>' +
-      '<p>描述品类、项目或供应商即可，问题越具体，命中越准确。</p>' +
-      '<div class="empty-list">' +
-        '<button type="button" data-q="涂胶（Sealing）各家供应商报价对比？"><i>01</i><span><b>涂胶各家报价对比？</b><small>多供应商横向比较</small></span><em>→</em></button>' +
-        '<button type="button" data-q="滚床（Roller bed）历史最低价是多少？"><i>02</i><span><b>滚床最低价是多少？</b><small>极值与中位数统计</small></span><em>→</em></button>' +
-        '<button type="button" data-q="工具刀具（Tooling）报过几次价？"><i>03</i><span><b>工具刀具报过几次价？</b><small>品类报价记录统计</small></span><em>→</em></button>' +
-        '<button type="button" data-q="焊枪（Welding Gun）供应商报价区间？"><i>04</i><span><b>焊枪价格区间？</b><small>品类价格分布</small></span><em>→</em></button>' +
-      '</div>' +
-    '</div>';
-  }
-
-  function scrollLog() {
-    const log = $('#chatLog');
-    if (log) log.scrollTop = log.scrollHeight;
-  }
-
-  function appendUser(question) {
-    const el = document.createElement('div');
-    el.className = 'msg user';
-    el.innerHTML = '<div class="avatar">YOU</div><div class="stack"><div class="bubble">' + esc(question) + '</div></div>';
-    $('#chatLog').appendChild(el);
-  }
-
-  function appendThinking() {
-    const el = document.createElement('div');
-    el.className = 'msg bot';
-    el.innerHTML = '<div class="avatar"><span class="mark" aria-hidden="true"></span></div><div class="stack"><div class="bubble thinking">' +
-      '<div class="think-head"><span class="spinner"></span><span>正在分析你的问题</span><span class="think-time">0.0s</span></div>' +
-      '<div class="phases">' +
-        '<div class="phase running"><i></i>解析查询意图</div>' +
-        '<div class="phase"><i></i>检索报价知识库</div>' +
-        '<div class="phase"><i></i>生成溯源回答</div>' +
-      '</div></div></div>';
-    $('#chatLog').appendChild(el);
-    const phases = $$('.phase', el);
-    const timeEl = $('.think-time', el);
-    const t0 = performance.now();
-    let last = -1;
-    const timer = setInterval(() => {
-      const s = (performance.now() - t0) / 1000;
-      timeEl.textContent = s.toFixed(1) + 's';
-      const idx = s < 1.3 ? 0 : (s < 3.2 ? 1 : 2);
-      if (idx !== last) {
-        last = idx;
-        phases.forEach((p, n) => {
-          p.classList.toggle('running', n === idx);
-          p.classList.toggle('done', n < idx);
-        });
-      }
-    }, 100);
-    el._stop = () => clearInterval(timer);
-    return el;
-  }
-
-  function buildBotMessage(data, secs) {
-    const el = document.createElement('div');
-    el.className = 'msg bot';
-    const matched = data.matched_count == null ? 0 : data.matched_count;
-    el.innerHTML = '<div class="avatar"><span class="mark" aria-hidden="true"></span></div><div class="stack">' +
-      '<div class="bubble">' + renderAnswer(data.answer, data.citations) + '</div>' +
-      '<div class="msg-meta"><span class="ok">已完成</span><span>命中 ' + fmtInt.format(matched) + ' 条</span><span>' + secs + 's</span></div>' +
-      citesHTML(data.citations) +
-    '</div>';
-    return el;
   }
 
   function friendlyError(message) {
@@ -1617,34 +1237,11 @@
     return msg || '请求失败';
   }
 
-  function buildError(message) {
-    const el = document.createElement('div');
-    el.className = 'msg bot';
-    el.innerHTML = '<div class="avatar"><span class="mark" aria-hidden="true"></span></div><div class="stack"><div class="bubble error-bubble">' +
-      '<b>请求失败</b><p>' + esc(friendlyError(message)) + '</p>' +
-      '<p>知识库本地数据不受影响，可先使用「清单匹配」或「数据管理」。</p>' +
-      '</div></div>';
-    return el;
-  }
-
-  const ICON_SEND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
-  const ICON_STOP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>';
-
-  function setSending(on) {
-    const btn = $('#sendBtn');
-    if (!btn) return;
-    btn.classList.toggle('stopping', !!on);
-    btn.innerHTML = on ? ICON_STOP : ICON_SEND;
-    btn.setAttribute('aria-label', on ? '停止生成' : '发送问题');
-    btn.setAttribute('title', on ? '停止生成' : '发送');
-    btn.disabled = false;
-  }
-
-  async function streamChat(question, handlers, signal) {
+  async function streamChat(payload, handlers, signal) {
     const res = await fetch('/api/chat/stream', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({question: question}),
+      body: JSON.stringify(payload),
       signal
     });
     if (!res.ok) {
@@ -1684,95 +1281,7 @@
     if (!finished) throw new Error('连接中断，回答未完成');
   }
 
-  async function sendQuestion(raw) {
-    const question = String(raw || '').trim();
-    if (!question) return;
-    if (state.busy) { toast('上一条问题还在分析中，可点击停止后重试'); return; }
-    state.busy = true;
-    setChatExpanded(true);
-    setSending(true);
-    const empty = $('#chatEmpty');
-    if (empty) empty.remove();
-    appendUser(question);
-    const thinking = appendThinking();
-    scrollLog();
-    const controller = new AbortController();
-    state.controller = controller;
-    const t0 = performance.now();
-    const elapsed = () => ((performance.now() - t0) / 1000).toFixed(1);
-    let streamEl = null;
-    let bubble = null;
-    let streamText = '';
-    let cites = [];
-    let renderQueued = false;
-    const ensureBubble = () => {  // 检索完成即建气泡，不等首个答案增量
-      if (streamEl) return;
-      if (thinking._stop) thinking._stop();
-      streamEl = document.createElement('div');
-      streamEl.className = 'msg bot';
-      streamEl.innerHTML = '<div class="avatar"><span class="mark" aria-hidden="true"></span></div>' +
-        '<div class="stack"><div class="bubble streaming"></div>' +
-        '<div class="stream-meta msg-meta"></div><div class="stream-cites"></div></div>';
-      thinking.replaceWith(streamEl);
-      bubble = streamEl.querySelector('.bubble');
-    };
-    const renderStream = () => {
-      if (!bubble) return;
-      bubble.innerHTML = renderAnswer(streamText, cites) || '<p>正在整理结果…</p>';
-    };
-    const scheduleRender = () => {
-      if (renderQueued) return;
-      renderQueued = true;
-      requestAnimationFrame(() => { renderQueued = false; renderStream(); });
-    };
-    try {
-      await streamChat(question, {
-        onMeta(meta) {
-          cites = meta.citations || [];
-          ensureBubble();
-          const metaEl = streamEl.querySelector('.stream-meta');
-          metaEl.innerHTML = '<span class="ok">生成中</span><span>命中 ' +
-            fmtInt.format(meta.matched_count || 0) + ' 条</span>';
-          // 溯源按钮先出现，表格随答案增量同步渲染
-          streamEl.querySelector('.stream-cites').innerHTML = citesHTML(cites);
-          renderStream();
-        },
-        onDelta(text) {
-          if (!text) return;
-          streamText += text;
-          ensureBubble();
-          scheduleRender();
-        },
-        onDone(data) {
-          if (thinking._stop) thinking._stop();
-          const finished = buildBotMessage(data, elapsed());
-          if (streamEl) streamEl.replaceWith(finished);
-          else thinking.replaceWith(finished);
-        }
-      }, controller.signal);
-    } catch (err) {
-      if (thinking._stop) thinking._stop();
-      if (err && err.name === 'AbortError') {
-        if (streamEl) streamEl.remove(); else thinking.remove();
-        toast('已停止本次提问');
-      } else if (streamEl) {  // 已展示部分答案：保留内容，仅提示中断
-        const meta = document.createElement('div');
-        meta.className = 'msg-meta';
-        meta.innerHTML = '<span>生成中断</span><span>' + elapsed() + 's</span>';
-        streamEl.querySelector('.stack').appendChild(meta);
-        toast('问答失败：' + friendlyError(err.message || err), 'error');
-      } else {
-        thinking.replaceWith(buildError(err.message || String(err)));
-        toast('问答失败：' + friendlyError(err.message || err), 'error');
-      }
-    } finally {
-      state.busy = false;
-      state.controller = null;
-      setSending(false);
-      const input = $('#chatInput');
-      if (input) input.focus({preventScroll:true});
-    }
-  }
+  const chatUI = createQuoteChat({streamChat, renderAnswer, esc, api, openHelp, openSource, friendlyError, citeIndexOf});
 
   /* ---------- 清单匹配 ---------- */
   function markSteps(doneCount, activeNo) {
@@ -2003,23 +1512,6 @@
         ).join('') + '</tbody></table></div>';
   }
 
-  function renderHeroCats(stats) {
-    const box = $('#heroCats');
-    if (!box) return;
-    if (!stats || !stats.length) {
-      box.innerHTML = '<div class="signal-item"><span class="n">暂无品类数据</span><span class="signal-track"></span><span class="c">—</span></div>';
-      return;
-    }
-    const max = Math.max.apply(null, stats.map((s) => s.count || 0)) || 1;
-    box.innerHTML = stats.slice(0, 5).map((s) =>
-      '<div class="signal-item" title="' + esc(s.name) + '：' + s.count + ' 条">' +
-        '<span class="n">' + esc(s.name) + '</span>' +
-        '<span class="signal-track"><span class="signal-fill" style="width:' + Math.max(8, (s.count / max) * 100).toFixed(1) + '%"></span></span>' +
-        '<span class="c">' + fmtInt.format(s.count) + '</span>' +
-      '</div>'
-    ).join('');
-  }
-
   async function loadOverview() {
     const results = await Promise.allSettled([
       api('/api/files'), api('/api/meta')
@@ -2034,14 +1526,13 @@
         .filter((p) => p && p !== '_root')
     )).sort();
     const projectCount = projectNames.length;
-    const supplierCount = (state.meta && state.meta.suppliers) ? state.meta.suppliers.length : 0;
 
-    countUp('heroProjects', projectCount);
-    countUp('heroSuppliers', supplierCount);
+
+
     countUp('dProjects', projectCount);
     countUp('dFiles', state.files.length);
     countUp('dItems', state.itemTotal);
-    renderHeroCats(state.meta && state.meta.category_stats);
+    chatUI.update(state.meta);
 
     const pill = $('#sysPill');
     pill.classList.toggle('off', !ok);
@@ -2053,6 +1544,7 @@
   /* ---------- 数据脱敏 ---------- */
   function applyMaskState(st) {
     const on = !!(st && st.enabled);
+    chatUI.mask(on);
     const box = $('#maskToggle');
     if (box) box.checked = on;
     const wrap = $('#maskToggleWrap');
@@ -2101,8 +1593,8 @@
         const q = qel.getAttribute('data-q');
         if (!q) return;
         closeHelp();
-        switchView('chat', {focus:false});
-        setTimeout(() => sendQuestion(q), 60);
+        switchView('chat');
+        setTimeout(() => chatUI.ask(q), 60);
         return;
       }
       const vel = e.target.closest('[data-view]');
@@ -2112,50 +1604,7 @@
       }
     });
     window.addEventListener('hashchange', () => {
-      switchView(location.hash.replace('#', ''), {focus:false});
-    });
-
-    // 对话
-    const chatInput = $('#chatInput');
-    chatInput.addEventListener('focus', () => setChatExpanded(true));
-    chatInput.addEventListener('input', () => {
-      chatInput.style.height = 'auto';
-      chatInput.style.height = Math.min(chatInput.scrollHeight, 132) + 'px';
-    });
-    chatInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        if (e.isComposing) return;
-        e.preventDefault();
-        const q = chatInput.value;
-        chatInput.value = '';
-        chatInput.style.height = 'auto';
-        sendQuestion(q);
-      }
-    });
-    $('#sendBtn').addEventListener('click', () => {
-      if (state.busy) {
-        if (state.controller) state.controller.abort();
-        return;
-      }
-      const q = chatInput.value;
-      chatInput.value = '';
-      chatInput.style.height = 'auto';
-      sendQuestion(q);
-    });
-    $('#heroAsk').addEventListener('click', () => chatInput.focus({preventScroll:true}));
-    $('#clearChat').addEventListener('click', () => {
-      if (state.busy) { toast('请等待当前回答完成后再清空', 'error'); return; }
-      $('#chatLog').innerHTML = emptyStateHTML();
-      setChatExpanded(false);
-      $('#clearChat').focus({preventScroll:true});
-      toast('会话已清空');
-    });
-    $('#chatLog').addEventListener('click', (e) => {
-      const chip = e.target.closest('.cite-chip, .cite-ref');
-      if (!chip) return;
-      let c = {};
-      try { c = JSON.parse(decodeURIComponent(chip.getAttribute('data-cite') || '')); } catch (err) { c = {}; }
-      openSource(c.source_path);
+      switchView(location.hash.replace('#', ''));
     });
 
     // 清单匹配
@@ -2250,6 +1699,7 @@
     // 快捷键
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { closeHelp(); return; }
+      if (!$('.qi-dialog').hidden) return;
       const tag = (e.target.tagName || '').toLowerCase();
       if (['input','textarea','select'].includes(tag) || e.target.isContentEditable) return;
       if (e.key === '1') switchView('chat');
@@ -2262,7 +1712,7 @@
     installEvents();
     markSteps(0, 1);
     const initial = location.hash.replace('#', '');
-    switchView(['chat','inquiry','data'].includes(initial) ? initial : 'chat', {focus:false});
+    switchView(['chat','inquiry','data'].includes(initial) ? initial : 'chat');
     loadOverview();
     loadMaskState();
   }

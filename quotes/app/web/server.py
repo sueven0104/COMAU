@@ -2,6 +2,8 @@
 import json
 import logging
 import queue
+import re
+from typing import Literal
 from io import BytesIO
 from urllib.parse import quote
 import threading
@@ -69,6 +71,22 @@ def get_query_llm():
 
 class ChatIn(BaseModel):
     question: str
+    project: str | None = None
+    category: str | None = None
+    status: Literal["成交价"] | None = None
+
+
+def _public_result(result):
+    result = dict(result, citations=[dict(c) for c in result.get("citations", [])])
+    for c in result["citations"]:
+        if result.get("masked"):
+            c.pop("source_path", None)
+            row = re.search(r"(?:R|行)([0-9]+)$", c.get("source_location") or "")
+            c["source_location"] = "第 " + row[1] + " 行" if row else ""
+        else:
+            c["source_path"] = to_relative(c.get("source_path") or "", CFG["sap_root_abs"])
+    return result
+
 
 class MaskIn(BaseModel):
     enabled: bool
@@ -90,11 +108,9 @@ def api_chat(body: ChatIn):
         raise HTTPException(400, "问题不能为空")
     t0 = time.perf_counter()
     try:
-        out = chat_mod.answer_question(get_conn(), get_query_llm(), body.question)
-        # 溯源路径一律返回 raw_data 相对路径（库内存的是建库机的绝对路径）
-        for c in out.get("citations", []):
-            c["source_path"] = to_relative(c.get("source_path") or "",
-                                           CFG["sap_root_abs"])
+        out = _public_result(chat_mod.answer_question(
+            get_conn(), get_query_llm(), body.question, project=body.project,
+            category=body.category, status=body.status))
         logger.info("对话接口完成：耗时 %.1fs，命中 %d 条",
                     time.perf_counter() - t0, out["matched_count"])
         return out
@@ -116,21 +132,15 @@ def api_chat_stream(body: ChatIn):
     t0 = time.perf_counter()
     events: "queue.Queue[tuple[str, object]]" = queue.Queue()
 
-    def rel_paths(payload):
-        # 与 /api/chat 保持一致：溯源路径统一转成 raw_data 相对路径
-        for c in payload.get("citations", []):
-            c["source_path"] = to_relative(c.get("source_path") or "",
-                                           CFG["sap_root_abs"])
-        return payload
-
     def worker():
         try:
             out = chat_mod.answer_question(
                 get_conn(), get_query_llm(), body.question,
+                project=body.project, category=body.category, status=body.status,
                 on_delta=lambda text: events.put(("delta", text)),
                 # 检索完成即推送命中数和溯源，前端可先渲染溯源按钮
-                on_meta=lambda meta: events.put(("meta", rel_paths(meta))))
-            rel_paths(out)
+                on_meta=lambda meta: events.put(("meta", _public_result(meta))))
+            out = _public_result(out)
             events.put(("done", out))
             logger.info("流式对话完成：耗时 %.1fs，命中 %d 条",
                         time.perf_counter() - t0, out["matched_count"])
@@ -218,6 +228,28 @@ def api_inquiry_draft(batch_id: str):
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})
 
+@app.get("/api/preview/{key}")
+def api_preview(key: str):
+    from .preview import excel_excerpt
+    if masking.is_enabled():
+        raise HTTPException(403, "脱敏状态下仅提供记录摘要")
+    match = re.fullmatch(r"([qs]):([0-9]{1,18})", key)
+    if not match:
+        raise HTTPException(400, "无效记录")
+    record = get_conn().execute(
+        f"SELECT * FROM ({db.ALL_ITEMS_SQL}) WHERE origin=? AND id=?",
+        ("sap" if match[1] == "s" else "quote", int(match[2]))).fetchone()
+    if not record:
+        raise HTTPException(404, "记录不存在")
+    try:
+        rel = to_relative(record["source_path"], CFG["sap_root_abs"])
+        path = resolve_relative(rel, CFG["data_root_abs"], CFG["sap_root_abs"])
+        return excel_excerpt(path, record)
+    except Exception:
+        logger.info("原表无法定位，回退记录摘要")
+        return {}
+
+
 @app.get("/api/source")
 def api_source(path: str):
     """按相对路径返回 raw_data 内的源文件，浏览器可直接预览 PDF/图片。"""
@@ -260,14 +292,24 @@ def api_meta():
              SELECT supplier FROM quote_items WHERE supplier IS NOT NULL
              UNION SELECT vendor_name AS supplier FROM sap_po_items
               WHERE vendor_name IS NOT NULL)""")]
-    projs = [r[0] for r in conn.execute(
-        """SELECT DISTINCT project FROM (
-             SELECT COALESCE(NULLIF(item_project,''), project_code) AS project FROM quote_items
-             UNION SELECT CASE WHEN instr(wbs_element,'-') > 1
-                    THEN substr(wbs_element, 1, instr(wbs_element,'-') - 1)
-                    ELSE wbs_element END
-               FROM sap_po_items
-              WHERE wbs_element IS NOT NULL AND wbs_element <> '')""")]
+    # Use the same project identity as explicit chat filters. Prefer quotation
+    # projects on the home screen, then SAP WBS prefixes by coverage.
+    coverage = conn.execute(f"""
+        SELECT COALESCE(NULLIF(item_project,''),project_code) AS project, category,
+               SUM(origin='quote') AS quotes, COUNT(*) AS n
+          FROM ({db.ALL_ITEMS_SQL})
+         WHERE (origin='quote' OR item_project IS NOT NULL)
+         GROUP BY 1,2 ORDER BY n DESC, category""")
+    projects = {}
+    for project, category, quotes, count in coverage:
+        if not project or project == "_root":
+            continue
+        item = projects.setdefault(project, {"quotes": 0, "total": 0, "categories": {}})
+        item["quotes"] += quotes
+        item["total"] += count
+        if category and category not in ("其他", "Commercial 商务费用"):
+            item["categories"][category] = count
+    projs = sorted(projects, key=lambda p: (-projects[p]["quotes"], -projects[p]["total"], p))
     cat_stats = [{"name": r[0], "count": r[1]} for r in conn.execute(
         """SELECT category, SUM(n) AS n FROM (
              SELECT category, COUNT(*) AS n FROM quote_items
@@ -278,7 +320,11 @@ def api_meta():
               WHERE category IS NOT NULL AND category NOT IN ('其他', 'Commercial 商务费用')
               GROUP BY category)
            GROUP BY category ORDER BY n DESC LIMIT 8""")]
-    return {"categories": cats, "suppliers": sups, "projects": projs,
+    totals = conn.execute("SELECT (SELECT COUNT(*) FROM quote_items), "
+                          "(SELECT COUNT(*) FROM sap_po_items)").fetchone()
+    return {"project_categories": {p: list(projects[p]["categories"]) for p in projs},
+            "project_category_counts": {p: projects[p]["categories"] for p in projs},
+            "counts": {"quote": totals[0], "sap": totals[1]}, "categories": cats, "suppliers": sups, "projects": projs,
             "category_stats": cat_stats}
 
 

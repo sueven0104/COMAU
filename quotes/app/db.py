@@ -114,7 +114,9 @@ SELECT
   's:' || s.id AS uid,
   s.id AS id,
   'SAP' AS project_code,
-  NULL AS item_project,
+  CASE WHEN instr(s.wbs_element,'-') > 1
+       THEN substr(s.wbs_element,1,instr(s.wbs_element,'-')-1)
+       ELSE NULLIF(s.wbs_element,'') END AS item_project,
   s.vendor_name AS supplier,
   s.category AS category,
   s.material_desc AS product_name,

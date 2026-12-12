@@ -17,6 +17,7 @@ class QueryFilter:
     date_to: str = None
     price_status: str = None
     keyword: str = None
+    exact_project: bool = False
 
 def filter_from_dict(d: dict) -> QueryFilter:
     def clean(v):
@@ -53,7 +54,11 @@ def _where(f: QueryFilter):
         if vals:
             q += f" AND {col} IN ({','.join('?' * len(vals))})"
             args += [v.lower() for v in vals]
-    if f.projects:
+    if f.projects and f.exact_project:
+        vals = [v.lower() for v in f.projects]
+        q += f" AND LOWER(COALESCE(NULLIF(v.item_project,''),v.project_code)) IN ({','.join('?' * len(vals))})"
+        args += vals
+    elif f.projects:
         # 条目级真实项目优先，folder 级 project_code 兜底：两者任一命中即可
         vals = [v.lower() for v in f.projects]
         q += (f" AND (LOWER(COALESCE(v.item_project,'')) IN ({','.join('?' * len(vals))})"
