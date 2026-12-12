@@ -243,3 +243,52 @@ def test_project_coverage_excludes_other_projects(monkeypatch, tmp_path):
     meta = tc.get("/api/meta").json()
     assert meta["project_category_counts"] == {"BAIC": {"7-Axis": 2}, "CD6": {"Cable 线缆": 1}}
     assert len(meta["category_stats"]) == 2
+
+
+def test_meta_lists_all_searchable_categories(monkeypatch, tmp_path):
+    tc, conn = _client(monkeypatch, tmp_path)
+    fid = _seed(conn)
+    names = [f"分类{i}" for i in range(10)]
+    db.insert_quote_items(conn, fid, "BAIC", [
+        {"category": name} for name in names + ["其他", "Commercial 商务费用"]
+    ])
+    stats = tc.get("/api/meta").json()["category_stats"]
+    assert {row["name"] for row in stats} == {"7-Axis", *names}
+
+
+def test_scope_coverage(monkeypatch, tmp_path):
+    tc, conn = _client(monkeypatch, tmp_path)
+    empty = {"quote": 0, "sap": 0, "suppliers": 0, "years": []}
+    assert tc.get("/api/coverage").json() == empty
+    fid = _seed(conn)
+    db.insert_quote_items(conn, fid, "BAIC", [
+        {"item_project": "CD6", "category": "7-Axis", "supplier": "乙",
+         "quote_date": "2023-02-29"},
+        {"category": "Cable 线缆", "supplier": "   "},
+    ])
+    sap_id = conn.execute("""
+        INSERT INTO sap_po_files(path,file_name,content_hash,imported_at)
+        VALUES ('orders.xlsx','orders.xlsx','h',?) RETURNING id""", (db.now(),)).fetchone()[0]
+    conn.executemany("""
+        INSERT INTO sap_po_items(sap_file_id,wbs_element,category,vendor_name,po_date,created_at)
+        VALUES (?,?,?,?,?,?)""", [
+        (sap_id, "BAIC-01-2", "7-Axis", "盛允", "2024-02-29 00:00:00", db.now()),
+        (sap_id, "CD6", "7-Axis", "乙", "2026-01-02", db.now()),
+        (sap_id, None, "其他", None, None, db.now()),
+    ])
+    assert tc.get("/api/coverage").json() == {
+        "quote": 3, "sap": 3, "suppliers": 2,
+        "years": [{"year": 2024, "quote": 0, "sap": 1},
+                  {"year": 2026, "quote": 1, "sap": 1}],
+    }
+    assert tc.get("/api/coverage", params={"project": "baic", "category": "7-axis"}).json() == {
+        "quote": 1, "sap": 1, "suppliers": 1,
+        "years": [{"year": 2024, "quote": 0, "sap": 1},
+                  {"year": 2026, "quote": 1, "sap": 0}],
+    }
+    assert tc.get("/api/coverage", params={"project": "CD6"}).json() == {
+        "quote": 1, "sap": 1, "suppliers": 1,
+        "years": [{"year": 2026, "quote": 0, "sap": 1}],
+    }
+    assert tc.get("/api/coverage", params={"category": "Cable 线缆"}).json() == dict(empty, quote=1)
+    assert tc.get("/api/coverage", params={"project": "BAIC", "category": "其他"}).json() == empty

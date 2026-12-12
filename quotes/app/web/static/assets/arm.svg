@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 168" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="metal" x2=".84" y2="1">
+      <stop stop-color="#829efd"/><stop offset=".34" stop-color="#4f61bc"/><stop offset="1" stop-color="#242557"/>
+    </linearGradient>
+    <linearGradient id="side">
+      <stop stop-color="#454689"/><stop offset=".6" stop-color="#252956"/><stop offset="1" stop-color="#5454a3"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="1" y2=".6">
+      <stop stop-color="#c0ddff"/><stop offset="1" stop-color="#938aff"/>
+    </linearGradient>
+    <radialGradient id="floor">
+      <stop stop-color="#8685ff" stop-opacity=".5"/><stop offset="1" stop-color="#746fff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="14" height="14" patternUnits="userSpaceOnUse">
+      <path d="M14 0H0V14" stroke="#a7bbff" stroke-width=".6" opacity=".25"/>
+    </pattern>
+    <radialGradient id="fade">
+      <stop stop-color="white"/><stop offset="1"/>
+    </radialGradient>
+    <mask id="soft"><ellipse cx="135" cy="81" rx="130" ry="87" fill="url(#fade)"/></mask>
+    <g id="axis" stroke="#b3ccff">
+      <circle r="13" fill="url(#side)"/><circle r="10.2" fill="#242858"/>
+      <circle r="7.8" fill="url(#metal)" stroke="#7ca5ff"/><circle r="4.3" fill="#303563"/>
+      <path d="M-5 0H5M0-5V5" stroke="#d7e4ff" stroke-width=".8"/>
+      <path d="M-8-8h.2M8-8h.2M8 8h.2M-8 8h.2" stroke-width="1.8"/>
+    </g>
+  </defs>
+  <rect width="256" height="168" fill="url(#grid)" mask="url(#soft)"/>
+  <ellipse cx="144" cy="143" rx="97" ry="19" fill="url(#floor)"/>
+  <g stroke="#9db4ff" opacity=".52" stroke-width=".8">
+    <ellipse cx="144" cy="143" rx="75" ry="14" stroke-dasharray="9 5 2 5"/>
+    <ellipse cx="144" cy="143" rx="56" ry="10"/>
+    <path d="M52 143H239M144 165V6M12 83H239M30 47H245M42 29V123" stroke-dasharray="3 5" opacity=".7"/>
+    <path d="M36 111A108 108 0 0 1 184 10M213 28A108 108 0 0 1 243 74" stroke-dasharray="1 4"/>
+    <path d="M60 110A84 84 0 0 1 102 28M207 53A84 84 0 0 1 228 111"/>
+    <path d="M17 83h12m-6-6v12M77 14h8m-4-4v8M224 96h10m-5-5v10M193 120h9m-4-4v8"/>
+    <circle cx="42" cy="83" r="14" stroke-dasharray="2 4"/>
+  </g>
+  <g stroke="url(#edge)" stroke-width="1.1">
+    <!-- Base and rotary pedestal -->
+    <path d="M105 138l16-8h52l11 6v6l-14 6h-54l-11-4Z" fill="url(#side)"/>
+    <path d="M105 138l13 5h52l14-7m-14 7v5m-52-5v5"/>
+    <path d="M115 135l6-17h47l6 17c0 6-59 6-59 0Z" fill="url(#metal)"/>
+    <path d="M132 139l2-16m29 15-4-16M120 120c4 6 44 6 49 0"/>
+    <ellipse cx="144.5" cy="118" rx="24" ry="4" fill="#292d63"/>
+    <path d="M121 117V96l9-12h30l9 12v21c-2 5-44 5-48 0Z" fill="url(#side)"/>
+    <path d="M121 98l13 4v18m-7-15v8m35-8v9"/>
+    <!-- Shoulder link -->
+    <path d="M131 86l29-56 9-5 20 14-27 59c-5 11-17 17-28 9-8-6-8-14-3-21Z" fill="url(#metal)"/>
+    <path d="M151 79l20-38 11 3-22 46-5-8Z" fill="url(#side)"/>
+    <path d="M131 86l13-6 21-43m-30 40 10-20 6-3"/>
+    <path d="M124 88h17v21h-17l-7-4V92Z" fill="url(#side)"/>
+    <path d="M117 92l8 3v14m0-14h12"/>
+    <use href="#axis" transform="translate(146 96) scale(1.21)"/>
+    <!-- Servo and forearm -->
+    <path d="M181 26l25-5 8 4 2 12-6 5-29 3Z" fill="url(#metal)"/>
+    <path d="M189 31l25-6m-6 17-2-15m-4 16-2-15m-4 16-2-15"/>
+    <path d="M93 38l15-9 25-4 4 14-42 9Z" fill="url(#side)"/>
+    <path d="M100 40l13-8 21-4m-12-1 2 9"/>
+    <path d="M75 42l19-4 7 2 59-12 9-10 11-1 12 9 1 13-11 10-22 2-3-4-57 8-6 4-19 1Z" fill="url(#metal)"/>
+    <path d="M81 47l22-2 58-12 9-15m-9 15-4 14m-56-7 2 5-3 10m10-8 38-8m-37 11 25-5"/>
+    <path d="M89 39l6 6-1 14m-6-14-1 14"/>
+    <use href="#axis" transform="translate(177 34) scale(1.07)"/>
+    <!-- Wrist, mounting flange and gripper -->
+    <path d="M83 42l-13-1-14 5-12 15 12 11 11-12 16-1Z" fill="url(#metal)"/>
+    <path d="M46 59l13 10m11-28 5 5-1 12m-13 0-8 8"/>
+    <use href="#axis" transform="translate(64 52) scale(.65)"/>
+    <path d="M43 60l16 12-5 6-16-12Z" fill="url(#side)"/>
+    <path d="M42 69l-4 6-8 1-4 8 2 2 5-6 9-1 4-6m5 3-6 8-1 8-5 4-2-2 4-5 1-9" fill="url(#metal)"/>
+  </g>
+  <g stroke="#a6d4ff" stroke-width="1">
+    <path d="M78 40C100 9 132 17 159 21M78 36c20-31 64-19 81-18M192 51c-2 24-10 38-23 45"/>
+    <path d="M81 37l7-7m51 65a7 7 0 0 1 7-6m24-54a7 7 0 0 1 7-8" stroke="#dae6ff" stroke-width="1.6"/>
+    <path d="M51 111h23l15-15h21m89-24h13l16-15h12" opacity=".62"/>
+    <circle cx="51" cy="111" r="2" fill="#96e4ff"/><circle cx="240" cy="57" r="2" fill="#96e4ff"/>
+  </g>
+</svg>

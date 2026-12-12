@@ -29,8 +29,7 @@ function createQuoteChat({
     selected = -1;
   let meta = {},
     scope = {},
-    history = [],
-    caller;
+    history = [];
   function reveal(node, x = 0, y = 6, duration = 220) {
     if (node && motion())
       node.animate(
@@ -171,22 +170,115 @@ function createQuoteChat({
       text,
     );
   const actions = ['各家报价对比？', '最低成交价是多少？', '价格区间是多少？'];
-  let examples = [];
+  let examples = [], examplePool = [], offset = 0;
+  const categoryList = () => {
+    if (!scope.project) return meta.category_stats || [];
+    const counts = meta.project_category_counts?.[scope.project];
+    return (meta.project_categories?.[scope.project] || []).map((name) => ({ name, count: counts?.[name] }));
+  };
+  const categoryText = (name) => esc(label(name)) +
+    (label(name) !== name ? '<small>' + esc(english(name)) + '</small>' : '');
+
+  // Coverage counts are raw rows in the chosen scope, before a question is evaluated.
+  const coverageButton = get('.qi-coverage');
+  let coverage, coverageRequest;
+  function drawCoverage(data) {
+    coverageButton.querySelectorAll('[data-count]').forEach((el) => {
+      el.textContent = money(data?.[el.dataset.count]);
+    });
+    const chart = get('.qi-mini');
+    const years = data?.years || [];
+    chart.replaceChildren();
+    chart.removeAttribute('title');
+    if (!years.length) return;
+    const last = years.at(-1).year;
+    const recent = years.filter((row) => row.year > last - 9);
+    if (years.length === 1) {
+      get('.qi-yearly span').textContent = '已知年份';
+      chart.textContent = last;
+      return;
+    }
+    const peak = Math.max(1, ...recent.map((row) => row.quote + row.sap));
+    chart.title = (recent.length > 1 ? recent[0].year + '–' : '') + last + ' 年记录数';
+    for (let year = recent[0].year; year <= last; year++) {
+      const row = recent.find((r) => r.year === year);
+      const bar = document.createElement('span');
+      if (row) bar.style.height = (100 * (row.quote + row.sap)) / peak + '%';
+      chart.append(bar);
+    }
+  }
+  async function updateCoverage() {
+    coverageRequest?.abort();
+    const request = new AbortController();
+    coverageRequest = request;
+    const params = new URLSearchParams();
+    if (scope.project) params.set('project', scope.project);
+    if (scope.category) params.set('category', scope.category);
+    coverage = null;
+    coverageButton.setAttribute('aria-busy', 'true');
+    coverageButton.disabled = true;
+    const heading = get('.qi-yearly span');
+    heading.textContent = '年度分布';
+    const overview = params.size ? null : { ...meta.counts, suppliers: meta.suppliers?.length };
+    drawCoverage(overview);
+    try {
+      const data = await api('/api/coverage?' + params, { signal: request.signal });
+      if (request.signal.aborted) return;
+      drawCoverage(data);
+      coverage = data;
+      coverageButton.title = (place(scope) || '全库') + ' · 查看年度记录分布';
+      if (!data.years.length) heading.textContent = '查看详情';
+    } catch {
+      if (request.signal.aborted) return;
+      coverage = null;
+      heading.textContent = '重新加载';
+      coverageButton.title = '统计暂不可用，点击重试';
+    }
+    coverageButton.disabled = false;
+    coverageButton.removeAttribute('aria-busy');
+  }
+  function showCoverage() {
+    if (!coverage) return updateCoverage();
+    const { quote, sap, suppliers, years } = coverage;
+    const missing = {
+      year: '日期不详',
+      quote: quote - years.reduce((sum, row) => sum + row.quote, 0),
+      sap: sap - years.reduce((sum, row) => sum + row.sap, 0),
+    };
+    const rows = [...years].reverse();
+    if (missing.quote || missing.sap) rows.push(missing);
+    const peak = Math.max(1, ...rows.map((row) => row.quote + row.sap));
+    const breakdown = rows.map((row) =>
+      '<tr><th scope="row">' + esc(row.year) + '</th><td>' + money(row.quote) + '</td><td>' + money(row.sap) +
+      '</td><td><span class="qi-split"><i style="width:' + (100 * row.quote / peak) +
+      '%"></i><i style="width:' + (100 * row.sap / peak) + '%"></i></span></td></tr>',
+    ).join('');
+    modal('年度记录分布',
+      '<p>' + esc(place(scope) || '全部项目与品类') + ' · 供应商 ' + money(suppliers) + ' 家</p>' +
+      (rows.length ?
+        '<table class="qi-years"><thead><tr><th>年份</th><th>报价明细</th><th>SAP 订单行</th><th>记录量</th></tr></thead>' +
+        '<tbody>' + breakdown + '</tbody><tfoot><tr><th>合计</th><td>' + money(quote) + '</td><td>' + money(sap) +
+        '</td><td></td></tr></tfoot></table>' : '<p>此范围内暂无记录。</p>') +
+      '<p class="qi-note">按报价日期和采购订单日期统计原始行数，含未参与比价的记录。供应商按非空名称去重。</p>');
+  }
   function choices(changedKey) {
+    if (current) {
+      input.placeholder = '输入新问题，或用上方选项继续追问';
+      return;
+    }
     if (changedKey !== 'category') {
-      const all = projects(),
-        top = all.slice(0, 12);
+      const all = projects();
+      if (scope.project && !all.includes(scope.project)) delete scope.project;
+      const top = all.slice(0, 12);
       if (scope.project && !top.includes(scope.project)) top.splice(11, 1, scope.project);
       get('.qiref-projs').innerHTML = top.map((p) => pick('project', p, esc(p))).join('') || '暂无项目';
-      get('[data-act="more"]').hidden = all.length <= 12;
+      const more = get('[data-act="more"]');
+      more.disabled = !all.length;
+      more.querySelector('.qi-narrow').textContent = scope.project || (all.length ? '选择项目' : '暂无项目');
     }
-    const available = scope.project ? meta.project_categories?.[scope.project] || [] : null;
-    const counts = meta.project_category_counts?.[scope.project];
-    const cats = available
-      ? available.map((name) => ({ name, count: counts?.[name] }))
-      : meta.category_stats || [];
-    const catalog = available || meta.categories || cats.map((c) => c.name);
-    if (available && scope.category && !available.includes(scope.category)) delete scope.category;
+    const cats = categoryList();
+    const catalog = cats.map((c) => c.name);
+    if (scope.category && !catalog.includes(scope.category)) delete scope.category;
     const terms = Object.keys(names)
       .map((k) => catalog.find((c) => c && english(c) === k))
       .filter(Boolean);
@@ -195,17 +287,17 @@ function createQuoteChat({
         el.setAttribute('aria-pressed', String(el.dataset.value === scope.category));
       });
     } else {
-      get('.qi-cats .qi-between span').textContent = scope.project ? '当前项目记录数' : '全库记录数';
+      get('[data-act="categories"]').disabled = !cats.length;
+      get('.qi-cats .qi-between > span').textContent = scope.project ? '当前项目记录数' : '全库记录数';
       get('.qiref-categories').innerHTML =
         cats
-          .slice(0, 5)
+          .slice(0, 8)
           .map(({ name, count }) =>
             pick(
               'category',
               name,
               '<span>' +
-                esc(label(name)) +
-                (label(name) !== name ? '<small>' + esc(english(name)) + '</small>' : '') +
+                categoryText(name) +
                 '</span><span class="qi-track"><span style="width:' +
                 (cats[0].count ? (100 * count) / cats[0].count : 0) +
                 '%"></span></span><strong>' +
@@ -222,57 +314,40 @@ function createQuoteChat({
         )
         .join('');
     }
+    get('.qi-cats .qi-narrow').textContent = label(scope.category) || (cats.length ? '选择品类' : '暂无品类');
     get('[data-act="recent"]').hidden = !history.length;
     get('.qiref-conditions').innerHTML =
       Object.entries(scope)
         .map(([k, v]) => pick(k, v, esc(k === 'category' ? label(v) : v) + icon('x')))
         .join('') || '<span>Enter 发送 · Shift + Enter 换行</span>';
+    updateCoverage();
+    const defaults = scope.project ? [] : [terms[0], terms.find((t) => english(t) === 'Robot')];
+    examplePool = [...new Set([...defaults, ...catalog].filter(Boolean))];
+    offset = 0;
+    get('[data-act="rotate"]').hidden = !!scope.category || examplePool.length <= 3;
+    showExamples();
+  }
+  function showExamples() {
     examples = actions.map((a, i) => {
-      const category =
-        scope.category ||
-        (available
-          ? available[i] || available[0]
-          : [terms[0], terms.find((t) => english(t) === 'Robot'), cats[0]?.name][i] ||
-            cats[i]?.name ||
-            cats[0]?.name);
+      const category = scope.category || (examplePool.length ? examplePool[(offset + i) % examplePool.length] : null);
       const filters = { ...scope };
       if (category) filters.category = category;
-      if (i !== 1) delete filters.status;
+      if (i === 1) filters.status = '成交价';
       const prefix = place(filters) || '历史采购';
-      return { filters, q: prefix + ' ' + a, prefix, action: a };
+      return { filters, q: prefix + ' ' + a, prefix: label(category) || prefix, action: a };
     });
     const box = get('.qiref-examples');
-    if (!box.childElementCount) {
-      box.innerHTML = examples
-        .map(({ prefix, action }, i) =>
-          button(
-            'data-example="' + i + '"',
-            '<span>' +
-              icon(['columns-3', 'badge-check', 'chart-no-axes-combined'][i]) +
-              '</span><span class="qi-q"><span class="qi-scope">' +
-              esc(prefix) +
-              '</span><span class="qi-act">' +
-              esc(action) +
-              '</span></span><small>' +
-              ['多供应商横向比较', '最低成交价查询', '查看价格区间'][i] +
-              '</small>' +
-              icon('arrow-up-right'),
-          ),
-        )
-        .join('');
-    }
     // 复用骨架按钮，只换文字：行高恒定，输入框不会被顶动
     [...box.children].forEach((el, i) => {
       el.querySelector('.qi-scope').textContent = examples[i].prefix;
       el.querySelector('.qi-act').textContent = examples[i].action;
       el.title = examples[i].q;
+      el.setAttribute('aria-label', examples[i].q);
     });
     animateExamples();
-    input.placeholder = current
-      ? '输入新问题，或用上方选项继续追问'
-      : place(scope)
-        ? '想了解 ' + place(scope) + ' 的哪些价格信息？'
-        : '例如，' + examples[0].q;
+    input.placeholder = place(scope)
+      ? '想了解 ' + place(scope) + ' 的哪些价格信息？'
+      : '例如，' + examples[0].q;
   }
   function draft(text) {
     input.value = text;
@@ -280,18 +355,15 @@ function createQuoteChat({
     if (text) input.style.height = Math.min(120, input.scrollHeight) + 'px';
   }
   function close() {
-    dialog.hidden = true;
-    get('[data-act="more"]').setAttribute('aria-expanded', 'false');
-    caller?.focus({ preventScroll: true });
+    dialog.close();
+    get('.qi-overview [aria-expanded="true"]')?.setAttribute('aria-expanded', 'false');
   }
   function modal(title, html) {
-    if (root.getBoundingClientRect().top < 0) root.scrollIntoView();
-    caller = document.activeElement;
     get('.qiref-caption').textContent = title;
     get('.qiref-extra').innerHTML = html;
     get('.qiref-extra').scrollTop = 0;
-    dialog.hidden = false;
-    get('[data-act="close"]').focus({ preventScroll: true });
+    dialog.showModal();
+    (get('.qiref-extra input') || get('[data-act="close"]')).focus({ preventScroll: true });
     reveal(dialog.firstElementChild);
   }
   function home(clear = false) {
@@ -704,9 +776,18 @@ function createQuoteChat({
   });
   dialog.addEventListener('input', (e) => {
     const q = e.target.value.trim().toLowerCase();
-    dialog
-      .querySelectorAll('[data-key]')
-      .forEach((b) => (b.hidden = !b.dataset.value.toLowerCase().includes(q)));
+    dialog.querySelectorAll('[data-key]').forEach((b) => {
+      const name = b.dataset.value;
+      const search = b.dataset.key === 'category' ? name + ' ' + label(name) : name;
+      b.hidden = !search.toLowerCase().includes(q);
+    });
+    get('.qiref-extra').scrollTop = 0;
+  });
+  dialog.addEventListener('keydown', (e) => {
+    if (e.target.type !== 'search' || e.key !== 'Enter' || e.isComposing) return;
+    // Focus returns to a button on close. Do not activate it with the same Enter.
+    e.preventDefault();
+    dialog.querySelector('[data-key]:not([hidden])')?.click();
   });
   root.addEventListener('click', (e) => {
     if (e.target === dialog) {
@@ -717,7 +798,7 @@ function createQuoteChat({
     if (!b) return;
     const d = b.dataset;
     if (d.key) {
-      if (!dialog.hidden) close();
+      if (dialog.open) close();
       if (scope[d.key] === d.value) delete scope[d.key];
       else scope[d.key] = d.value;
       choices(d.key);
@@ -732,7 +813,6 @@ function createQuoteChat({
     if (d.src != null) return proof(+d.src, b);
     if (d.example != null) {
       const ex = examples[d.example];
-      if (d.example === '1') ex.filters.status = '成交价';
       return ask(ex.q, ex.filters);
     }
     if (d.follow != null) return follow(+d.follow);
@@ -768,6 +848,27 @@ function createQuoteChat({
       case 'close':
         close();
         break;
+      case 'coverage':
+        showCoverage();
+        break;
+      case 'rotate':
+        offset = (offset + 3) % examplePool.length;
+        showExamples();
+        break;
+      case 'categories': {
+        const cats = categoryList();
+        b.setAttribute('aria-expanded', 'true');
+        modal(
+          '选择品类 · ' + cats.length,
+          '<input type="search" placeholder="搜索中文或英文品类名" aria-label="搜索品类">' +
+          '<div class="qi-category-list">' +
+          cats.map(({ name, count }) => pick('category', name,
+            '<span>' + categoryText(name) + '</span><strong>' + money(count) + ' 条</strong>')).join('') +
+          '</div><p class="qi-note">按' + (scope.project ? '当前项目' : '全库') +
+          '记录数排序，未列出其他和商务费用。</p>',
+        );
+        break;
+      }
       case 'more':
         b.setAttribute('aria-expanded', 'true');
         modal(
@@ -817,20 +918,8 @@ function createQuoteChat({
   });
   document.addEventListener('keydown', (e) => {
     if (!root.offsetWidth) return;
-    if (!dialog.hidden && e.key === 'Tab') {
-      const items = [...dialog.querySelectorAll('input,button:not([hidden])')];
-      const first = items[0],
-        last = items.at(-1);
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
     if (e.key !== 'Escape') return;
-    if (!dialog.hidden) close();
+    if (dialog.open) close();
     else if (selected >= 0) unselect();
   });
   return {

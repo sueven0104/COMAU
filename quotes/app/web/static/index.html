@@ -454,28 +454,31 @@
     -webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);
     box-shadow:inset 0 1px 0 rgba(255,255,255,.10);
   }
-  .drawer-head .mark{width:26px;height:26px;margin-bottom:10px}
-  .drawer-head h3{font-size:22px;letter-spacing:-.03em;color:#eff5fd}
-  .drawer-body{padding:20px 24px 48px;overflow-y:auto}
-  .drawer-intro{font-size:12.5px;line-height:1.75;color:var(--dim);margin-bottom:6px}
-  .guide{padding:18px 0;border-bottom:1px solid var(--line)}
-  .guide:last-child{border-bottom:0}
-  .guide-head{display:flex;align-items:center;gap:10px;margin-bottom:7px}
-  .guide-no{font-family:var(--mono);font-size:9.5px;color:var(--violet-2);letter-spacing:.1em}
-  .guide h4{font-size:14px;font-weight:500;color:#e7effb}
-  .guide p{font-size:11.5px;line-height:1.75;color:var(--mute);margin-bottom:9px}
-  .guide ul{margin:0 0 10px;padding-left:16px;font-size:11.5px;line-height:1.8;color:var(--mute)}
-  .guide ul li::marker{color:var(--violet-2)}
-  .guide ul b{color:var(--violet-3);font-weight:500}
-  .samples{display:flex;flex-wrap:wrap;gap:6px}
-  .samples button{
-    padding:5px 11px;border-radius:var(--pill);border:1px solid var(--line-2);background:transparent;
-    color:var(--dim);font-size:10.5px;cursor:pointer;transition:.2s;text-align:left;
+  .drawer-head h3{font-size:21px;color:#eff5fd}
+  .drawer-body{padding:18px clamp(14px,4vw,22px) 32px;overflow-y:auto;overscroll-behavior:contain}
+  .guide{padding:16px;border:1px solid var(--line-2);border-radius:16px;background:#ffffff04;margin-bottom:12px}
+  .guide:first-child{background:linear-gradient(130deg,#8276ff24,#889aff08);border-color:#a5b4fc52}
+  .guide h4 button,.samples button{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;
+    background:none;border:0;color:#f1f4ff;font-size:16px;font-weight:600;cursor:pointer;
   }
-  .samples button:hover{border-color:var(--violet-2);color:#fff;background:rgba(165,180,252,.1)}
-  .shortcut{display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--dim)}
+  .guide h4 button::after{content:"→";color:var(--violet-2);font-size:18px}
+  .guide p,.guide li{font-size:13px;line-height:1.7;color:#c3cde0;margin-top:6px}
+  .guide ol{padding-left:1.4em}
+  .guide li::marker,.guide strong{color:var(--violet-3);font-weight:600}
+  .samples{display:grid;gap:6px;margin:12px 0}
+  .samples button{
+    padding:9px 12px;border-radius:10px;border:1px solid var(--line-2);background:#11152970;
+    font-size:13px;font-weight:500;line-height:1.55;
+  }
+  .samples button::after{content:"↗";color:var(--violet-2)}
+  .samples button:hover{background:#a5b4fc20;border-color:var(--violet-2)}
+  .guide h4 button:hover,.drawer summary:hover{color:var(--violet-2)}
+  .drawer details{padding:4px 12px;color:#c3cde0;font-size:13px}
+  .drawer summary{cursor:pointer;padding:6px 0}
+  .shortcut{display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)}
   .shortcut:last-child{border-bottom:0}
-  kbd{font-family:var(--mono);font-size:9px;padding:1px 6px;border-radius:5px;border:1px solid var(--line-2);background:rgba(219,230,246,.05);color:var(--text)}
+  kbd{font-family:var(--mono);font-size:11px;padding:2px 6px;border-radius:5px;border:1px solid var(--line-2);background:#dbe6f60d;color:var(--text)}
 
   .toasts{position:fixed;right:22px;bottom:22px;z-index:100;display:flex;flex-direction:column;gap:8px;max-width:350px}
   .toast{
@@ -658,6 +661,20 @@
   /* 矮屏（笔记本常见 768~860 高）进一步收紧，保证首屏完整 */
   @media (min-width:1021px) and (max-height:860px){
     main{padding-top:16px;padding-bottom:16px}
+    .view-head,.steps,.stat-strip{margin-bottom:14px}
+    .view-head h1{font-size:clamp(30px,4.5dvh,38px);margin-top:6px}
+    .view-head p{margin-top:6px}
+    .step{padding-block:10px}
+    .inquiry-grid{align-items:start}
+    .inquiry-grid .panel-pad{padding:16px}
+    .dropzone{min-height:clamp(160px,calc(100dvh - 460px),400px);padding:12px}
+    .upload-actions{margin-top:10px}
+  }
+  @media (min-width:1021px) and (max-height:620px){
+    #view-inquiry .eyebrow,.dz-mark.mark{display:none}
+    #view-inquiry .view-head h1{margin-top:0}
+    .dropzone{min-height:132px;padding:8px}
+    .dropzone .btn{margin-top:4px}
   }
   /* 极矮屏：让出页脚空间，优先保证首屏内容 */
   @media (min-width:1021px) and (max-height:760px){
@@ -714,15 +731,15 @@
      <button data-act="library"><i data-lucide="database"></i>历史报价与 SAP 采购订单<i data-lucide="chevron-right"></i></button>
     </div>
     <div class="qi-projects">
-     <div class="qi-between"><h3>项目范围</h3><button class="qi-link" data-act="more" aria-expanded="false">更多项目<i data-lucide="chevron-down"></i></button></div>
+     <div class="qi-between"><h3><i data-lucide="folder-open"></i>项目范围</h3><button class="qi-link" data-act="more" aria-haspopup="dialog" aria-expanded="false"><span class="qi-wide">更多项目</span><span class="qi-narrow">选择项目</span><i data-lucide="chevron-down"></i></button></div>
      <div class="qiref-projs"></div>
     </div>
     <div class="qi-cats">
-     <div class="qi-between"><h3>品类覆盖</h3><span>全库记录数</span></div>
+     <div class="qi-between"><h3><i data-lucide="tiles"></i>品类覆盖</h3><span>全库记录数</span><button class="qi-link" data-act="categories" aria-haspopup="dialog" aria-expanded="false"><span class="qi-wide">更多品类</span><span class="qi-narrow">选择品类</span><i data-lucide="chevron-down"></i></button></div>
      <div class="qiref-categories"></div>
     </div>
     <div class="qi-terms">
-     <div class="qi-between"><h3>术语映射</h3><span>自动归一</span></div>
+     <div class="qi-between"><h3><i data-lucide="languages"></i>术语映射</h3><span>自动归一</span></div>
      <div class="qiref-terms"></div>
     </div>
 
@@ -737,7 +754,7 @@
      <div class="qi-tech"><span><i data-lucide="sparkles"></i>AI 智能解析</span><span>RAG · 溯源可查 · 本地知识库</span></div>
      <div class="qi-art" aria-hidden="true"><canvas></canvas><div class="qi-gem"><span class="mark" aria-hidden="true"></span></div></div>
      <h2>向报价知识库提问</h2>
-     <p>基于本地报价知识库，用自然语言提问，答案带来源文件与位置。</p>
+     <p>输入设备名称、规格或物料号，查报价、比成交价、核对来源。</p>
     </div>
     <div class="qiref-response"></div>
 
@@ -751,22 +768,41 @@
      </div>
 
     </div>
+    <button class="qi-coverage" data-act="coverage" aria-haspopup="dialog">
+     <span class="qi-stat"><i data-lucide="file-text"></i><span>报价明细</span><strong data-count="quote">—</strong></span>
+     <span class="qi-stat"><i data-lucide="orders"></i><span>SAP 订单行</span><strong data-count="sap">—</strong></span>
+     <span class="qi-stat"><i data-lucide="users"></i><span>供应商</span><strong data-count="suppliers">—</strong></span>
+     <span class="qi-yearly"><span>年度分布</span><span class="qi-mini"></span><i data-lucide="chevron-right"></i></span>
+    </button>
     <section class="qi-suggest" aria-label="示例问题">
-     <div class="qi-between qi-asktips"><button class="qi-tip" data-act="tips"><strong>三步问清楚</strong><span>选项目与品类</span><i data-lucide="chevron-right"></i><span>问价格</span><i data-lucide="chevron-right"></i><span>查来源</span></button><button data-act="recent" class="qi-link" hidden>返回上次回答<i data-lucide="arrow-right"></i></button></div>
+     <div class="qi-between qi-asktips">
+      <button class="qi-tip" data-act="tips"><strong>三步问清楚</strong><span>选项目与品类</span><i data-lucide="chevron-right"></i><span>问价格</span><i data-lucide="chevron-right"></i><span>查来源</span></button>
+      <button data-act="recent" class="qi-link" hidden>返回上次回答<i data-lucide="arrow-right"></i></button>
+      <button data-act="rotate" class="qi-link" hidden><i data-lucide="rotate-ccw"></i>换一组</button>
+     </div>
      <div class="qiref-examples">
-      <button data-example="0"><span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/static/assets/chat-icons.svg#columns-3"/></svg></span><span class="qi-q"><span class="qi-scope"></span><span class="qi-act"></span></span><small>多供应商横向比较</small><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/static/assets/chat-icons.svg#arrow-up-right"/></svg></button>
-      <button data-example="1"><span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/static/assets/chat-icons.svg#badge-check"/></svg></span><span class="qi-q"><span class="qi-scope"></span><span class="qi-act"></span></span><small>最低成交价查询</small><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/static/assets/chat-icons.svg#arrow-up-right"/></svg></button>
-      <button data-example="2"><span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/static/assets/chat-icons.svg#chart-no-axes-combined"/></svg></span><span class="qi-q"><span class="qi-scope"></span><span class="qi-act"></span></span><small>查看价格区间</small><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/static/assets/chat-icons.svg#arrow-up-right"/></svg></button>
+      <button data-example="0">
+       <span><i data-lucide="columns-3"></i></span><small>供应商比价</small><i data-lucide="arrow-up-right"></i>
+       <span class="qi-q"><span class="qi-scope"></span><span class="qi-act"></span></span>
+      </button>
+      <button data-example="1">
+       <span><i data-lucide="badge-check"></i></span><small>最低成交价</small><i data-lucide="arrow-up-right"></i>
+       <span class="qi-q"><span class="qi-scope"></span><span class="qi-act"></span></span>
+      </button>
+      <button data-example="2">
+       <span><i data-lucide="chart-no-axes-combined"></i></span><small>价格区间</small><i data-lucide="arrow-up-right"></i>
+       <span class="qi-q"><span class="qi-scope"></span><span class="qi-act"></span></span>
+      </button>
      </div>
     </section>
    </div>
   </div>
-  <div class="qi-dialog" hidden>
-   <div role="dialog" aria-modal="true" aria-label="报价系统说明">
-    <div class="qi-between"><h3 class="qiref-caption"></h3><button data-act="close" aria-label="关闭窗口"><i data-lucide="x"></i></button></div>
+  <dialog class="qi-dialog" aria-labelledby="qiCaption">
+   <div>
+    <div class="qi-between"><h3 class="qiref-caption" id="qiCaption"></h3><button data-act="close" aria-label="关闭窗口"><i data-lucide="x"></i></button></div>
     <div class="qiref-extra"></div>
    </div>
-  </div>
+  </dialog>
  </div>
 </div>
   </section>
@@ -923,7 +959,7 @@
       <div class="panel-head" style="flex-wrap:wrap;gap:12px;margin-bottom:14px">
         <div class="search">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input type="text" id="dataSearch" placeholder="搜索项目 / 文件 / 供应商" aria-label="搜索数据">
+          <input type="text" id="dataSearch" placeholder="搜索项目 / 文件 / 邮件主题" aria-label="搜索数据">
         </div>
       </div>
       <div id="dataTableWrap">
@@ -945,62 +981,49 @@
 
 <!-- 使用说明 -->
 <div class="overlay" id="helpOverlay"></div>
-<aside class="drawer" id="helpDrawer" aria-hidden="true" aria-label="使用说明">
+<aside class="drawer" id="helpDrawer" inert aria-hidden="true" aria-label="使用说明">
   <div class="drawer-head">
-    <div>
-      <span class="mark" aria-hidden="true"></span>
-      <span class="eyebrow">guide</span>
-      <h3>使用说明</h3>
-    </div>
+    <h3>使用说明</h3>
     <button type="button" class="icon-btn" id="helpClose" aria-label="关闭使用说明">×</button>
   </div>
   <div class="drawer-body">
-    <p class="drawer-intro">三个工作台共享同一个本地报价知识库，有来源的报价可逐笔核对。点击下方示例可直接开始提问。</p>
-
-    <div class="guide">
-      <div class="guide-head"><span class="guide-no">01</span><h4>对话查询</h4></div>
-      <p>可先选项目和品类，再点示例直接查，或像询问同事一样描述需求，系统会自动解析品类、供应商、项目与时间范围，并基于库内数据回答。</p>
-      <ul>
-        <li>支持报价对比、最低价、报价次数、价格区间等问题</li>
-        <li>口语词自动映射到标准品类，如「七轴」→ 7-Axis</li>
-        <li>点击金额或来源核对原文，按 Esc 收起凭证。脱敏时只显示记录摘要</li>
-      </ul>
+    <section class="guide">
+      <h4><button type="button" data-view="chat">对话查询 · 查历史报价</button></h4>
+      <p>可先选项目或品类，再写清要买的设备、配件或服务。按 Enter 发送，或点下面的示例直接发起独立查询。</p>
       <div class="samples">
         <button type="button" data-q="涂胶（Sealing）各家供应商报价对比？">涂胶各家报价对比？</button>
         <button type="button" data-q="滚床（Roller bed）历史最低价是多少？">滚床最低价是多少？</button>
         <button type="button" data-q="工具刀具（Tooling）报过几次价？">工具刀具报过几次价？</button>
       </div>
-    </div>
+      <p><strong>区分采购对象</strong>　问「机器人多少钱」默认查本体。调试费和整包价请分别问「机器人现场调试多少钱」「机器人含调试多少钱」。查服务时可取消品类限制。</p>
+      <p><strong>筛选与排序</strong>　展开回答上方的同名栏目，查看检索条件、排序依据、排除原因和整包示例。最多取 24 条候选，回答最多引用 8 条。「仅统计已核对样本」表示价格只代表复核后保留的记录。</p>
+      <p><strong>核对报价</strong>　点「只看成交价」可沿用项目和品类追问。点击可选金额或来源查看凭证。脱敏时金额已缩放，原件隐藏。</p>
+    </section>
 
-    <div class="guide">
-      <div class="guide-head"><span class="guide-no">02</span><h4>清单匹配</h4></div>
-      <p>上传新项目询价清单后，系统逐行匹配历史报价，并生成带建议价、依据与人工确认标记的 Excel 草稿。</p>
-      <ul>
-        <li>清单需包含 <b>Product</b> 与 <b>Qty</b> 列，建议补充规格、品类与品牌</li>
-        <li>匹配档位由高到低：精确匹配 → 相似匹配 → 弱匹配 → 无匹配</li>
-        <li>结果页可按档位筛选、搜索并展开查看匹配说明</li>
-        <li>建议价仅作参考，导出草稿中会标记需要人工确认的行</li>
-      </ul>
-    </div>
+    <section class="guide">
+      <h4><button type="button" data-view="inquiry">清单匹配 · 获取建议价</button></h4>
+      <ol>
+        <li>准备 .xlsx 文件，建议在前 10 行放置 <strong>Product、Qty、Description</strong> 三列表头。只有 Product 和 Qty 时，请将工作表命名为 Inquiry。</li>
+        <li>上传清单，点「开始匹配」。系统逐行匹配历史报价，不含 SAP 采购订单。</li>
+        <li>点结果行查看匹配说明。点「下载草稿」，优先复核标记为需人工确认的行。</li>
+      </ol>
+    </section>
 
-    <div class="guide">
-      <div class="guide-head"><span class="guide-no">03</span><h4>数据管理</h4></div>
-      <p>这里展示知识库的文件覆盖情况。</p>
-      <ul>
-        <li>「已入库文件」显示来源文件、类型、明细数量与邮件主题</li>
-        <li>新增项目目录后可运行导入管道，刷新页面即可看到新数据</li>
-      </ul>
-    </div>
+    <section class="guide">
+      <h4><button type="button" data-view="data">数据管理 · 查入库文件</button></h4>
+      <p>按项目、文件名或邮件主题搜索报价文件。导入新文件后点「刷新数据」。点对话首页的统计栏，可按项目和品类查看年度记录分布。</p>
+      <p><strong>数据脱敏</strong>　开关在数据管理页右上角，切换会清空本页对话记录。分享前请检查文件列表和草稿中的来源路径。</p>
+    </section>
 
-    <div class="guide">
-      <div class="guide-head"><span class="guide-no">04</span><h4>快捷键</h4></div>
+    <details>
+      <summary>快捷键与常用操作</summary>
       <div class="shortcut"><span>切换对话查询</span><kbd>1</kbd></div>
       <div class="shortcut"><span>切换清单匹配</span><kbd>2</kbd></div>
       <div class="shortcut"><span>切换数据管理</span><kbd>3</kbd></div>
       <div class="shortcut"><span>发送问题 / 换行</span><span><kbd>Enter</kbd> / <kbd>Shift</kbd>+<kbd>Enter</kbd></span></div>
       <div class="shortcut"><span>生成中停止</span><span>点击发送键（变为 ■）</span></div>
       <div class="shortcut"><span>关闭弹窗 / 抽屉</span><kbd>Esc</kbd></div>
-    </div>
+    </details>
   </div>
 </aside>
 
@@ -1569,14 +1592,22 @@
     window.open('/api/source?path=' + encodeURIComponent(path), '_blank', 'noopener');
   }
 
+  let helpTrigger;
   function openHelp() {
+    helpTrigger = document.activeElement;
+    $('#helpDrawer').inert = false;
     $('#helpDrawer').classList.add('open');
     $('#helpOverlay').classList.add('open');
     $('#helpDrawer').setAttribute('aria-hidden', 'false');
+    $('#helpDrawer .drawer-body').scrollTop = 0;
+    $('#helpClose').focus({preventScroll:true});
     syncLock();
   }
 
   function closeHelp() {
+    if ($('#helpDrawer').inert) return;
+    helpTrigger?.focus({preventScroll:true});
+    $('#helpDrawer').inert = true;
     $('#helpDrawer').classList.remove('open');
     $('#helpOverlay').classList.remove('open');
     $('#helpDrawer').setAttribute('aria-hidden', 'true');
@@ -1604,6 +1635,7 @@
       const vel = e.target.closest('[data-view]');
       if (vel) {
         e.preventDefault();
+        closeHelp();
         switchView(vel.getAttribute('data-view'));
       }
     });
@@ -1703,7 +1735,7 @@
     // 快捷键
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { closeHelp(); return; }
-      if (!$('.qi-dialog').hidden) return;
+      if ($('.qi-dialog').open) return;
       const tag = (e.target.tagName || '').toLowerCase();
       if (['input','textarea','select'].includes(tag) || e.target.isContentEditable) return;
       if (e.key === '1') switchView('chat');

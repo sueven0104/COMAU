@@ -319,13 +319,44 @@ def api_meta():
              SELECT category, COUNT(*) AS n FROM sap_po_items
               WHERE category IS NOT NULL AND category NOT IN ('其他', 'Commercial 商务费用')
               GROUP BY category)
-           GROUP BY category ORDER BY n DESC LIMIT 8""")]
+           GROUP BY category ORDER BY n DESC, category""")]
     totals = conn.execute("SELECT (SELECT COUNT(*) FROM quote_items), "
                           "(SELECT COUNT(*) FROM sap_po_items)").fetchone()
     return {"project_categories": {p: list(projects[p]["categories"]) for p in projs},
             "project_category_counts": {p: projects[p]["categories"] for p in projs},
             "counts": {"quote": totals[0], "sap": totals[1]}, "categories": cats, "suppliers": sups, "projects": projs,
             "category_stats": cat_stats}
+
+
+@app.get("/api/coverage")
+def api_coverage(project: str | None = None, category: str | None = None):
+    """所选范围的入库行数，包含未定价和缺日期的记录。"""
+    filters, args = [], []
+    if project:
+        filters.append("COALESCE(NULLIF(item_project,''),project_code) = ? COLLATE NOCASE")
+        args.append(project)
+    if category:
+        filters.append("category = ? COLLATE NOCASE")
+        args.append(category)
+    where = "WHERE " + " AND ".join(filters) if filters else ""
+    # 两组统计共用一次扫描。首行汇总跨年份去重，后续行只统计通过日期回转校验的记录。
+    rows = get_conn().execute(f"""
+        WITH scoped AS MATERIALIZED (
+            SELECT origin, NULLIF(TRIM(supplier),'') AS name,
+                   CASE WHEN DATE(quote_date,'+0 days') = SUBSTR(quote_date,1,10)
+                        THEN CAST(SUBSTR(quote_date,1,4) AS INTEGER) END AS year
+              FROM ({db.ALL_ITEMS_SQL}) {where}
+        )
+        SELECT NULL AS year, COUNT(*) FILTER (WHERE origin='quote'),
+               COUNT(*) FILTER (WHERE origin='sap'), COUNT(DISTINCT name)
+          FROM scoped
+        UNION ALL
+        SELECT year, SUM(origin='quote'), SUM(origin='sap'), NULL
+          FROM scoped WHERE year IS NOT NULL GROUP BY year
+        ORDER BY year""", args)
+    _, quotes, sap, suppliers = rows.fetchone()
+    return {"quote": quotes, "sap": sap, "suppliers": suppliers,
+            "years": [{"year": y, "quote": q, "sap": s} for y, q, s, _ in rows]}
 
 
 @app.get("/favicon.ico")
