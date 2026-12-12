@@ -3,14 +3,16 @@
 .qi-surface *{box-sizing:border-box}
 .qi-surface [hidden]{display:none!important}
 .qi-surface :is(h2,h3,p,figure,dl){margin:0;color:inherit;font-family:inherit}
-.qi-surface h3{font-size:1.045em;font-weight:600;line-height:1.4;letter-spacing:.01em}
+.qi-surface h3{font-size:1.045em;font-weight:500;line-height:1.4;letter-spacing:.01em}
+/* 雅黑只有 400/700 面：中间字重统一落 500，避免 Windows 把强调跳成 Bold */
+.qi-surface :is(strong,b){font-weight:500}
 .qi-surface button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;background:none;color:inherit;padding:0;font:inherit;cursor:pointer;transition:background-color .16s,color .16s,box-shadow .16s,transform .16s;min-width:0;letter-spacing:normal}
 .qi-surface button:disabled{opacity:.47;cursor:default}
 .qi-surface button:not(:disabled):hover{color:white}
 .qi-surface button:focus-visible,.qi-surface textarea:focus-visible{outline:2px solid #bbcaff;outline-offset:2px}
 .qi-surface button:not(:disabled):active{transform:scale(.98)}
 .qi-surface :is(svg,i[data-lucide]){display:inline-block;width:1.18em;height:1.18em;flex:none;stroke-width:1.75}
-.qi-surface .qi-app{--pad:clamp(16px,2.25cqw,36px);--line:1px solid var(--rule);position:relative;overflow:hidden;background:radial-gradient(ellipse at 18% 0%,#232d51 0%,transparent 42%),radial-gradient(ellipse at 85% 9%,#211f47 0%,transparent 50%),radial-gradient(ellipse at 50% 120%,#12213a,transparent 55%),#0b101c;padding:16px var(--pad) var(--pad);font-size:clamp(14px,1.16cqw,17px);line-height:1.55}
+.qi-surface .qi-app{--pad:clamp(16px,2.25cqw,36px);--line:1px solid var(--rule);position:relative;overflow:hidden;background:radial-gradient(1100px 620px at 18% 0%,#232d51 0%,transparent 70%),radial-gradient(900px 560px at 85% 9%,#211f47 0%,transparent 70%),radial-gradient(1200px 600px at 50% 120%,#12213a,transparent 70%),#0b101c;padding:16px var(--pad) var(--pad);font-size:clamp(14px,1.16cqw,17px);line-height:1.55}
 .qi-surface .qi-head,.qi-surface .qi-between,.qi-surface .qi-brand,.qi-surface .qi-tools,.qi-surface nav,.qi-surface .qi-tools span,.qi-surface .qi-label,.qi-surface .qi-parts,.qi-surface .qi-parts span,.qi-surface .qi-projects .qiref-projs,.qi-surface .qi-number,.qi-surface .qiref-conditions,.qi-surface .qi-options,.qi-surface .qi-rail,.qi-surface .qi-title{display:flex;align-items:center}
 .qi-surface .qi-between,.qi-surface .qi-head{justify-content:space-between;gap:8px}
 .qi-surface .qi-content{display:grid;grid-template-columns:minmax(0,36%) minmax(0,1fr);gap:var(--pad);max-width:1510px;margin:auto;align-items:stretch}
@@ -30,13 +32,13 @@
 .qi-surface .qi-track{height:5px;background:#a5b2ed1e;border-radius:5px}
 .qi-surface .qi-track span{display:block;height:100%;background:linear-gradient(90deg,#7989f3,#bcc7ff);box-shadow:0 0 9px #687bf250;border-radius:5px}
 .qi-surface .qiref-categories strong{font-size:.95em;font-weight:500;text-align:right;color:#d7def4}
-.qi-surface .qi-panel{position:relative;display:flex;flex-direction:column;justify-content:center;min-width:0;border-radius:23px;background:radial-gradient(ellipse at 50% -10%,#5762b33b,transparent 55%),linear-gradient(160deg,#252d49bd,#141a2deb 47%,#101623f5 90%);border:1px solid #c5cdfa36;box-shadow:inset 0 1px 0 #ffffff17,0 15px 42px #00000036;overflow:hidden;--inner:clamp(26px,4.1cqw,85px);padding:1.5em var(--inner) 1.85em;gap:1.55em}
+.qi-surface .qi-panel{position:relative;display:flex;flex-direction:column;justify-content:center;min-width:0;border-radius:23px;background:radial-gradient(900px 480px at 50% -10%,#5762b33b,transparent 70%),linear-gradient(160deg,#252d49bd,#141a2deb 47%,#101623f5 90%);border:1px solid #c5cdfa36;box-shadow:inset 0 1px 0 #ffffff17,0 15px 42px #00000036;overflow:hidden;--inner:clamp(26px,4.1cqw,85px);padding:1.5em var(--inner) 1.85em;gap:1.55em}
 .qi-surface .qi-landing{text-align:center}
 .qi-surface .qi-art{position:relative;margin:0 calc(-1 * var(--inner));height:clamp(92px,8.9cqw,136px);display:grid;place-items:center}
 .qi-surface .qi-art canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .qi-surface .qi-gem{display:grid;place-items:center;z-index:1;width:clamp(55px,5.3cqw,78px);aspect-ratio:1;border:1px solid #c3c7ff7d;border-radius:35%;background:linear-gradient(140deg,#f3f7ff,#dce6ff 45%,#a8bcff);box-shadow:0 0 0 6px #9db2ff0b,0 12px 36px #33357970,0 0 34px #7e85ff7d,inset 0 2px 6px #dbe6ff55}
 .qi-surface .qi-gem .mark{width:60%;aspect-ratio:1}
-.qi-surface .qi-landing h2{font-weight:560;letter-spacing:.005em;line-height:1.35;font-size:clamp(25px,2.38cqw,38px);margin:.15em 0 .25em}
+.qi-surface .qi-landing h2{font-weight:500;letter-spacing:.005em;line-height:1.35;font-size:clamp(25px,2.38cqw,38px);margin:.15em 0 .25em}
 .qi-surface .qi-landing h2 em{font-style:normal;color:#b7bfff;white-space:nowrap}
 .qi-surface .qi-landing h2 em span{color:#878aff}
 .qi-surface .qi-landing p{font-size:1em;color:var(--soft);text-wrap:balance}
@@ -51,7 +53,7 @@
 .qi-surface .qi-send{width:39px;height:39px;border-radius:50%;background:linear-gradient(140deg,#a8b5ff,#6f7be8 75%);color:white;box-shadow:inset 0 1px 1px #faedff99,0 3px 14px #5764eb55;font-size:1.33em;flex:none}
 .qi-surface .qi-send svg{stroke-width:2}
 .qi-surface .qi-send:hover{box-shadow:0 0 0 4px #aeb9ff24,0 4px 20px #4856eb88}
-.qi-surface .qi-suggest h3{font-size:max(13px,.9em);font-weight:450;color:var(--soft)}
+.qi-surface .qi-suggest h3{font-size:max(13px,.9em);font-weight:400;color:var(--soft)}
 .qi-surface .qiref-examples{margin-top:6px}
 .qi-surface .qiref-examples button{width:100%;justify-content:flex-start;text-align:left;gap:13px;min-height:3.55em;padding:9px 4px;font-size:1.025em}
 .qi-surface .qiref-examples button+button{border-top:var(--line)}
@@ -68,7 +70,7 @@
 .qi-surface .qi-ready .qi-rail{display:flex;flex-direction:column;gap:8px;padding-top:5px}
 .qi-surface .qi-rail button{width:100%;flex-direction:column;font-size:13px;color:var(--soft);gap:6px;border-radius:12px;padding:10px 0}
 .qi-surface .qi-rail button svg{width:20px;height:20px;color:var(--lit)}
-.qi-surface .qi-ready .qi-panel{justify-content:flex-start;gap:1.3em;padding:1.5em clamp(17px,2.3cqw,38px);min-height:550px;background:radial-gradient(ellipse at 5% 0%,#47599e27,transparent 60%),linear-gradient(145deg,#1c2540db,#121929 70%)}
+.qi-surface .qi-ready .qi-panel{justify-content:flex-start;gap:1.3em;padding:1.5em clamp(17px,2.3cqw,38px);min-height:550px;background:radial-gradient(800px 460px at 5% 0%,#47599e27,transparent 70%),linear-gradient(145deg,#1c2540db,#121929 70%)}
 .qi-surface .qi-ready .qiref-response{display:block;min-width:0;flex:1}
 .qi-surface .qi-ready .qi-input{display:flex;align-items:center;gap:12px;padding:9px 11px 9px 17px;border-radius:16px;background:#101729d9;border-color:#acbafc52}
 .qi-surface .qi-ready .qi-input textarea{min-height:26px;font-size:1em}
@@ -79,16 +81,16 @@
 .qi-surface .qi-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(16px,2cqw,26px);margin-top:1.25em}
 .qi-surface .qi-layout.paired{grid-template-columns:minmax(0,1fr) 33%}
 .qi-surface .qi-result{min-width:0}
-.qi-surface .qi-result h2{font-weight:530;line-height:1.55;font-size:clamp(20px,1.78cqw,28px);text-wrap:pretty}
+.qi-surface .qi-result h2{font-weight:500;line-height:1.55;font-size:clamp(20px,1.78cqw,28px);text-wrap:pretty}
 .qi-surface .qi-result h2>span{display:inline-block;max-width:100%;text-wrap:balance}
 .qi-surface .qi-layout.paired h2>span{display:block}
 .qi-surface .qi-note button{color:var(--lit);border-bottom:1px dotted #adbaff80}
 .qi-surface .qi-note button.picked{color:white;background:#8599f763}
-.qi-surface .qi-result h2 button{color:#bdc9ff;line-height:1.18;font-weight:650;border-bottom:1px dotted #b2bfff96;font-variant-numeric:tabular-nums}
+.qi-surface .qi-result h2 button{color:#bdc9ff;line-height:1.18;font-weight:500;border-bottom:1px dotted #b2bfff96;font-variant-numeric:tabular-nums}
 .qi-surface .qi-result h2 button.picked,.qi-surface .qi-result h2 button:hover{color:#e4e9ff;background:#818fff4a;border-radius:4px}
 .qi-surface .qi-meta{color:var(--soft);font-size:max(13px,.93em);margin-top:.45em}
 .qi-surface table{width:100%;border-spacing:0;border-collapse:separate;font:inherit;font-size:.985em;color:#e1e8fc;text-align:left;margin:1.25em 0 .65em;line-height:1.35;white-space:nowrap}
-.qi-surface :is(th,td){padding:11px clamp(6px,1cqw,17px);font-weight:450;border:0;border-bottom:var(--line);text-align:left;background:transparent}
+.qi-surface :is(th,td){padding:11px clamp(6px,1cqw,17px);font-weight:400;border:0;border-bottom:var(--line);text-align:left;background:transparent}
 .qi-surface th{background:#909fe213;font-size:max(13px,.88em);color:#bfcbe6}
 .qi-surface th:first-child{border-radius:10px 0 0 0}
 .qi-surface th:last-child{border-radius:0 10px 0 0}
@@ -96,7 +98,7 @@
 .qi-surface tr.picked td:first-child{box-shadow:inset 3px 0 #a5b2ff}
 .qi-surface tbody tr:hover td{background-color:#899aed18}
 .qi-surface table .money{text-align:right}
-.qi-surface td button{padding:4px 0;color:#c0cbff;font-variant-numeric:tabular-nums;font-weight:550}
+.qi-surface td button{padding:4px 0;color:#c0cbff;font-variant-numeric:tabular-nums;font-weight:500}
 .qi-surface td.money button{color:#edf0ff;border-bottom:1px dotted #adbaff80;padding:0;font-size:1.055em}
 .qi-surface td button:hover{text-decoration:underline}
 .qi-surface td .deal,.qi-surface td .offer{padding:3px 8px;font-size:max(.91em,13px);color:#90e2cf;border-radius:6px;background:#68e4c812}
@@ -206,7 +208,7 @@
 .qi-surface .qi-tech span:first-child{color:var(--lit);gap:7px;font-weight:500}
 .qi-surface .qi-landing .qi-art{height:clamp(82px,7.9cqw,117px)}
 .qi-surface .qi-tip{font-size:max(13px,.895em);color:var(--soft);gap:8px;flex-wrap:wrap}
-.qi-surface .qi-tip strong{color:#d9dfff;padding-right:12px;margin-right:4px;font-weight:550;border-right:1px solid #aebfe348}
+.qi-surface .qi-tip strong{color:#d9dfff;padding-right:12px;margin-right:4px;font-weight:500;border-right:1px solid #aebfe348}
 .qi-surface .qi-tip svg{color:#919bcd;width:14px}
 .qi-surface .qi-tip:hover strong{color:#c7d1ff;text-decoration:underline}
 .qi-surface .qiref-examples button small{margin-left:auto;color:var(--faint);font-size:max(13px,.85em)}
@@ -253,7 +255,7 @@
 .qi-surface .qi-story,.qi-surface .qi-origins,.qi-surface button.qi-coverage{display:none}
 .qi-surface.story .qi-story,.qi-surface.origins .qi-origins{display:block}
 .qi-surface .qi-story,.qi-surface .qi-origins{padding:0 0 1em}
-.qi-surface .qi-story h2{font-weight:570;font-size:clamp(32px,3.05cqw,50px);line-height:1.21;letter-spacing:-.03em}
+.qi-surface .qi-story h2{font-weight:500;font-size:clamp(32px,3.05cqw,50px);line-height:1.21;letter-spacing:-.03em}
 .qi-surface .qi-story em{color:#ae97ff;font-style:normal}
 .qi-surface .qi-story em span{color:#858cff}
 .qi-surface.story .qi-landing h2{font-size:clamp(22px,2.1cqw,32px);font-weight:500}
@@ -284,20 +286,20 @@
 .qi-surface .qi-ready .qi-panel{min-height:clamp(565px,45cqw,690px);padding:1.12em clamp(18px,2.25cqw,38px);gap:1em}
 .qi-surface .qi-ready .qi-flow{display:flex;flex-direction:column;gap:.35em}
 .qi-surface .qi-title{width:100%;display:flex;justify-content:flex-end;align-items:center;gap:12px}
-.qi-surface .qi-title .qi-question-text{max-width:82%;margin-left:auto;overflow-wrap:anywhere;font-size:1.02em;line-height:1.52;font-weight:450;color:#f2f4ff;padding:.56em 1.06em;border-radius:16px 5px 16px 16px;background:linear-gradient(117deg,#485999a6,#49528bac);border:1px solid #a6b1ff57;box-shadow:inset 0 1px #ffffff10,0 6px 18px #070d1b24}
+.qi-surface .qi-title .qi-question-text{max-width:82%;margin-left:auto;overflow-wrap:anywhere;font-size:1.02em;line-height:1.52;font-weight:400;color:#f2f4ff;padding:.56em 1.06em;border-radius:16px 5px 16px 16px;background:linear-gradient(117deg,#485999a6,#49528bac);border:1px solid #a6b1ff57;box-shadow:inset 0 1px #ffffff10,0 6px 18px #070d1b24}
 .qi-surface .qi-title .qi-last{font-size:13px;color:var(--soft);gap:5px;max-width:50%;text-align:left}
 .qi-surface .qi-title .qi-last span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .qi-surface .qi-agent{display:flex;align-items:center;gap:9px;min-height:31px;font-size:max(13px,.89em);line-height:1.4;color:var(--soft)}
 .qi-surface .qi-agent-logo{display:grid;place-items:center;width:28px;height:28px;flex:none;background:linear-gradient(140deg,#f3f7ff,#dce6ff 45%,#a8bcff);border:1px solid #bbc6ff6b;border-radius:9px;box-shadow:0 0 18px #808aff25,inset 0 2px 5px #bdc6ff52}
 .qi-surface .qi-agent-logo .mark{width:68%;aspect-ratio:1}
-.qi-surface .qi-agent b{font-weight:600;letter-spacing:.025em;color:#e3e8ff}
+.qi-surface .qi-agent b{font-weight:500;letter-spacing:.025em;color:#e3e8ff}
 .qi-surface .qi-step{color:#adbce0;display:flex;gap:8px;align-items:center}
 .qi-surface .qi-step:before{content:"";background:#9cafff65;width:1px;height:1em;margin:0 4px}
 .qi-surface .qi-generating .qi-step{color:#c5d0ff}
 .qi-surface .qi-rush{height:2px;width:100%;overflow:hidden;position:absolute;left:0;top:0;pointer-events:none}
 .qi-surface .qi-rush span{display:block;width:75%;height:2px;background:linear-gradient(90deg,transparent,#7a88ff,#e6e7ff,#90b7ff,transparent)}
 .qi-surface .qi-layout{margin-top:.57em}
-.qi-surface .qi-result h2{font-size:clamp(17px,1.34cqw,22px);font-weight:450;letter-spacing:0;line-height:1.68;text-wrap:wrap}
+.qi-surface .qi-result h2{font-size:clamp(17px,1.34cqw,22px);font-weight:400;letter-spacing:0;line-height:1.68;text-wrap:wrap}
 .qi-surface .qi-result h2 button{font-size:1.13em;color:#c0caff}
 .qi-surface .qi-result h2 i.qi-second{display:inline}
 .qi-surface .qi-layout.paired h2 i.qi-second{display:block}
@@ -309,7 +311,7 @@
 .qi-surface .qi-result table th:last-child{width:16%}
 .qi-surface .qi-result tr.new-row td{background:#808bff21}
 .qi-surface .qi-closing{margin:.64em 0 0;line-height:1.68;color:#dfe6fc;text-wrap:pretty;font-size:1.03em}
-.qi-surface .qi-closing strong{font-weight:600;color:#c6d2ff}
+.qi-surface .qi-closing strong{font-weight:500;color:#c6d2ff}
 .qi-surface .qi-writing:after{content:"";display:inline-block;vertical-align:-.1em;height:1em;width:3px;border-radius:6px;margin-left:5px;background:#adbeff;box-shadow:0 0 10px #92a6ff}
 .qi-surface .qi-options{margin-top:.9em;gap:8px}
 .qi-surface .qi-options button{min-height:32px;padding:5px 12px}
@@ -318,7 +320,7 @@
 .qi-surface .qi-proof .qi-between:not(:first-child){margin-top:9px}
 .qi-surface .qi-proof .qi-name{padding-top:.75em}
 .qi-surface .qi-proof .qi-note{margin-top:.7em}
-.qi-surface .qi-result .qi-detail[data-src]{color:#c5ceff;font-weight:550;border-bottom:1px dotted #acb9ff}
+.qi-surface .qi-result .qi-detail[data-src]{color:#c5ceff;font-weight:500;border-bottom:1px dotted #acb9ff}
 .qi-surface .qi-result .qi-detail.picked{background:#778eff41;color:white}
 .qi-surface .qi-ready .qi-input{padding:7px 10px 7px 16px}
 .qi-surface .qi-ready .qi-input .qi-send{width:37px;height:37px}
@@ -371,14 +373,14 @@
 .qi-surface .qi-copy{font-size:1.03em;line-height:1.8;overflow-wrap:anywhere}
 .qi-surface .qi-copy p:first-child{font-size:1.16em;color:#f3f6ff}
 .qi-surface .qi-copy p+p{margin-top:.42em}
-.qi-surface .qi-copy strong{font-weight:560}
+.qi-surface .qi-copy strong{font-weight:500}
 .qi-surface .qi-copy .md-table{table-layout:auto;margin:0;white-space:normal;line-height:1.5;font-size:.93em}
 .qi-surface .qi-copy .md-table th{font:inherit;color:#b4c3e7}
 .qi-surface .qi-copy .md-table .col-price{text-align:right}
 .qi-surface .qi-copy .md-table .col-src{width:auto}
 .qi-surface .qi-copy .md-table td:not([class]){min-width:8em}
 .qi-surface .qi-copy button[data-src]{color:#c0cdff;width:auto;height:auto;font:inherit;border-radius:5px}
-.qi-surface .qi-copy button.price{font-weight:650;border-bottom:1px dashed #acaff9aa}
+.qi-surface .qi-copy button.price{font-weight:500;border-bottom:1px dashed #acaff9aa}
 .qi-surface .qi-copy button.cite-ref{font-size:.92em;padding:3px 7px;background:#9caefa15}
 .qi-surface .qi-copy button[data-src]:is(:hover,[aria-pressed=true]),.qi-surface .receipt,.qi-surface .excerpt mark{color:white;background:#7277ed66;box-shadow:0 0 15px #7362fc38}
 .qi-surface .qi-copy tr.picked td{background:#8f97fc21}
@@ -388,7 +390,7 @@
 .qi-surface .excerpt{color:#bcc7e0;font-size:.94em}
 .qi-surface .excerpt :is(mark,span),.qi-surface .receipt{display:block;padding:6px 10px;margin-top:4px;border-radius:6px}
 .qi-surface .excerpt span{background:#c3caff09}
-.qi-surface .receipt{font-size:1.12em;font-weight:600}
+.qi-surface .receipt{font-size:1.12em;font-weight:500}
 .qi-surface [data-act=file]{margin-top:16px;color:#c0cbff}
 .qi-surface .qiref-extra{max-height:50vh;overflow:auto;overflow-wrap:anywhere}
 .qi-surface .qiref-extra>button{display:block;padding:10px 0;text-align:left}

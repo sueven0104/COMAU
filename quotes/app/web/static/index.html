@@ -75,18 +75,18 @@
   /* ---------------- 背景 ---------------- */
   .veil{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
   .veil::before{
-    content:'';position:absolute;inset:-10% -4% auto;height:70vh;
+    content:'';position:absolute;inset:-10% -4% auto;height:min(70vh,640px);
     background:
-      radial-gradient(46% 62% at 50% 0%,rgba(99,102,241,.16),transparent 72%),
-      conic-gradient(from 210deg at 62% 12%,rgba(165,180,252,.10),transparent 32%,transparent 68%,rgba(99,102,241,.08));
+      radial-gradient(min(46%,700px) min(62%,400px) at 50% 0%,rgba(99,102,241,.16),transparent 72%),
+      radial-gradient(1200px 500px at 62% 12%,rgba(165,180,252,.10),transparent 70%);
     filter:blur(28px);
   }
   .veil::after{
-    content:'';position:absolute;inset:-30%;
+    content:'';position:absolute;inset:-10%;
     background:
-      radial-gradient(38% 32% at 24% 28%,rgba(99,102,241,.22),transparent 62%),
-      radial-gradient(30% 26% at 76% 20%,rgba(165,180,252,.18),transparent 66%),
-      radial-gradient(34% 30% at 62% 80%,rgba(0,214,255,.12),transparent 68%);
+      radial-gradient(980px 640px at 24% 28%,rgba(99,102,241,.22),transparent 62%),
+      radial-gradient(780px 520px at 76% 20%,rgba(165,180,252,.18),transparent 66%),
+      radial-gradient(880px 600px at 62% 80%,rgba(0,214,255,.12),transparent 68%);
     filter:blur(50px);
     animation:aurora 26s ease-in-out infinite alternate;
     will-change:transform;
@@ -125,7 +125,7 @@
   }
   .nav-btn:hover{color:#fff;background:rgba(219,230,246,.06)}
   .nav-btn.active{
-    background:linear-gradient(135deg,rgba(199,210,254,.26),rgba(219,230,246,.10));color:#fff;font-weight:600;
+    background:linear-gradient(135deg,rgba(199,210,254,.26),rgba(219,230,246,.10));color:#fff;font-weight:500;
     border-color:rgba(189,196,254,.42);
     -webkit-backdrop-filter:blur(16px) saturate(170%);backdrop-filter:blur(16px) saturate(170%);
     box-shadow:0 6px 22px rgba(99,102,241,.24),inset 0 1px 0 rgba(255,255,255,.28);
@@ -216,7 +216,7 @@
   .label span{font-size:11.5px;color:var(--mute)}
   .label.mt{margin-top:12px}
 
-  .md-h{margin:12px 0 6px;font-size:14px;font-weight:600;letter-spacing:.02em;color:#e9f2ff}
+  .md-h{margin:12px 0 6px;font-size:14px;font-weight:500;letter-spacing:.02em;color:#e9f2ff}
   .md-list{margin:4px 0 9px;padding-left:18px}
   .md-list li{margin:3px 0}
   .md-list li::marker{color:var(--violet-2)}
@@ -377,7 +377,7 @@
   }
   .fchip b{font-family:var(--mono);font-size:10px;font-weight:500;color:var(--mute)}
   .fchip:hover{border-color:var(--line-3);color:#fff}
-  .fchip.active{background:#eef4fc;border-color:#eef4fc;color:#12171f;font-weight:600}
+  .fchip.active{background:#eef4fc;border-color:#eef4fc;color:#12171f;font-weight:500}
   .fchip.active b{color:rgba(18,23,31,.6)}
   .result-foot{display:flex;justify-content:space-between;gap:12px;margin-top:12px;font-family:var(--mono);font-size:9.5px;color:var(--mute);flex-wrap:wrap}
 
@@ -434,7 +434,7 @@
     display:flex;align-items:center;gap:7px;padding:7px 14px;border:0;border-radius:var(--pill);
     background:transparent;color:var(--dim);font-size:11.5px;cursor:pointer;transition:.2s;white-space:nowrap;
   }
-  .seg button.active{background:linear-gradient(135deg,rgba(199,210,254,.26),rgba(219,230,246,.10));color:#fff;font-weight:600;box-shadow:inset 0 0 0 1px rgba(189,196,254,.4),inset 0 1px 0 rgba(255,255,255,.22)}
+  .seg button.active{background:linear-gradient(135deg,rgba(199,210,254,.26),rgba(219,230,246,.10));color:#fff;font-weight:500;box-shadow:inset 0 0 0 1px rgba(189,196,254,.4),inset 0 1px 0 rgba(255,255,255,.22)}
   .seg .count{font-family:var(--mono);font-size:9.5px;color:var(--mute)}
   .seg button.active .count{color:rgba(238,240,255,.72)}
 
@@ -624,7 +624,7 @@
   .md-table tbody tr:hover td{background:rgba(165,180,252,.09)}
   .md-table .col-proj{color:#eef6ff;font-weight:500}
   .md-table .col-sup{color:#c3d3e8}
-  .md-table .col-price{color:#c7d2fe;font-weight:600;text-shadow:0 0 14px rgba(165,180,252,.38)}
+  .md-table .col-price{color:#c7d2fe;font-weight:500;text-shadow:0 0 14px rgba(165,180,252,.38)}
   .md-table .st{display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:500;border:1px solid transparent;white-space:nowrap}
   .md-table .st-ok{color:#8ff0c6;background:rgba(63,225,166,.10);border-color:rgba(63,225,166,.30)}
   .md-table .st-bad{color:#ffb0c2;background:rgba(255,111,145,.10);border-color:rgba(255,111,145,.32)}
