@@ -41,6 +41,19 @@ function createQuoteChat({
         { duration, easing: 'cubic-bezier(.22,.68,.32,1)' },
       );
   }
+  function animateExamples() {
+    if (!motion()) return;
+    [...get('.qiref-examples').children].forEach((el, i) => {
+      el.getAnimations().forEach((a) => a.cancel());
+      el.animate(
+        [
+          { opacity: 0, transform: 'translateY(6px)' },
+          { opacity: 1, transform: 'translateY(0)' },
+        ],
+        { duration: 260, delay: i * 45, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'backwards' },
+      );
+    });
+  }
   const canvas = get('.qi-art canvas');
   const c = canvas.getContext('2d');
   let ribbon = 0, elapsed = 0, lastFrame = 0, pulseStart = -Infinity;
@@ -225,23 +238,36 @@ function createQuoteChat({
       const filters = { ...scope };
       if (category) filters.category = category;
       if (i !== 1) delete filters.status;
-      return { filters, q: (place(filters) || '历史采购') + ' ' + a };
+      const prefix = place(filters) || '历史采购';
+      return { filters, q: prefix + ' ' + a, prefix, action: a };
     });
-    get('.qiref-examples').innerHTML = examples
-      .map(({ q }, i) =>
-        button(
-          'data-example="' + i + '"',
-          '<span>' +
-            icon(['columns-3', 'badge-check', 'chart-no-axes-combined'][i]) +
-            '</span>' +
-            esc(q) +
-            '<small>' +
-            ['多供应商横向比较', '最低成交价查询', '查看价格区间'][i] +
-            '</small>' +
-            icon('arrow-up-right'),
-        ),
-      )
-      .join('');
+    const box = get('.qiref-examples');
+    if (!box.childElementCount) {
+      box.innerHTML = examples
+        .map(({ prefix, action }, i) =>
+          button(
+            'data-example="' + i + '"',
+            '<span>' +
+              icon(['columns-3', 'badge-check', 'chart-no-axes-combined'][i]) +
+              '</span><span class="qi-q"><span class="qi-scope">' +
+              esc(prefix) +
+              '</span><span class="qi-act">' +
+              esc(action) +
+              '</span></span><small>' +
+              ['多供应商横向比较', '最低成交价查询', '查看价格区间'][i] +
+              '</small>' +
+              icon('arrow-up-right'),
+          ),
+        )
+        .join('');
+    }
+    // 复用骨架按钮，只换文字：行高恒定，输入框不会被顶动
+    [...box.children].forEach((el, i) => {
+      el.querySelector('.qi-scope').textContent = examples[i].prefix;
+      el.querySelector('.qi-act').textContent = examples[i].action;
+      el.title = examples[i].q;
+    });
+    animateExamples();
     input.placeholder = current
       ? '输入新问题，或用上方选项继续追问'
       : place(scope)
@@ -676,9 +702,6 @@ function createQuoteChat({
       );
       highlight?.focus({ preventScroll: true });
       reveal(get('.qiref-conditions'), -14, 0);
-      get('.qiref-examples')
-        .querySelectorAll('button')
-        .forEach((el, i) => reveal(el, 0, 5, 200 + i * 50));
       return;
     }
     if (d.src != null) return proof(+d.src, b);
@@ -791,6 +814,17 @@ function createQuoteChat({
       meta = data || {};
       choices();
       flow();
+      if (app.classList.contains('qi-boot')) {
+        app.classList.remove('qi-boot');
+        if (motion())
+          get('.qi-content').animate(
+            [
+              { opacity: 0, transform: 'translateY(10px)' },
+              { opacity: 1, transform: 'translateY(0)' },
+            ],
+            { duration: 320, easing: 'cubic-bezier(.22,.61,.36,1)' },
+          );
+      }
     },
     mask(on) {
       document.querySelector('#maskLabel').hidden = !on;

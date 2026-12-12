@@ -16,6 +16,8 @@
 .qi-surface .qi-head,.qi-surface .qi-between,.qi-surface .qi-brand,.qi-surface .qi-tools,.qi-surface nav,.qi-surface .qi-tools span,.qi-surface .qi-label,.qi-surface .qi-parts,.qi-surface .qi-parts span,.qi-surface .qi-projects .qiref-projs,.qi-surface .qi-number,.qi-surface .qiref-conditions,.qi-surface .qi-options,.qi-surface .qi-rail,.qi-surface .qi-title{display:flex;align-items:center}
 .qi-surface .qi-between,.qi-surface .qi-head{justify-content:space-between;gap:8px}
 .qi-surface .qi-content{display:grid;grid-template-columns:minmax(0,36%) minmax(0,1fr);gap:var(--pad);max-width:1510px;margin:auto;align-items:stretch}
+/* 数据就绪前不绘制内容，就绪后一次性入场，避免填充过程把输入框顶动 */
+.qi-surface .qi-app.qi-boot .qi-content{opacity:0}
 .qi-surface .qi-overview{min-width:0;display:flex;flex-direction:column;padding:8px 3px 2px}
 .qi-surface .qi-projects,.qi-surface .qi-cats{border-top:var(--line);padding:1.27em 0 1.38em}
 .qi-surface .qi-projects .qiref-projs{gap:7px;margin-top:13px;flex-wrap:wrap}
@@ -57,9 +59,12 @@
 .qi-surface .qiref-examples{margin-top:6px}
 .qi-surface .qiref-examples button{width:100%;justify-content:flex-start;text-align:left;gap:13px;min-height:3.55em;padding:9px 4px;font-size:1.025em}
 .qi-surface .qiref-examples button+button{border-top:var(--line)}
-.qi-surface .qiref-examples button>span{display:grid;place-items:center;border-radius:10px;width:2.12em;height:2.12em;flex:none;color:#b6c4ff;background:#758fff1c}
-.qi-surface .qiref-examples button:nth-child(2)>span{background:#937bff1e;color:#c8b2ff}
-.qi-surface .qiref-examples button:nth-child(3)>span{background:#5cc2de1c;color:#90d3e7}
+.qi-surface .qiref-examples button>span:first-child{display:grid;place-items:center;border-radius:10px;width:2.12em;height:2.12em;flex:none;color:#b6c4ff;background:#758fff1c}
+.qi-surface .qiref-examples button:nth-child(2)>span:first-child{background:#937bff1e;color:#c8b2ff}
+.qi-surface .qiref-examples button:nth-child(3)>span:first-child{background:#5cc2de1c;color:#90d3e7}
+.qi-surface .qiref-examples .qi-q{display:flex;gap:.4em;min-width:0}
+.qi-surface .qiref-examples .qi-scope{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qi-surface .qiref-examples .qi-act{flex:none;white-space:nowrap}
 .qi-surface .qiref-examples button>svg,.qi-surface .qiref-examples button>i{margin-left:auto!important;color:#a9b6d8}
 .qi-surface .qiref-examples button:hover>svg{transform:translateX(3px);color:white}
 .qi-surface .qi-rail,.qi-surface .qiref-response{display:none}

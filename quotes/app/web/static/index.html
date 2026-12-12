@@ -706,7 +706,7 @@
 <main>
   <!-- ============ 对话查询 ============ -->
   <section class="view active" id="view-chat">
-    <div class="qi-surface story"><div class="qi-app">
+    <div class="qi-surface story"><div class="qi-app qi-boot">
   <div class="qi-content">
    <section class="qi-overview" aria-label="知识库范围">
     <div class="qi-story">
@@ -753,7 +753,11 @@
     </div>
     <section class="qi-suggest" aria-label="示例问题">
      <div class="qi-between qi-asktips"><button class="qi-tip" data-act="tips"><strong>三步问清楚</strong><span>选项目与品类</span><i data-lucide="chevron-right"></i><span>问价格</span><i data-lucide="chevron-right"></i><span>查来源</span></button><button data-act="recent" class="qi-link" hidden>返回上次回答<i data-lucide="arrow-right"></i></button></div>
-     <div class="qiref-examples"></div>
+     <div class="qiref-examples">
+      <button data-example="0"><span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/static/assets/chat-icons.svg#columns-3"/></svg></span><span class="qi-q"><span class="qi-scope"></span><span class="qi-act"></span></span><small>多供应商横向比较</small><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/static/assets/chat-icons.svg#arrow-up-right"/></svg></button>
+      <button data-example="1"><span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/static/assets/chat-icons.svg#badge-check"/></svg></span><span class="qi-q"><span class="qi-scope"></span><span class="qi-act"></span></span><small>最低成交价查询</small><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/static/assets/chat-icons.svg#arrow-up-right"/></svg></button>
+      <button data-example="2"><span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/static/assets/chat-icons.svg#chart-no-axes-combined"/></svg></span><span class="qi-q"><span class="qi-scope"></span><span class="qi-act"></span></span><small>查看价格区间</small><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/static/assets/chat-icons.svg#arrow-up-right"/></svg></button>
+     </div>
     </section>
    </div>
   </div>
