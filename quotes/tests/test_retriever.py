@@ -85,3 +85,24 @@ def test_keyword_terms_or_match():
          "source_location": None, "confidence": 0.9, "needs_review": 0}])
     rows = retriever.search(conn, retriever.QueryFilter(keyword="Fronius CMT"))
     assert len(rows) == 1   # 两词分列存放，OR 匹配召回
+
+def _seed_sap(conn, wbs="HWRA9123020I8000S01"):
+    conn.execute("INSERT INTO sap_po_files(path,file_name,content_hash,imported_at) "
+                 "VALUES ('SAP/a.xlsx','a.xlsx','h',?)", (db.now(),))
+    fid = conn.execute("SELECT id FROM sap_po_files").fetchone()[0]
+    conn.execute(
+        "INSERT INTO sap_po_items(sap_file_id,row_no,material,material_desc,vendor_name,"
+        "wbs_element,net_price,currency,po_date,category,created_at) "
+        "VALUES (?,1,'MAT-1','电缆接头','Shanghai Colan',?,1.13,'CNY','2026-09-01','Cable 线缆',?)",
+        (fid, wbs, db.now()))
+    conn.commit()
+
+def test_keyword_matches_sap_project_code():
+    # 首页选中 SAP 项目后快捷问句会把代号带进 keyword；代号存于 item_project，
+    # 关键词匹配必须覆盖项目标识列，否则项目筛选命中的行会被 keyword 清零
+    conn = _seed()
+    _seed_sap(conn)
+    code = "HWRA9123020I8000S01"
+    assert len(retriever.search(conn, retriever.QueryFilter(keyword=code))) == 1
+    f = retriever.QueryFilter(projects=[code], exact_project=True, keyword=code)
+    assert len(retriever.search(conn, f)) == 1

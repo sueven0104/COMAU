@@ -75,10 +75,11 @@ def _where(f: QueryFilter):
         terms = [t for t in re.split(r"\s+", f.keyword.strip()) if t] or [f.keyword]
         conds = []
         for t in terms:
-            # model 承载 SAP 的 Material 物料号，是 SAP 侧最主要的查询入口
+            # model 承载 SAP 的 Material 物料号，是 SAP 侧最主要的查询入口；
+            # 项目/WBS 代号存于 item_project/project_code，快捷问句与直接输入代号都靠这两列召回
             conds.append("(v.product_name LIKE ? OR v.spec LIKE ? OR v.brand LIKE ? "
-                         "OR v.model LIKE ?)")
-            args += [f"%{t}%"] * 4
+                         "OR v.model LIKE ? OR v.item_project LIKE ? OR v.project_code LIKE ?)")
+            args += [f"%{t}%"] * 6
         q += " AND (" + " OR ".join(conds) + ")"
     return q, args
 
