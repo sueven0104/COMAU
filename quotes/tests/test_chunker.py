@@ -57,3 +57,16 @@ def test_chunk_labels_use_excel_rows_after_blank_rows(tmp_path):
     book.save(path)
     chunks = chunk_xlsx_sheets(parse_xlsx(path), max_rows=10, max_chars=30000)
     assert "对应源文件第4-4行" in chunks[-1]
+
+
+def test_cover_and_header_do_not_generate_empty_data_chunks():
+    from app.ingestion.chunker import worksheet_chunks
+    sheet = SheetData("报价", [["供应商报价"], ["币种 CNY"], ["名称", "数量", "单价"],
+                             ["泵", "1", "300"], ["阀", "2", "400"]], [1, 3, 8, 9, 10])
+    parts = list(worksheet_chunks([sheet], max_rows=1, max_chars=500))
+    assert len(parts) == 2
+    for i, (payload, part) in enumerate(parts):
+        assert payload.count("名称 | 数量 | 单价") == 1
+        assert "币种 CNY" in payload
+        assert part.row_numbers == [8, i + 9]
+        assert f"第{i+9}-{i+9}行" in payload

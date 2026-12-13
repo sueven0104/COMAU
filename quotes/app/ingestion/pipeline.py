@@ -4,22 +4,26 @@ import csv
 import json
 import logging
 import re
+import sqlite3
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import groupby
 from pathlib import Path
 
 from .. import db
 from ..config import load_config
 from ..relpath import ANCHOR, to_relative
 from ..logsetup import setup_logging
+from ..sap.importer import find_header as find_sap_header
 from . import chunker, msg_parser, pdf_parser, scanner, xlsx_parser
 from .extractor import extract_from_payload
 from .llm_client import LLMClient
 from .normalize import (SEED_CATEGORIES, SUPPLIER_ALIASES, normalize_category,
                         normalize_supplier)
+from .quality import check_items
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +57,7 @@ def _clean_supplier(s, supplier_aliases):
     if not s:
         return None
     s = SUPPLIER_ALIASES.get(s, s)
-    if _SUPPLIER_FILE_RE.search(s) or s.upper() in ("NA", "N/A"):
+    if _SUPPLIER_FILE_RE.search(s) or s.upper() in ("NA", "N/A", "未知", "待定", "推荐", "未知供应商"):
         return None
     return s
 
@@ -65,6 +69,11 @@ class WorkUnit:
     images: list | None
     chunk_index: int
     n_chunks: int
+    sheets: tuple = ()
+
+
+class SapWorkbook(ValueError):
+    """采购订单必须由固定字段导入器处理。"""
 
 def build_work_units(rec, tmpdir, payload_max_chars, xlsx_max_rows,
                      chunk_rows, chunk_chars, force_vision=False) -> list[WorkUnit]:
@@ -72,20 +81,19 @@ def build_work_units(rec, tmpdir, payload_max_chars, xlsx_max_rows,
     超限（payload>payload_max_chars 或任一 sheet 行数>xlsx_max_rows）走内存分片。"""
     if rec.file_type == ".xlsx":
         sheets = xlsx_parser.parse_xlsx(rec.path)          # 全量读取，不再静默截断
+        if any(find_sap_header(s.rows) for s in sheets):
+            raise SapWorkbook("检测到 SAP 采购订单表头，请使用 app.sap.importer")
         if all((s.row_numbers[-1] if s.row_numbers else len(s.rows)) <= xlsx_max_rows
                for s in sheets):
             sections = []
             for sheet in sheets:
-                numbers = sheet.row_numbers or range(1, len(sheet.rows) + 1)
-                lines = [""] * numbers[-1]
-                for number, row in zip(numbers, sheet.rows):
-                    lines[number - 1] = " | ".join(row)
+                lines = [xlsx_parser.row_text(n, row) for n, row in sheet.numbered()]
                 sections.append(f"## Sheet {sheet.name}\n" + "\n".join(lines))
             text = "\n\n".join(sections)
             if len(text) <= payload_max_chars:
-                return [WorkUnit(text, None, 0, 1)]
-        payloads = chunker.chunk_xlsx_sheets(sheets, chunk_rows, chunk_chars)
-        return [WorkUnit(p, None, i, len(payloads)) for i, p in enumerate(payloads)]
+                return [WorkUnit(text, None, 0, 1, tuple(sheets))]
+        parts = list(chunker.worksheet_chunks(sheets, chunk_rows, min(chunk_chars, payload_max_chars)))
+        return [WorkUnit(p, None, i, len(parts), (s,)) for i, (p, s) in enumerate(parts)]
     if rec.file_type == ".pdf":
         pdf = pdf_parser.parse_pdf(rec.path)
         # force_vision：价格列可能不在文本层（扫描件/价格以图嵌入），强制走视觉
@@ -250,6 +258,8 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                                        images=images,
                                        known_categories=known_categories,
                                        known_suppliers=known_suppliers)
+            out["items"], issues = check_items(out["items"], unit.sheets)
+            out["issues"].extend(issues)
             log.info("[%d] 完成 %s：抽取 %d 条，耗时 %.1fs",
                      work_idx, label, len(out["items"]), time.perf_counter() - t0)
             return {"rec": rec, "unit": unit, "label": label, "out": out,
@@ -278,6 +288,14 @@ def run_ingestion(root, conn, client, report_path, workers=1,
 
         todo = []  # (rec, unit, 序号)：unit=None 表示非 xlsx 线程内构建
         n_unchanged = 0
+        replacing = set()
+        sap_hashes = {r[0] for r in conn.execute("SELECT content_hash FROM sap_po_files")}
+        stored = {}
+        for path, digest in conn.execute("SELECT DISTINCT path, content_hash FROM source_files"):
+            stored.setdefault(path, set()).add(digest)
+        # 同项目下已有来源优先，避免排序靠前的新副本把同一文件再导一次。
+        owners = {(r.project_code, r.content_hash): r.path for r in records
+                  if stored.get(r.path) == {r.content_hash}}
 
         def _xlsx_units_or_report(rec):
             """主线程构建 xlsx 分片单元（续跑判定需知片数）。
@@ -286,6 +304,9 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                 return build_work_units(rec, Path(tmpdir) / "file_pre",
                                         payload_max_chars, xlsx_max_rows,
                                         xlsx_chunk_rows, xlsx_chunk_chars)
+            except SapWorkbook as e:
+                review_rows.append([rec.path, "SKIP", str(e)])
+                return None
             except Exception as e:  # 解析已从 worker 移至主线程，容错也须在此接住
                 log.error("xlsx 解析失败，跳过该文件 %s：%s", rec.path, e)
                 review_rows.append([rec.path, "ERROR",
@@ -305,16 +326,26 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                 todo.append((rec, None, len(todo) + 1))
 
         for rec in records:
+            if rec.file_type == ".xlsx" and rec.content_hash in sap_hashes:
+                review_rows.append([rec.path, "SKIP", "此文件已由 SAP 导入器处理"])
+                continue
+            owner = owners.setdefault((rec.project_code, rec.content_hash), rec.path)
+            if owner != rec.path:
+                review_rows.append([rec.path, "DUPLICATE", f"同项目文件内容相同，保留 {owner}"])
+                continue
             done = db.chunks_for_file(conn, rec.path, rec.content_hash)
+            if stored.get(rec.path, set()) - {rec.content_hash}:
+                done = []
             email = linked.get(rec.path)
             if done and (email or rec.path in review_links):
                 expected = (email.subject, email.sender, email.date, email.body or None) if email else (None,) * 4
                 columns = ("email_subject", "email_from", "email_date", "email_body")
-                done = [chunk for chunk in done if tuple(chunk[k] for k in columns) == expected]
+                if any(tuple(chunk[k] for k in columns) != expected for chunk in done):
+                    done = []
             if done:
                 n_total = done[0]["chunk_total"]
                 have = {r["chunk_index"] for r in done}
-                if have >= set(range(n_total)):
+                if have == set(range(n_total)) and all(r["chunk_total"] == n_total for r in done):
                     n_unchanged += 1  # 幂等：该哈希下所有片已完成
                     log.debug("内容未变化，跳过 %s", rec.path)
                     continue
@@ -322,6 +353,9 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                     units = _xlsx_units_or_report(rec)
                     if units is None:
                         continue
+                    if len(units) != n_total or any(r["chunk_total"] != n_total for r in done):
+                        replacing.add(rec.path)
+                        have.clear()
                     for u in units:
                         if u.chunk_index not in have:
                             todo.append((rec, u, len(todo) + 1))
@@ -333,6 +367,8 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                 review_rows.append([rec.path, "SKIP", "v1 暂不支持该格式，请人工处理"])
                 log.info("暂不支持格式，跳过 %s", rec.path)
                 continue
+            if rec.path in stored:
+                replacing.add(rec.path)
             _enqueue(rec)
         log.info("待处理 %d 个工作单元（未变化跳过 %d 个文件，不支持格式 %d 个）",
                  len(todo), n_unchanged,
@@ -349,27 +385,18 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                     for f in futures:
                         yield f.result()
 
-        done_by_path: dict[str, int] = {}
-        for res in _run_all():
+        def _write(res):
             rec = res["rec"]
             unit = res["unit"]
-            label = res["label"]
-            if "error" in res:
-                failures.append((rec.path, res["error"]))
-                review_rows.append([rec.path, "ERROR", f"{label}：{res['error'][:200]}"])
-                continue
-            if res["truncated"]:
-                review_rows.append([rec.path, "TRUNCATED",
-                                    f"内容超 {payload_max_chars} 字符已截断，可能遗漏后半部分条目"])
-                log.warning("内容超限已截断，可能遗漏条目：%s", rec.path)
             out = res["out"]
             email_meta = res["email_meta"]
             items = out["items"]
             supplier_name = normalize_supplier(out["supplier_name"], known_suppliers) \
                 if out["supplier_name"] else None
             supplier_name = _clean_supplier(supplier_name, aliases["supplier"])
-            email_terms = out["email_terms"] or (
-                email_meta.body[:200] if email_meta else None)
+            email_terms = out["email_terms"]
+            if not email_terms and email_meta and not email_meta.body.lstrip().startswith("[WARNING]"):
+                email_terms = email_meta.body[:200]
             for it in items:
                 if supplier_name and not it.get("supplier"):
                     it["supplier"] = supplier_name
@@ -385,32 +412,53 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                         it["item_project"], it["item_project"])
                 if it.get("supplier"):
                     it["supplier"] = _clean_supplier(it["supplier"], aliases["supplier"])
-            # upsert→delete→insert→清理超额分片 单事务：中途失败整体回滚
-            with conn:
-                sf_id = db.upsert_source_file(conn, {
-                    "path": rec.path, "content_hash": rec.content_hash,
-                    "chunk_index": unit.chunk_index, "chunk_total": unit.n_chunks,
-                    "file_type": rec.file_type, "project_code": rec.project_code,
-                    "email_subject": email_meta.subject if email_meta else None,
-                    "email_from": email_meta.sender if email_meta else None,
-                    "email_date": email_meta.date if email_meta else None,
-                    "email_body": (email_meta.body or None) if email_meta else None,
-                    "processed_at": db.now()})
-                db.delete_items_for_file(conn, sf_id)
-                db.insert_quote_items(conn, sf_id, rec.project_code, items)
-                db.delete_extra_chunks(conn, rec.path, unit.n_chunks)
-                if supplier_name:
-                    conn.execute("INSERT OR IGNORE INTO suppliers(name) VALUES(?)",
-                                 (supplier_name,))
-            log.debug("入库 %s：文件 id=%d，条目 %d 条，供应商=%s",
-                      label, sf_id, len(items), supplier_name)
-            if unit.n_chunks > 1:
-                done_by_path[rec.path] = done_by_path.get(rec.path, 0) + 1
-                log.info("%s 进度 %d/%d 片",
-                         Path(rec.path).name, done_by_path[rec.path], unit.n_chunks)
-            # 表格类文件不做"关联邮件/人工核对"提示：邮件关联成功则静默补充条款元数据，
-            # 有歧义的关联已在预解析阶段记入复核报告。
-            n_items += len(items)
+            sf_id = db.upsert_source_file(conn, {
+                "path": rec.path, "content_hash": rec.content_hash,
+                "chunk_index": unit.chunk_index, "chunk_total": unit.n_chunks,
+                "file_type": rec.file_type, "project_code": rec.project_code,
+                "email_subject": email_meta.subject if email_meta else None,
+                "email_from": email_meta.sender if email_meta else None,
+                "email_date": email_meta.date if email_meta else None,
+                "email_body": (email_meta.body or None) if email_meta else None,
+                "processed_at": db.now()})
+            db.delete_items_for_file(conn, sf_id)
+            db.insert_quote_items(conn, sf_id, rec.project_code, items)
+            if supplier_name:
+                conn.execute("INSERT OR IGNORE INTO suppliers(name) VALUES(?)", (supplier_name,))
+            return len(items)
+
+        # 结果按入队顺序返回。同一文件的新版全部成功才替换，等待模型时不持有写锁。
+        # 首次建库仍保留成功片，可按原哈希补跑其余片。
+        for path, results in groupby(_run_all(), key=lambda r: r["rec"].path):
+            ready = []
+            incomplete = False
+            for res in results:
+                if "error" in res:
+                    failures.append((path, res["error"]))
+                    review_rows.append([path, "ERROR", f"{res['label']}：{res['error'][:200]}"])
+                    incomplete = True
+                    continue
+                if res["truncated"]:
+                    review_rows.append([path, "TRUNCATED", f"内容超 {payload_max_chars} 字符，本片未入库"])
+                    incomplete = True
+                    continue
+                for kind, loc, message in res["out"]["issues"]:
+                    review_rows.append([path, kind, f"{loc}：{message}"])
+                ready.append(res)
+            if path in replacing and (incomplete or not any(r["out"]["items"] for r in ready)):
+                review_rows.append([path, "ERROR", "新版抽取不完整或明细为空，已保留旧版"])
+                continue
+            if not ready:
+                continue
+            try:
+                with conn:
+                    written = sum(_write(r) for r in ready)
+                    db.delete_extra_chunks(conn, path, ready[0]["unit"].n_chunks)
+                n_items += written
+                log.info("%s 写入 %d 片，共 %d 条", Path(path).name, len(ready), written)
+            except sqlite3.Error as exc:
+                failures.append((path, str(exc)))
+                review_rows.append([path, "ERROR", f"写入失败，已回滚：{str(exc)[:200]}"])
 
     report_path = Path(report_path)
     report_path.parent.mkdir(parents=True, exist_ok=True)

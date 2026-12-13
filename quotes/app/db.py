@@ -2,6 +2,7 @@
 import logging
 import re
 import sqlite3
+from contextlib import nullcontext
 from datetime import datetime, timezone
 
 log = logging.getLogger(__name__)
@@ -126,10 +127,16 @@ SELECT
   s.po_qty AS qty,
   s.order_unit AS unit,
   CASE
-    WHEN typeof(s.net_price) IN ('integer', 'real') THEN s.net_price
-    WHEN replace(trim(s.net_price), ',', '') NOT GLOB '*[^0-9.+-]*'
-         AND s.net_price GLOB '*[0-9]*'
-      THEN CAST(replace(trim(s.net_price), ',', '') AS REAL)
+    -- 订单净价可能按件、数量却按包。明显对不上时仅保留原表值，
+    -- 同一订单行分摊到多条 WBS 时先用合并金额核对。
+    WHEN s.po_qty > 0 AND s.price > 0 AND s.order_value IS NOT NULL
+         AND ABS(s.price * s.po_qty - s.order_value) > MAX(0.01, s.order_value * 0.01)
+      THEN CASE WHEN ABS(s.price * s.po_qty - (
+        SELECT SUM(part.order_value) FROM sap_po_items part
+         WHERE part.sap_file_id=s.sap_file_id AND part.purchase_order=s.purchase_order
+           AND part.po_item=s.po_item AND part.currency=s.currency
+      )) <= 0.01 THEN s.price END
+    ELSE s.price
   END AS unit_price,
   s.currency AS currency,
   0 AS tax_included,          -- PO Net Price 为未税净价
@@ -140,8 +147,23 @@ SELECT
   1.0 AS confidence,
   0 AS needs_review,
   f.path AS source_path
-FROM sap_po_items s
+FROM (
+  -- 旧库的文本净价须能按标准千分位原样还原，先转数值再核对行金额。
+  SELECT *, CASE
+    WHEN typeof(net_price) IN ('integer', 'real') THEN net_price
+    WHEN typeof(net_price)='text' AND trim(net_price) NOT GLOB '*[^0-9.,-]*'
+         AND json_valid(replace(trim(net_price), ',', ''))
+         AND substr(trim(net_price), 1, instr(trim(net_price)||'.', '.')-1)
+             = printf('%,d', CAST(replace(net_price, ',', '') AS INTEGER))
+         AND instr(substr(trim(net_price), instr(trim(net_price)||'.', '.')), ',')=0
+      THEN CAST(replace(net_price, ',', '') AS REAL)
+  END AS price FROM sap_po_items
+) s
 JOIN sap_po_files f ON f.id = s.sap_file_id
+-- 保留 SAP 原始行供核算。退货和零数量分摊行不代表新的采购。
+WHERE (s.po_qty IS NULL OR s.po_qty > 0)
+  AND (s.order_value IS NULL OR s.order_value >= 0)
+  AND (s.price IS NULL OR s.price >= 0)
 """
 
 def _migrate_source_files(conn):
@@ -216,7 +238,7 @@ def upsert_source_file(conn, rec: dict) -> int:
              :processed_at)
            ON CONFLICT(path, chunk_index) DO UPDATE SET
              chunk_total=excluded.chunk_total, content_hash=excluded.content_hash,
-             file_type=excluded.file_type, email_subject=excluded.email_subject,
+             file_type=excluded.file_type, project_code=excluded.project_code, email_subject=excluded.email_subject,
              email_from=excluded.email_from, email_date=excluded.email_date,
              email_body=excluded.email_body, processed_at=excluded.processed_at
            RETURNING id""", rec)
@@ -238,7 +260,8 @@ ITEM_COLUMNS = ["item_project", "supplier", "category", "product_name", "spec",
 def insert_quote_items(conn, source_file_id: int, project_code: str, items: list) -> list:
     ids = []
     placeholders = ",".join("?" * (len(ITEM_COLUMNS) + 3))
-    with conn:  # 异常自动回滚，避免中途失败留下半量数据或未关闭事务
+    # sqlite3 的嵌套 with conn 会提前提交调用方事务，导致后续分片写失败无法回滚。
+    with (nullcontext() if conn.in_transaction else conn):
         for it in items:
             row = [it.get(c) for c in ITEM_COLUMNS]
             row[ITEM_COLUMNS.index("tax_included")] = (

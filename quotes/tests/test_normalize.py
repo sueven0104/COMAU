@@ -15,6 +15,42 @@ def test_clean_number():
     assert clean_number("") is None
     assert clean_number("N/A") is None
 
+def test_number_requires_one_finite_amount():
+    for value in ("13%", "12～20", "4,100,803,CK", "型号 123", "3.5.0",
+                  "1,23", True, float("nan"), float("inf"), {"code": 3}):
+        assert clean_number(value) is None, value
+    assert clean_number("人民币 1.25 万元") == 12500
+    assert clean_number("€ 1,200.50") == 1200.5
+    assert clean_number("-14,293") == -14293
+    assert clean_number("2台") == 2
+
+def test_validate_removes_bad_fields_but_keeps_real_item():
+    row, warnings = validate_item({"product_name": "  立柱 ", "spec": "  ", "unit_price": "13%",
+                                   "currency": "人民币", "qty": True, "quote_date": "2026-02-30",
+                                   "supplier": ["甲", "乙"], "model": 123})
+    assert row["product_name"] == "立柱" and row["model"] == "123"
+    assert row["spec"] is row["supplier"] is row["qty"] is row["unit_price"] is row["quote_date"] is None
+    assert row["currency"] == "CNY"
+    assert all(any(field in w for w in warnings) for field in ("单价", "数量", "日期"))
+
+def test_date_and_price_status_are_not_inferred_from_fragments():
+    for bad in ("1910-11-07", "0000-09-15", "2025-02-29", "2026-09-09 extra"):
+        assert validate_item({"quote_date": bad})[0]["quote_date"] is None
+    assert validate_item({"quote_date": "2024/2/29"})[0]["quote_date"] == "2024-02-29"
+    assert normalize_price_status("按成交价预估") == "预估价"
+    assert normalize_price_status("未成交") == "未标注"
+    assert normalize_price_status("未报价") == "未标注"
+
+def test_tax_rate_alone_is_not_a_tax_basis():
+    assert validate_item({"tax_included": "13%"})[0]["tax_included"] is None
+    assert validate_item({"tax_included": " 含税 "})[0]["tax_included"] is True
+
+def test_money_and_quantity_units_must_not_be_interchanged():
+    item, _ = validate_item({"unit_price": "7台", "qty": "￥42"})
+    assert item["unit_price"] is item["qty"] is None
+    item, _ = validate_item({"unit_price": "￥1.2万元", "qty": "1,200 pcs"})
+    assert (item["unit_price"], item["qty"]) == (12000, 1200)
+
 def test_supplier_alias():
     assert normalize_supplier("盛允科技", ["上海盛允"]) is not None  # 无包含关系返回原名
     assert normalize_supplier("盛允", ["上海盛允机械(盛允)"]) == "上海盛允机械(盛允)"
@@ -61,3 +97,19 @@ def test_normalize_category():
     assert normalize_category("Other") == "其他"
     assert normalize_category("Dressing") == "Dressing 管线包"  # 加中文名，仍独立不并入修磨器
     assert normalize_category(None) is None
+
+
+def test_supplier_matching_never_chooses_an_arbitrary_substring():
+    assert normalize_supplier("盛允", ["盛允科技", "上海盛允"]) == "盛允"
+    assert normalize_supplier("盛允科技", ["盛允", "盛允科技"]) == "盛允科技"
+    assert normalize_supplier("A", ["ABC"]) == "A"
+    assert normalize_supplier("fanuc", ["Fanuc"]) == "Fanuc"
+    assert normalize_supplier("上海甲（北京）", ["上海甲（上海）"]) == "上海甲（北京）"
+
+
+def test_unambiguous_local_calendar_dates_preserved():
+    from app.ingestion.normalize import clean_date
+    assert clean_date("2026年9月5日") == "2026-09-05"
+    assert clean_date("2024.2.29") == "2024-02-29"
+    assert clean_date("2026年2月29日") is None
+    assert clean_date("03/04/2025") is None

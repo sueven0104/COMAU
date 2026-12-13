@@ -10,13 +10,13 @@ import hashlib
 import logging
 import sys
 from collections import Counter
-from datetime import date, datetime
 from pathlib import Path
 
 import openpyxl
 
 from .. import db
 from ..config import load_config
+from ..ingestion.normalize import clean_currency, clean_date, clean_number
 from ..logsetup import setup_logging
 
 log = logging.getLogger(__name__)
@@ -123,45 +123,16 @@ def _text(v):
     return s or None
 
 
-def _date(v):
-    if v is None:
-        return None
-    if isinstance(v, datetime):
-        return v.date().isoformat()
-    if isinstance(v, date):
-        return v.isoformat()
-    text = _text(v)
-    if text:
-        try:
-            return datetime.fromisoformat(text.replace("/", "-")).date().isoformat()
-        except ValueError:
-            pass
-    return text
-
-
-def _num(v):
-    if v is None or v == "":
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    try:
-        return float(str(v).replace(",", "").strip())
-    except ValueError:
-        return None
-
-
-def _int(v):
-    n = _num(v)
-    return int(n) if n is not None else None
-
-
 def _convert(name, v):
     if name in DATE_FIELDS:
-        return _date(v)
+        return clean_date(v)
+    if name == "currency":
+        return clean_currency(v)
     if name in NUM_FIELDS:
-        return _num(v)
+        return clean_number(v, kind="qty" if "qty" in name else "price")
     if name in INT_FIELDS:
-        return _int(v)
+        n = clean_number(v)
+        return int(n) if n is not None and n.is_integer() and -(2**63) <= n < 2**63 else None
     return _text(v)
 
 
@@ -175,22 +146,36 @@ def _header_index(header) -> dict:
     return idx
 
 
+def find_header(rows):
+    """报价入口与 SAP 入口共享表头识别，容许前置标题、说明与空白行。"""
+    nonempty = 0
+    for number, row in enumerate(rows, 1):
+        if not any(v is not None and str(v).strip() for v in row):
+            continue
+        index = _header_index(row)
+        if all(k in index for k in REQUIRED):
+            return number, index
+        nonempty += 1
+        if nonempty == 20:
+            break
+    return None
+
+
 def parse_workbook(path: Path) -> tuple:
     """返回 (数据行列表, 采购组, 异常统计)。行格式：(Excel 行号, 31 个字段值)。"""
     rows, groups = [], Counter()
-    zero_price = no_unit = no_desc = 0
+    zero_price = no_unit = no_desc = skipped = 0
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     try:
         for ws in wb.worksheets:
+            ws.reset_dimensions()
             it = ws.iter_rows(values_only=True)
-            header = next(it, None)
-            if not header:
-                continue
-            idx = _header_index(header)
-            if any(name not in idx for name in REQUIRED):
+            header = find_header(it)
+            if header is None:
                 log.debug("%s / %s 缺少必需表头，跳过", path.name, ws.title)
                 continue
-            for rno, raw in enumerate(it, start=2):
+            header_row, idx = header
+            for rno, raw in enumerate(it, start=header_row + 1):
                 if not raw or not any(v is not None and str(v).strip() for v in raw):
                     continue
                 rec = []
@@ -198,7 +183,10 @@ def parse_workbook(path: Path) -> tuple:
                     pos = idx.get(name)
                     rec.append(_convert(HEADER_MAP[name], raw[pos] if pos is not None and pos < len(raw) else None))
                 values = dict(zip(COLUMNS, rec))
-                if not values.get("purchase_order") and not values.get("material_desc"):
+                if (not values["purchase_order"] or not values["po_item"]
+                        or values["purchase_order"].casefold() == "purchase order"
+                        or values["po_item"].casefold() == "po item"):
+                    skipped += 1
                     continue
                 if values.get("purchasing_group"):
                     groups[values["purchasing_group"]] += 1
@@ -211,7 +199,8 @@ def parse_workbook(path: Path) -> tuple:
                 rows.append([rno] + rec)
     finally:
         wb.close()
-    stats = {"zero_price": zero_price, "no_unit": no_unit, "no_desc": no_desc}
+    stats = {"zero_price": zero_price, "no_unit": no_unit, "no_desc": no_desc,
+             "skipped_rows": skipped}
     return rows, (groups.most_common(1)[0][0] if groups else None), stats
 
 
@@ -220,6 +209,21 @@ def import_file(conn, path: Path, force: bool = False) -> dict:
     digest = _sha256(path)
     existing = conn.execute(
         "SELECT id, content_hash FROM sap_po_files WHERE path=?", (str(path),)).fetchone()
+    if existing and existing["content_hash"] != digest and conn.execute(
+            "SELECT 1 FROM sap_po_files WHERE content_hash=? AND id<>?", (digest, existing["id"])).fetchone():
+        raise ValueError("新版与另一个已导入文件重复，已保留旧版，请核对来源")
+    if not existing:
+        # 跨机器迁移或复制导出文件时，按字节内容判重。不同内容不能仅凭同名覆盖。
+        same = conn.execute("SELECT id, path FROM sap_po_files WHERE content_hash=?",
+                            (digest,)).fetchall()
+        if same:
+            if len(same) == 1 and not Path(same[0]["path"]).is_file():
+                with conn:
+                    conn.execute("UPDATE sap_po_files SET path=?,file_name=? WHERE id=?",
+                                 (str(path), path.name, same[0]["id"]))
+            else:
+                return {"file": path.name, "skipped": True, "rows": 0}
+            existing = {"content_hash": digest}
     if existing and existing["content_hash"] == digest and not force:
         return {"file": path.name, "skipped": True, "rows": 0}
 
@@ -306,7 +310,7 @@ def main(argv=None) -> int:
                 cur = "/".join(f"{k} {v}" for k, v in st["currencies"][:5] if k)
                 print(f"[完成] {p.name}：{st['rows']} 行，采购组 {st['purchasing_group'] or '-'}，"
                       f"供应商 {st['vendors']} 家；零价 {st['zero_price']}，缺单位 {st['no_unit']}，"
-                      f"缺描述 {st['no_desc']}；币种 {cur}")
+                  f"缺描述 {st['no_desc']}；跳过表头或无订单行号 {st['skipped_rows']}；币种 {cur}")
     finally:
         total = conn.execute("SELECT COUNT(*) FROM sap_po_items").fetchone()[0]
         files_n = conn.execute("SELECT COUNT(*) FROM sap_po_files").fetchone()[0]

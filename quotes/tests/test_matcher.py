@@ -98,3 +98,21 @@ def test_exact_match_prefers_matching_spec_over_newer_transaction():
     line = InquiryLine(2, "7-Axis七轴", "11.5m 含底座", "盛允", 1)
     result, = match_batch(conn, None, [line])
     assert (result.tier, result.suggested_price) == ("精确匹配", 100)
+
+
+def test_suggestions_exclude_tax_totals_estimates_and_invalid_prices():
+    conn = _seed()
+    conn.execute("UPDATE quote_items SET price_status='预估价' WHERE source_location='R2'")
+    fid = conn.execute("SELECT id FROM source_files").fetchone()[0]
+    db.insert_quote_items(conn, fid, "BAIC", [
+        {"category": "7-Axis", "product_name": name, "unit_price": price, "currency": "CNY",
+         "brand": "盛允", "spec": "11.5m 含底座", "price_status": "本次报价", "qty": qty}
+        for name, price, qty in (("七轴合计", 5000, 1), ("增值税(13%)", 55, 1),
+                                 ("机器人七轴", 2, 0), ("机器人七轴", -1, 1))])
+    line = InquiryLine(2, "7-Axis七轴", "机器人七轴 11.5m 含底座", "盛允", 1)
+    result, = match_batch(conn, None, [line])
+    assert result.tier == "相似匹配"
+    assert result.suggested_price == 200 and result.quote_item_ids == [2]
+    conn.execute("DELETE FROM quote_items WHERE id=2")
+    result, = match_batch(conn, None, [line])
+    assert result.tier == "无匹配" and result.quote_item_ids == []

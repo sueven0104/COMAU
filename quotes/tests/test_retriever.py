@@ -52,6 +52,23 @@ def test_stats():
     s = retriever.stats(conn, retriever.QueryFilter(categories=["7-axis"]))
     assert s["count"] == 2 and s["min"] == 100.0 and s["max"] == 200.0
 
+def test_stats_and_chat_use_consistent_comparable_prices():
+    from app.query import chat
+    conn = _seed()
+    db.insert_quote_items(conn, 1, "BAIC", [
+        {"product_name": name, "unit_price": price, "qty": qty, "currency": "CNY",
+         "price_status": status}
+        for name, price, qty, status in [
+            ("未税总售价", 600, None, "本次报价"), ("13％增值税", 78, 1, "本次报价"),
+            ("税金 (13%)", 78, 1, "本次报价"), ("七轴", 1, 1, "预估价"),
+            ("七轴", 20, 0, "本次报价"), ("七轴", -10, 1, "本次报价"),
+            ("七轴", 0, 1, "本次报价"), ("七轴", float("inf"), 1, "本次报价")]])
+    filters = retriever.QueryFilter()
+    stats = retriever.stats(conn, filters)
+    assert (stats["count"], stats["min"], stats["max"], stats["median"]) == (10, 100, 200, 150)
+    _, _, candidates, _ = chat._summarize(retriever.search(conn, filters), [], None, ["max"])
+    assert candidates[0]["unit_price"] == 200
+
 def test_projects_filter_no_ambiguous_column():
     # JOIN source_files 后两表均有 project_code，裸列名会报 ambiguous column
     conn = _seed()
@@ -106,3 +123,10 @@ def test_keyword_matches_sap_project_code():
     assert len(retriever.search(conn, retriever.QueryFilter(keyword=code))) == 1
     f = retriever.QueryFilter(projects=[code], exact_project=True, keyword=code)
     assert len(retriever.search(conn, f)) == 1
+
+
+def test_packaged_bids_do_not_become_equipment_unit_prices():
+    from app.pricing import comparable
+    for name in ("安装和钢构打包价", "输送线改造打包", "整包价", "项目总报价"):
+        assert not comparable({"product_name": name, "unit_price": 1200000})
+    assert comparable({"product_name": "打包机", "unit_price": 12000})

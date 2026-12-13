@@ -17,7 +17,8 @@ def parse_pdf(path: Path, min_chars_per_page: int = 20) -> PdfContent:
     path = Path(path)
     doc = fitz.open(path)
     try:
-        pages = [page.get_text() for page in doc]
+        # 按版面排序，尽量让同一行的产品编号、名称、数量和价格保留在一行。
+        pages = [page.get_text(sort=True) for page in doc]
     finally:
         doc.close()
     needs = (not pages) or sum(len(t) for t in pages) / len(pages) < min_chars_per_page

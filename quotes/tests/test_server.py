@@ -292,3 +292,16 @@ def test_scope_coverage(monkeypatch, tmp_path):
     }
     assert tc.get("/api/coverage", params={"category": "Cable 线缆"}).json() == dict(empty, quote=1)
     assert tc.get("/api/coverage", params={"project": "BAIC", "category": "其他"}).json() == empty
+
+
+def test_home_totals_do_not_count_returns_and_allocation_lines(monkeypatch, tmp_path):
+    tc, conn = _client(monkeypatch, tmp_path)
+    conn.execute("INSERT INTO sap_po_files(id,path,file_name,content_hash,imported_at) "
+                 "VALUES (1,'orders.xlsx','orders.xlsx','h','today')")
+    conn.executemany("INSERT INTO sap_po_items(sap_file_id,po_qty,order_value,category,"
+                     "vendor_name,created_at) VALUES (1,?,?,?,?, 'today')",
+                     [(1, 200, "A", "甲"), (0, 0, "A", "甲"), (2, -100, "B", "乙")])
+    meta = tc.get("/api/meta").json()
+    assert meta["counts"]["sap"] == tc.get("/api/coverage").json()["sap"] == 1
+    assert meta["category_stats"] == [{"name": "A", "count": 1}]
+    assert meta["suppliers"] == ["甲"] and meta["categories"] == ["A"]

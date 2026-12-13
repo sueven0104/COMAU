@@ -311,3 +311,168 @@ def test_move_raw_data_reuses_existing_source(tmp_path):
     pipeline.run_ingestion(new_root, conn, FakeLLMClient([XLSX_REPLY]), report, prune=True)
     assert db.count_items(conn) == 1
     assert conn.execute("SELECT path FROM source_files").fetchone()[0] == str(next(new_root.rglob("*.xlsx")))
+
+
+def test_po_export_is_not_sent_to_quote_extractor(tmp_path):
+    conn = db.connect(":memory:")
+    wb = openpyxl.Workbook()
+    wb.active.append(["Purchase Order", "PO Item", "Material Description", "PO Net Price"])
+    wb.active.append(["45001", 1, "Pump", 100])
+    wb.save(tmp_path / "orders.xlsx")
+    report = pipeline.run_ingestion(tmp_path, conn, FakeLLMClient([XLSX_REPLY]), tmp_path / "review.csv")
+    assert db.count_items(conn) == 0
+    assert "SAP" in report.read_text(encoding="utf-8-sig")
+
+
+def test_same_file_only_deduplicated_inside_one_project(tmp_path):
+    folder = _make_data(tmp_path)
+    data = next(folder.glob("*.xlsx")).read_bytes()
+    (folder / "copy.xlsx").write_bytes(data)
+    (tmp_path / "OTHER").mkdir()
+    (tmp_path / "OTHER" / "copy.xlsx").write_bytes(data)
+    conn = db.connect(":memory:")
+    report = pipeline.run_ingestion(tmp_path, conn, FakeLLMClient([XLSX_REPLY]*3), tmp_path / "review.csv")
+    assert sorted(r["project_code"] for r in db.search_items(conn)) == ["BAIC", "OTHER"]
+    assert "DUPLICATE" in report.read_text(encoding="utf-8-sig")
+
+
+def test_replacement_never_publishes_mixed_revisions(tmp_path):
+    path = _make_big_data(tmp_path, n_rows=7) / "台账.xlsx"
+    conn = db.connect(":memory:")
+    report = tmp_path / "review.csv"
+
+    def ingest(responses):
+        pipeline.run_ingestion(tmp_path, conn, FakeLLMClient(responses), report,
+                               xlsx_max_rows=2, xlsx_chunk_rows=2)
+
+    ingest([_reply(1), _reply(2), _reply(3)])
+    old = [tuple(r) for r in conn.execute("SELECT * FROM quote_items ORDER BY id")]
+    wb = openpyxl.load_workbook(path)
+    wb.active["C2"] = 42
+    wb.save(path)
+    wb.close()
+    ingest([_reply(4), *[LLMError("boom")]*3, _reply(6)])
+    assert [tuple(r) for r in conn.execute("SELECT * FROM quote_items ORDER BY id")] == old
+    assert "ERROR" in report.read_text(encoding="utf-8-sig")
+    ingest([{"items": []}]*3)
+    assert [tuple(r) for r in conn.execute("SELECT * FROM quote_items ORDER BY id")] == old
+    ingest([_reply(4), _reply(5), _reply(6)])
+    assert {q["product_name"] for q in db.search_items(conn)} == {"滚床-4", "滚床-5", "滚床-6"}
+
+
+def test_write_failure_rolls_back_replacement_including_vectors(tmp_path):
+    path = _make_data(tmp_path) / "冠宇报价.xlsx"
+    conn = db.connect(":memory:")
+    report = tmp_path / "review.csv"
+    pipeline.run_ingestion(tmp_path, conn, FakeLLMClient([XLSX_REPLY]), report)
+    conn.execute("INSERT INTO item_vectors VALUES(1,'old','[1]')")
+    conn.execute("""CREATE TRIGGER fail_supplier BEFORE INSERT ON suppliers
+                    BEGIN SELECT RAISE(ABORT,'write failed'); END""")
+    conn.commit()
+    wb = openpyxl.load_workbook(path)
+    wb.active["C2"] = 42
+    wb.save(path)
+    wb.close()
+    pipeline.run_ingestion(tmp_path, conn, FakeLLMClient([_reply(4)]), report)
+    assert "ERROR" in report.read_text(encoding="utf-8-sig")
+    assert db.search_items(conn)[0]["unit_price"] == 30375
+    assert conn.execute("SELECT text FROM item_vectors").fetchone()[0] == "old"
+
+
+def test_bad_extractions_are_reported_and_real_unpriced_rows_survive(tmp_path):
+    conn = db.connect(":memory:")
+    (tmp_path / "shot.png").write_bytes(b"fixture")
+    reply = {"items": [{}, {"product_name": "数量", "spec": "单价"},
+                       {"product_name": "未选项", "qty": 0, "unit_price": 0},
+                       {"product_name": "电箱", "quote_date": "2025-02-29", "unit_price": "13%"},
+                       {"product_name": "电缆", "qty": 3, "unit_price": None}],
+             "supplier_name": ["供应商"], "email_terms": {}}
+    report = pipeline.run_ingestion(tmp_path, conn, FakeLLMClient([reply]), tmp_path / "review.csv")
+    assert {(r["product_name"], r["unit_price"], r["quote_date"])
+            for r in db.search_items(conn)} == {("电箱", None, None), ("电缆", None, None)}
+    problems = report.read_text(encoding="utf-8-sig")
+    assert "FILTER" in problems and "日期" in problems and "单价" in problems
+
+
+def test_reconcile_row_number_quantity_and_total_with_excel(tmp_path):
+    wb = openpyxl.Workbook()
+    sheet = wb.active
+    sheet.title = "报价"
+    sheet.append(["项目报价清单"])
+    sheet.append(["序号", "产品名称", "数量", "单价（含税元）", "含税总价", "供应商"])
+    sheet.append([1, "门", 3, 100, 300, "甲"])
+    sheet.append([])
+    sheet.append([2, "电机", 2, 650, 1300, "乙"])
+    wb.save(tmp_path / "a.xlsx")
+    first = {"product_name": "门", "qty": 3, "unit_price": 300, "source_location": "Sheet 报价!R1"}
+    second = {"product_name": "电机", "qty": 5, "unit_price": 650, "source_location": "报价!第5行"}
+    conn = db.connect(":memory:")
+    report = pipeline.run_ingestion(tmp_path, conn,
+        FakeLLMClient([{"items": [first, first]}, {"items": [second]}]), tmp_path / "review.csv",
+        xlsx_max_rows=2, xlsx_chunk_rows=5)
+    rows = conn.execute("SELECT source_location,qty,unit_price,supplier,tax_included "
+                        "FROM quote_items ORDER BY id")
+    assert list(map(tuple, rows)) == [("报价!R3", 3, 100, "甲", 1), ("报价!R5", 2, 650, "乙", 1)]
+    assert "CORRECT" in report.read_text(encoding="utf-8-sig")
+
+
+def test_distinct_vendors_on_one_row_do_not_collapse(tmp_path):
+    wb = openpyxl.Workbook()
+    wb.active.append(["设备", "数量", "甲未税单价", "乙未税单价"])
+    wb.active.append(["七轴", 2, 33, 42])
+    wb.save(tmp_path / "a.xlsx")
+    items = [{"product_name": "七轴", "qty": 2, "unit_price": p,
+              "supplier": s, "source_location": "Sheet!R2"} for s, p in (("甲", 33), ("乙", 42))]
+    conn = db.connect(":memory:")
+    pipeline.run_ingestion(tmp_path, conn, FakeLLMClient([{"items": items}]), tmp_path / "out.csv")
+    assert [(q["supplier"], q["unit_price"]) for q in db.search_items(conn)] == [("甲", 33), ("乙", 42)]
+
+
+def test_explicit_row_labels_and_real_header_on_later_chunks(tmp_path):
+    wb = openpyxl.Workbook()
+    wb.active.append(["生产线"])
+    wb.active.append(["名称", "数量", "单价", "总价"])
+    wb.active.append(["泵", 3, 100, 300])
+    wb.active.append(["柜", 2, 55, 110])
+    path = tmp_path / "a.xlsx"
+    wb.save(path)
+    large = build_work_units(_Rec(path), tmp_path, 60000, 2, 2, 30000)
+    assert "R4" in large[-1].payload and "名称 | 数量 | 单价 | 总价" in large[-1].payload
+    small = build_work_units(_Rec(path), tmp_path, 60000, 10, 10, 30000)
+    assert "R3" in small[0].payload and "R4" in small[0].payload
+
+
+def test_cover_before_sap_header_does_not_bypass_po_detection(tmp_path):
+    book = openpyxl.Workbook()
+    book.active.append(["采购订单导出"])
+    book.active.append([" Purchase Order ", "PO Item", "Material Description"])
+    book.active.append(["P01", 10, "Pump"])
+    book.save(tmp_path / "sap.xlsx")
+    conn = db.connect(":memory:")
+    report = pipeline.run_ingestion(tmp_path, conn, FakeLLMClient([XLSX_REPLY]), tmp_path / "out.csv")
+    assert db.count_items(conn) == 0
+    assert "SAP" in report.read_text(encoding="utf-8-sig")
+
+
+def test_version_change_when_first_chunk_is_missing_keeps_old_data_on_failure(tmp_path):
+    path = _make_big_data(tmp_path, 7) / "台账.xlsx"
+    conn = db.connect(":memory:")
+    def run(replies):
+        pipeline.run_ingestion(tmp_path, conn, FakeLLMClient(replies), tmp_path / "report.csv",
+                               xlsx_max_rows=2, xlsx_chunk_rows=2)
+    run([*[LLMError("timeout")]*3, _reply(2), _reply(3)])
+    book = openpyxl.load_workbook(path)
+    book.active["C2"] = 42
+    book.save(path)
+    run([_reply(4), *[LLMError("timeout")]*3, _reply(6)])
+    assert {r["product_name"] for r in db.search_items(conn)} == {"滚床-2", "滚床-3"}
+
+
+def test_truncated_first_pass_is_retried(tmp_path):
+    _make_data(tmp_path)
+    conn = db.connect(":memory:")
+    pipeline.run_ingestion(tmp_path, conn, FakeLLMClient([XLSX_REPLY]), tmp_path / "out.csv",
+                           payload_max_chars=10)
+    assert db.count_items(conn) == 0
+    pipeline.run_ingestion(tmp_path, conn, FakeLLMClient([XLSX_REPLY]), tmp_path / "out.csv")
+    assert db.count_items(conn) == 1

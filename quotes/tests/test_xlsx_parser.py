@@ -41,3 +41,14 @@ def test_parse_reads_all_rows_by_default(tmp_path):
     sheets = parse_xlsx(f)                        # 默认不限行（分片模式全量读取）
     assert len(sheets[0].rows) == 600
     assert sheets[0].rows[-1] == ["a599"]  # 末行内容未被截断/串位
+
+
+def test_read_prices_beyond_column_40_without_tail_padding(tmp_path):
+    book = openpyxl.Workbook()
+    book.active["BH4"] = "实际单价"
+    book.active["BH9"] = 13500
+    path = tmp_path / "wide.xlsx"
+    book.save(path)
+    [s] = parse_xlsx(path)
+    assert s.row_numbers == [4, 9]
+    assert len(s.rows[-1]) == 60 and s.rows[-1][-1] == "13500"

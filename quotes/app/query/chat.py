@@ -9,6 +9,7 @@ from itertools import batched, chain
 from statistics import median
 
 from .. import db, masking
+from ..pricing import comparable, has_price as _has_price, is_summary as _is_summary
 from . import retriever, selection
 from .embeddings import semantic_search
 
@@ -84,18 +85,6 @@ PROD_CLIP = 40    # 产品/规格单元格字数上限：超长配置描述会�
 MATERIAL_CLIP = 22  # SAP Material 物料号字数上限
 FILE_CLIP = 24    # 来源文件名字数上限
 SUPPLIER_CLIP = 16  # 供应商字数上限：全称过长会挤占表格宽度
-# 汇总行特征词：这类行是整包/区域合计，单价与单台设备不可比，
-# 混入统计会让"最低价"失真（如 99 元的区域小计），展示时降权、统计时剔除
-SUMMARY_WORDS = ("小计", "合计", "总计", "总价", "总额", "total", "subtotal")
-
-def _is_summary(r) -> bool:
-    t = f"{r.get('product_name') or ''} {r.get('spec') or ''}".lower()
-    return any(w in t for w in SUMMARY_WORDS)
-
-def _has_price(r) -> bool:
-    """单价可用于比价：非空且大于 0（0 多为"含在整包内"的占位值，不是真实单价）。"""
-    p = r.get("unit_price")
-    return p is not None and p > 0
 
 def _fmt_num(v) -> str:
     """整数去小数、其余保留两位，并加千分位：模型直接转写，不必再加工数字。"""
@@ -213,7 +202,9 @@ def _summarize(rows, rel_terms, privacy, metrics, order=None):
         chunk = []
         for record in page:
             row = dict(record)
-            if privacy:
+            if not _has_price(row):
+                row["unit_price"] = None
+            elif privacy:
                 row["unit_price"] = privacy.price(row["unit_price"])
             chunk.append(row)
             count += 1
@@ -221,7 +212,7 @@ def _summarize(rows, rel_terms, privacy, metrics, order=None):
             if row.get("supplier"):
                 suppliers.add(row["supplier"])
             distinct.add(_display_key(row))
-            if _has_price(row) and not _is_summary(row) and row.get("price_status") != "预估价":
+            if comparable(row):
                 currency = (row.get("currency") or "").strip().upper() or "币种未标注"
                 price = row["unit_price"]
                 groups[currency].append(price)

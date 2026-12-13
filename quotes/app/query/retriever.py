@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from statistics import median
 
 from .. import db
+from ..pricing import comparable
 
 log = logging.getLogger(__name__)
 
@@ -97,13 +98,14 @@ def search(conn, f: QueryFilter, limit=200):
 
 def stats(conn, f: QueryFilter):
     where, args = _where(f)
-    rows = conn.execute("SELECT v.currency, v.unit_price FROM (" + db.ALL_ITEMS_SQL + ") v" +
+    rows = conn.execute("SELECT v.currency, v.unit_price, v.qty, v.price_status, v.product_name, v.spec "
+                        "FROM (" + db.ALL_ITEMS_SQL + ") v" +
                         where, args)
     groups = {}
     count = 0
     for row in rows:
         count += 1
-        if row["unit_price"] is not None:
+        if comparable(dict(row)):
             currency = (row["currency"] or "").strip().upper() or "币种未标注"
             groups.setdefault(currency, []).append(row["unit_price"])
     summaries = {cur: {"min": min(values), "max": max(values), "median": median(values)}

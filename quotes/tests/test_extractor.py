@@ -47,3 +47,14 @@ def test_non_dict_top_level_response_retries():
     stub = StubClient([[1, 2], GOOD])  # 顶层是数组
     out = extract_from_payload(stub, "a.xlsx", "x")
     assert len(out["items"]) == 1
+
+def test_product_numbers_cannot_supply_missing_prices():
+    payload = ("产品编号      描述      数量      未税人民币单价     含税人民币总价\n"
+               "4,123,456,000    Pump   2\n4,523,001   Motor  1\n"
+               "4,066,100   Cable  1  100   113\n")
+    fake = FakeLLMClient([{"items": [
+        {"product_name": "Pump", "unit_price": 4123456},
+        {"product_name": "Motor", "unit_price": 4523001},
+        {"product_name": "Cable", "unit_price": 100}]}])
+    out = extract_from_payload(fake, "quote.pdf", payload)
+    assert [q["unit_price"] for q in out["items"]] == [None, None, 100]

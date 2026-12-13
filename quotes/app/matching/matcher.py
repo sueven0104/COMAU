@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from statistics import median
 
 from .. import db
+from ..pricing import comparable
 
 log = logging.getLogger(__name__)
 
@@ -122,7 +123,9 @@ def _line_text(line) -> str:
 
 def match_line(conn, line, client=None) -> MatchResult:
     cat = guess_category(conn, line, client)
-    cands = [dict(r) for r in db.search_items(conn, categories=[cat])] if cat else []
+    # 先排除不可比的金额，避免估价、汇总或无价行挤掉后面的真实报价。
+    cands = [c for c in map(dict, db.search_items(conn, categories=[cat], limit=-1))
+             if comparable(c)] if cat else []
     if not cands:
         log.debug("行 %d %r：无匹配（品类 %s，库中无历史报价）",
                   line.row_index, line.product, cat)
@@ -138,7 +141,6 @@ def match_line(conn, line, client=None) -> MatchResult:
         c for c, s in scored
         if s >= 0.5 and _brand_equal(line.brand, c["brand"])
         and _compatible_specs(line.spec, c["spec"])
-        and c["unit_price"] is not None and c["unit_price"] > 0
     ]
     similar = [c for c, s in scored if s >= 0.25]
     prefer = lambda lst: sorted(

@@ -284,14 +284,9 @@ def api_files():
 def api_meta():
     conn = get_conn()
     cats = [r[0] for r in conn.execute(
-        """SELECT DISTINCT category FROM (
-             SELECT category FROM quote_items WHERE category IS NOT NULL
-             UNION SELECT category FROM sap_po_items WHERE category IS NOT NULL)""")]
+        f"SELECT DISTINCT category FROM ({db.ALL_ITEMS_SQL}) WHERE category IS NOT NULL ORDER BY 1")]
     sups = [r[0] for r in conn.execute(
-        """SELECT DISTINCT supplier FROM (
-             SELECT supplier FROM quote_items WHERE supplier IS NOT NULL
-             UNION SELECT vendor_name AS supplier FROM sap_po_items
-              WHERE vendor_name IS NOT NULL)""")]
+        f"SELECT DISTINCT supplier FROM ({db.ALL_ITEMS_SQL}) WHERE supplier IS NOT NULL ORDER BY 1")]
     # Use the same project identity as explicit chat filters. Prefer quotation
     # projects on the home screen, then SAP WBS prefixes by coverage.
     coverage = conn.execute(f"""
@@ -311,17 +306,11 @@ def api_meta():
             item["categories"][category] = count
     projs = sorted(projects, key=lambda p: (-projects[p]["quotes"], -projects[p]["total"], p))
     cat_stats = [{"name": r[0], "count": r[1]} for r in conn.execute(
-        """SELECT category, SUM(n) AS n FROM (
-             SELECT category, COUNT(*) AS n FROM quote_items
-              WHERE category IS NOT NULL AND category NOT IN ('其他', 'Commercial 商务费用')
-              GROUP BY category
-             UNION ALL
-             SELECT category, COUNT(*) AS n FROM sap_po_items
-              WHERE category IS NOT NULL AND category NOT IN ('其他', 'Commercial 商务费用')
-              GROUP BY category)
+        f"""SELECT category, COUNT(*) AS n FROM ({db.ALL_ITEMS_SQL})
+           WHERE category NOT IN ('其他', 'Commercial 商务费用')
            GROUP BY category ORDER BY n DESC, category""")]
-    totals = conn.execute("SELECT (SELECT COUNT(*) FROM quote_items), "
-                          "(SELECT COUNT(*) FROM sap_po_items)").fetchone()
+    totals = conn.execute(f"""SELECT COUNT(*) FILTER (WHERE origin='quote'),
+                               COUNT(*) FILTER (WHERE origin='sap') FROM ({db.ALL_ITEMS_SQL})""").fetchone()
     return {"project_categories": {p: list(projects[p]["categories"]) for p in projs},
             "project_category_counts": {p: projects[p]["categories"] for p in projs},
             "counts": {"quote": totals[0], "sap": totals[1]}, "categories": cats, "suppliers": sups, "projects": projs,
