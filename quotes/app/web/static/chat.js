@@ -71,19 +71,29 @@ function createQuoteChat({
     const drift = elapsed * Math.PI * 2 / 18000;
     const swell = elapsed * Math.PI * 2 / 24000;
 
+    const isLight = document.documentElement.dataset.theme === 'light';
     const g = c.createLinearGradient(0, 0, w, 0);
-    for (const [stop, color] of [
-      [0, '#627aff00'],
-      [0.19, '#748eff'],
-      [0.36, '#b1b8ff'],
-      [0.54, '#ded2ff'],
-      [0.73, '#b99bff'],
-      [1, '#6e71fe00'],
-    ])
-      g.addColorStop(stop, color);
+    const stops = isLight
+      ? [
+          [0, '#4f6bff00'],
+          [0.19, '#3b6cff'],
+          [0.37, '#6366f1'],
+          [0.54, '#0ea5e9'],
+          [0.73, '#7c5cff'],
+          [1, '#4f46e500'],
+        ]
+      : [
+          [0, '#627aff00'],
+          [0.19, '#748eff'],
+          [0.36, '#b1b8ff'],
+          [0.54, '#ded2ff'],
+          [0.73, '#b99bff'],
+          [1, '#6e71fe00'],
+        ];
+    for (const [stop, color] of stops) g.addColorStop(stop, color);
     c.strokeStyle = g;
-    c.lineWidth = 0.85;
-    c.globalCompositeOperation = 'lighter';
+    c.lineWidth = isLight ? 1.0 : 0.85;
+    c.globalCompositeOperation = isLight ? 'source-over' : 'lighter';
     for (let j = 0; j < 42; j++) {
       const a = j / 41;
       c.beginPath();
@@ -100,7 +110,7 @@ function createQuoteChat({
           0.09 * Math.sin(u * 6 + 5.9 * a + swell);
         c.lineTo(x, h * y);
       }
-      c.globalAlpha = 0.095 + 0.18 * Math.pow(Math.abs(a * 2 - 1), 3);
+      c.globalAlpha = (isLight ? 0.065 : 0.095) + (isLight ? 0.15 : 0.18) * Math.pow(Math.abs(a * 2 - 1), 3);
       c.stroke();
     }
   }
@@ -126,6 +136,7 @@ function createQuoteChat({
   new ResizeObserver(syncRibbon).observe(canvas);
   document.addEventListener('visibilitychange', syncRibbon);
   reducedMotion.addEventListener('change', syncRibbon);
+  window.addEventListener('qi-theme-change', () => waves());
 
   function flow() {
     if (!motion() || busy || current) return;

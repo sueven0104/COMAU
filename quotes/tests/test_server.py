@@ -328,7 +328,7 @@ def test_files_includes_sap_and_static_no_cache_and_preview_tolerance(monkeypatc
     assert {f["origin"] for f in files} == {"quote", "sap"}
     sap_entry = next(f for f in files if f["origin"] == "sap")
     assert sap_entry["path"] == "SAP/CD6.xlsx" and sap_entry["item_count"] == 1
-    for asset in ("/static/app.css", "/static/app.js", "/static/chat.js"):
+    for asset in ("/static/app.css", "/static/app.js", "/static/chat.js", "/static/theme-light.css"):
         r = tc.get(asset)
         assert r.status_code == 200 and r.headers.get("cache-control") == "no-cache"
     excerpt = excel_excerpt(sap_file, {"origin": "sap", "source_location": "PO PO1/10 行2", "unit_price": 100.0})

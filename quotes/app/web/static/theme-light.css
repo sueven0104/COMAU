@@ -1,0 +1,836 @@
+/* ==========================================================================
+   QUOTE INTEL · 晨光晶透浅色主题（Daylight Aurora）
+   仅在 html[data-theme="light"] 生效，不影响原版深色主题的任何像素。
+   ========================================================================== */
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f6fc;
+  --bg-2: #edf1fa;
+  --surface: #ffffff;
+  --surface-2: #f7f9ff;
+  --surface-3: #eef2fb;
+  --line: rgba(45, 62, 118, .11);
+  --line-2: rgba(45, 62, 118, .18);
+  --line-3: rgba(45, 62, 118, .30);
+  --text: #14192c;
+  --dim: #465370;
+  --mute: #6b7896;
+  --violet: #4f46e5;
+  --violet-2: #4f46e5;
+  --violet-3: #3730a3;
+  --rose: #e11d48;
+  --glass: rgba(255, 255, 255, .80);
+  --glass-2: rgba(246, 249, 255, .74);
+  --glass-line: rgba(79, 70, 229, .16);
+  --glass-shine: rgba(255, 255, 255, .94);
+}
+
+html[data-theme="light"] body {
+  background:
+    radial-gradient(1040px 620px at 80% -6%, rgba(99, 102, 241, .16), transparent 62%),
+    radial-gradient(820px 540px at 8% 4%, rgba(56, 189, 248, .14), transparent 62%),
+    radial-gradient(900px 580px at 52% 106%, rgba(167, 139, 250, .14), transparent 64%),
+    linear-gradient(180deg, #f7f9ff 0%, #eff3fc 52%, #f4f1ff 100%);
+  color: var(--text);
+}
+
+html[data-theme="light"] ::selection {
+  background: rgba(79, 70, 229, .20);
+  color: #14192c;
+}
+
+html[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: rgba(71, 85, 128, .22);
+}
+html[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(79, 70, 229, .45);
+}
+
+/* ---------------- 浅色虹彩极光背景 ---------------- */
+html[data-theme="light"] .veil::before {
+  background:
+    radial-gradient(min(48%, 740px) min(62%, 420px) at 50% 0%, rgba(99, 102, 241, .14), transparent 72%),
+    radial-gradient(1200px 520px at 64% 12%, rgba(56, 189, 248, .12), transparent 70%);
+}
+html[data-theme="light"] .veil::after {
+  background:
+    radial-gradient(980px 640px at 22% 28%, rgba(99, 102, 241, .14), transparent 62%),
+    radial-gradient(780px 520px at 78% 18%, rgba(168, 85, 247, .12), transparent 66%),
+    radial-gradient(880px 600px at 60% 82%, rgba(14, 165, 233, .12), transparent 68%);
+}
+html[data-theme="light"] .veil-grid {
+  background-image:
+    radial-gradient(520px 520px at var(--mx) var(--my), rgba(79, 70, 229, .11), transparent 72%),
+    linear-gradient(rgba(55, 75, 140, .055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(55, 75, 140, .055) 1px, transparent 1px);
+}
+
+/* ---------------- 顶栏胶囊与导航 ---------------- */
+html[data-theme="light"] .pillbar {
+  border-color: rgba(79, 70, 229, .16);
+  background: rgba(255, 255, 255, .78);
+  box-shadow: 0 12px 34px rgba(34, 48, 98, .08), inset 0 1px 0 rgba(255, 255, 255, .96);
+}
+html[data-theme="light"] .brand-word {
+  background-image: linear-gradient(120deg, #0d6ec4, #0455a7);
+}
+html[data-theme="light"] .brand-sep {
+  background: rgba(55, 75, 140, .20);
+}
+html[data-theme="light"] .brand-text b {
+  color: #14192c;
+}
+html[data-theme="light"] .brand-text b span {
+  color: #4f46e5;
+}
+html[data-theme="light"] .brand-text small {
+  color: #5b6987;
+}
+html[data-theme="light"] .nav-btn {
+  color: #4a5672;
+}
+html[data-theme="light"] .nav-btn:hover {
+  color: #14192c;
+  background: rgba(79, 70, 229, .07);
+}
+html[data-theme="light"] .nav-btn.active {
+  background: linear-gradient(135deg, rgba(79, 70, 229, .14), rgba(56, 189, 248, .10));
+  color: #2e2994;
+  border-color: rgba(79, 70, 229, .32);
+  box-shadow: 0 6px 18px rgba(79, 70, 229, .14), inset 0 1px 0 rgba(255, 255, 255, .90);
+  animation: activePulseLight 3s ease-in-out infinite;
+}
+html[data-theme="light"] .nav-btn::after {
+  background: linear-gradient(90deg, transparent, #4f46e5, #0ea5e9, #4f46e5, transparent);
+  box-shadow: 0 0 8px rgba(79, 70, 229, .45);
+}
+@keyframes activePulseLight {
+  0%, 100% { box-shadow: 0 5px 16px rgba(79, 70, 229, .12), inset 0 1px 0 rgba(255, 255, 255, .90); }
+  50% { box-shadow: 0 6px 22px rgba(79, 70, 229, .24), 0 0 0 1px rgba(79, 70, 229, .16), inset 0 1px 0 rgba(255, 255, 255, .95); }
+}
+
+html[data-theme="light"] #maskLabel {
+  color: #4f46e5;
+  font-weight: 500;
+}
+html[data-theme="light"] .status {
+  border-color: rgba(45, 62, 118, .16);
+  background: rgba(255, 255, 255, .72);
+  color: #3d4a66;
+}
+html[data-theme="light"] .status i {
+  background: #4f46e5;
+  box-shadow: 0 0 8px rgba(79, 70, 229, .55);
+}
+html[data-theme="light"] .status.off {
+  border-color: rgba(225, 29, 72, .32);
+  background: rgba(255, 241, 242, .85);
+  color: #be123c;
+}
+
+/* ---------------- 按钮与控件 ---------------- */
+html[data-theme="light"] .btn-primary {
+  color: #ffffff;
+  background: linear-gradient(135deg, #4f46e5, #6366f1 62%, #4338ca);
+  border-color: rgba(67, 56, 202, .45);
+  box-shadow: 0 8px 22px rgba(79, 70, 229, .28), inset 0 1px 0 rgba(255, 255, 255, .32);
+}
+html[data-theme="light"] .btn-primary:hover {
+  background: linear-gradient(135deg, #4338ca, #4f46e5 62%, #3730a3);
+  border-color: rgba(67, 56, 202, .65);
+  box-shadow: 0 12px 28px rgba(79, 70, 229, .36), inset 0 1px 0 rgba(255, 255, 255, .42);
+}
+html[data-theme="light"] .btn-ghost {
+  border-color: rgba(45, 62, 118, .18);
+  color: #26314a;
+  background: rgba(255, 255, 255, .76);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .95), 0 2px 8px rgba(34, 48, 98, .04);
+}
+html[data-theme="light"] .btn-ghost:hover {
+  border-color: rgba(79, 70, 229, .40);
+  background: rgba(79, 70, 229, .08);
+  color: #2e2994;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .95), 0 6px 18px rgba(79, 70, 229, .12);
+}
+html[data-theme="light"] .icon-btn,
+html[data-theme="light"] .theme-btn {
+  border-color: rgba(45, 62, 118, .18);
+  background: rgba(255, 255, 255, .76);
+  color: #3d4a66;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .95), 0 2px 8px rgba(34, 48, 98, .05);
+}
+html[data-theme="light"] .icon-btn:hover,
+html[data-theme="light"] .theme-btn:hover {
+  color: #4f46e5;
+  border-color: rgba(79, 70, 229, .42);
+  background: rgba(79, 70, 229, .09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .95), 0 6px 18px rgba(79, 70, 229, .16);
+}
+html[data-theme="light"] .mask-toggle {
+  border-color: rgba(45, 62, 118, .18);
+  background: rgba(255, 255, 255, .78);
+  color: #3d4a66;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .95);
+}
+html[data-theme="light"] .mask-toggle:hover {
+  border-color: rgba(79, 70, 229, .42);
+  background: rgba(79, 70, 229, .07);
+  color: #14192c;
+}
+html[data-theme="light"] .mask-track {
+  background: rgba(71, 85, 128, .22);
+}
+html[data-theme="light"] .mask-thumb {
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(20, 25, 44, .22);
+}
+html[data-theme="light"] .mask-toggle.on {
+  color: #2e2994;
+  border-color: rgba(79, 70, 229, .42);
+}
+
+/* ---------------- 面板、标题与卡片 ---------------- */
+html[data-theme="light"] .panel {
+  border-color: rgba(79, 70, 229, .15);
+  background: linear-gradient(160deg, rgba(255, 255, 255, .88), rgba(246, 249, 255, .78));
+  box-shadow: 0 18px 46px rgba(34, 48, 98, .08), inset 0 1px 0 rgba(255, 255, 255, .96);
+}
+html[data-theme="light"] .panel:hover {
+  border-color: rgba(79, 70, 229, .26);
+  box-shadow: 0 22px 54px rgba(34, 48, 98, .11), inset 0 1px 0 #ffffff, 0 0 0 1px rgba(79, 70, 229, .08);
+}
+html[data-theme="light"] .panel::after {
+  background: linear-gradient(90deg, transparent, rgba(79, 70, 229, .48), rgba(14, 165, 233, .45), transparent);
+}
+html[data-theme="light"] .panel-head h3,
+html[data-theme="light"] .view-head h1,
+html[data-theme="light"] .dropzone h4,
+html[data-theme="light"] .proc-title,
+html[data-theme="light"] .step.active b {
+  color: #14192c;
+}
+html[data-theme="light"] .step b,
+html[data-theme="light"] .tier-legend b {
+  color: #2c3754;
+}
+html[data-theme="light"] .view-head h1 em {
+  background: linear-gradient(90deg, #4f46e5, #0284c7, #7c3aed, #4f46e5);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+html[data-theme="light"] .mini-table code {
+  color: #3730a3;
+  background: rgba(79, 70, 229, .09);
+}
+html[data-theme="light"] .dropzone {
+  border-color: rgba(79, 70, 229, .30);
+  background:
+    radial-gradient(560px 200px at 50% 0%, rgba(99, 102, 241, .10), transparent 74%),
+    rgba(244, 247, 255, .76);
+}
+html[data-theme="light"] .dropzone:hover,
+html[data-theme="light"] .dropzone.drag {
+  border-color: #4f46e5;
+  background:
+    radial-gradient(560px 220px at 50% 0%, rgba(99, 102, 241, .16), transparent 74%),
+    rgba(238, 242, 255, .92);
+  box-shadow: 0 18px 42px rgba(79, 70, 229, .14);
+}
+html[data-theme="light"] .file-chip {
+  border-color: rgba(79, 70, 229, .32);
+  background: rgba(79, 70, 229, .09);
+  color: #1e2540;
+}
+html[data-theme="light"] .file-chip .fc-size {
+  color: #4338ca;
+}
+html[data-theme="light"] .chip-x:hover {
+  color: #14192c;
+}
+html[data-theme="light"] .proc-mark .ring {
+  border-color: rgba(79, 70, 229, .38);
+}
+html[data-theme="light"] .proc-steps .ps {
+  color: #8290ad;
+}
+html[data-theme="light"] .proc-steps .ps.active {
+  color: #4338ca;
+}
+html[data-theme="light"] .proc-line {
+  background: rgba(45, 62, 118, .12);
+}
+
+/* ---------------- 统计条、筛选与数据表格 ---------------- */
+html[data-theme="light"] .stat-strip {
+  border-color: rgba(79, 70, 229, .15);
+  background: rgba(255, 255, 255, .82);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .95), 0 10px 28px rgba(34, 48, 98, .06);
+}
+html[data-theme="light"] .stat-strip::after {
+  background: linear-gradient(100deg, transparent, rgba(79, 70, 229, .08), transparent);
+}
+html[data-theme="light"] .stat-cell b {
+  color: #14192c;
+}
+html[data-theme="light"] .stat-cell:hover b {
+  color: #4338ca;
+  text-shadow: 0 0 16px rgba(79, 70, 229, .22);
+}
+html[data-theme="light"] .stat-cell.accent b {
+  color: #4f46e5;
+}
+html[data-theme="light"] .search {
+  border-color: rgba(45, 62, 118, .20);
+  background: rgba(255, 255, 255, .88);
+}
+html[data-theme="light"] .search input::placeholder {
+  color: #8592ad;
+}
+html[data-theme="light"] .dist {
+  background: rgba(45, 62, 118, .10);
+}
+html[data-theme="light"] .dist-seg.exact { background: #4f46e5; }
+html[data-theme="light"] .dist-seg.similar { background: #0ea5e9; }
+html[data-theme="light"] .dist-seg.weak { background: #94a3b8; }
+html[data-theme="light"] .tier-dot.exact { background: #4f46e5; box-shadow: 0 0 6px rgba(79, 70, 229, .45); }
+html[data-theme="light"] .tier-dot.similar { background: #0284c7; box-shadow: 0 0 6px rgba(2, 132, 199, .45); }
+html[data-theme="light"] .tier-dot.weak { background: #94a3b8; }
+html[data-theme="light"] .tier-dot.none { background: #e11d48; box-shadow: 0 0 6px rgba(225, 29, 72, .45); }
+
+html[data-theme="light"] .fchip {
+  border-color: rgba(45, 62, 118, .16);
+  background: rgba(255, 255, 255, .62);
+  color: #465370;
+}
+html[data-theme="light"] .fchip:hover {
+  border-color: rgba(79, 70, 229, .38);
+  color: #14192c;
+}
+html[data-theme="light"] .fchip.active {
+  background: #1e2646;
+  border-color: #1e2646;
+  color: #ffffff;
+}
+html[data-theme="light"] .fchip.active b {
+  color: rgba(255, 255, 255, .74);
+}
+
+html[data-theme="light"] .data-table th {
+  background: #f0f4fc;
+  color: #52607e;
+  border-bottom-color: rgba(45, 62, 118, .16);
+}
+html[data-theme="light"] .data-table td {
+  color: #2c3754;
+}
+html[data-theme="light"] .data-table tbody tr:hover td {
+  background: rgba(79, 70, 229, .045);
+  box-shadow: inset 0 0 20px rgba(79, 70, 229, .03);
+}
+html[data-theme="light"] .data-table tbody tr:hover td:first-child {
+  box-shadow: inset 2px 0 0 rgba(79, 70, 229, .65);
+}
+html[data-theme="light"] .price { color: #14192c; }
+html[data-theme="light"] .prod,
+html[data-theme="light"] .file-name { color: #182038; }
+html[data-theme="light"] .file-path { color: #677594; }
+html[data-theme="light"] .file-path a:hover {
+  color: #4f46e5;
+  border-bottom-color: #4f46e5;
+}
+html[data-theme="light"] .tier-badge.exact {
+  color: #3730a3;
+  border-color: rgba(79, 70, 229, .34);
+  background: rgba(79, 70, 229, .10);
+}
+html[data-theme="light"] .tier-badge.similar {
+  color: #0369a1;
+  border-color: rgba(2, 132, 199, .32);
+  background: rgba(14, 165, 233, .10);
+}
+html[data-theme="light"] .tier-badge.weak {
+  color: #475569;
+  border-color: rgba(100, 116, 139, .26);
+  background: rgba(100, 116, 139, .08);
+}
+html[data-theme="light"] .tier-badge.none {
+  color: #be123c;
+  border-color: rgba(225, 29, 72, .30);
+  background: rgba(244, 63, 94, .09);
+}
+html[data-theme="light"] .detail-row td {
+  background: rgba(240, 244, 252, .75);
+}
+html[data-theme="light"] .detail-panel {
+  border-left-color: rgba(79, 70, 229, .45);
+  background: rgba(255, 255, 255, .72);
+}
+html[data-theme="light"] .detail-item b {
+  color: #1e2742;
+}
+html[data-theme="light"] .proj {
+  color: #3730a3;
+  border-color: rgba(79, 70, 229, .24);
+  background: rgba(79, 70, 229, .08);
+}
+html[data-theme="light"] .seg {
+  background: rgba(255, 255, 255, .78);
+}
+html[data-theme="light"] .seg button.active {
+  background: linear-gradient(135deg, rgba(79, 70, 229, .15), rgba(56, 189, 248, .10));
+  color: #2e2994;
+  box-shadow: inset 0 0 0 1px rgba(79, 70, 229, .32), 0 4px 12px rgba(79, 70, 229, .12);
+}
+
+/* ---------------- Markdown 表格与状态 ---------------- */
+html[data-theme="light"] .md-h { color: #14192c; }
+html[data-theme="light"] .md-h::before {
+  background: linear-gradient(180deg, #4f46e5, #0ea5e9);
+  box-shadow: 0 0 8px rgba(79, 70, 229, .35);
+}
+html[data-theme="light"] .md-list li { color: #2d3855; }
+html[data-theme="light"] .md-list li strong { color: #14192c; }
+html[data-theme="light"] .md-table-wrap {
+  border-color: rgba(79, 70, 229, .16);
+  background: rgba(255, 255, 255, .84);
+  box-shadow: inset 0 1px 0 #ffffff, 0 8px 22px rgba(34, 48, 98, .06);
+}
+html[data-theme="light"] .md-table th {
+  background: rgba(79, 70, 229, .08);
+  color: #3730a3;
+  border-bottom-color: rgba(79, 70, 229, .22);
+}
+html[data-theme="light"] .md-table td {
+  border-bottom-color: rgba(45, 62, 118, .09);
+  color: #26314d;
+}
+html[data-theme="light"] .md-table tbody tr:nth-child(even) td {
+  background: rgba(79, 70, 229, .022);
+}
+html[data-theme="light"] .md-table tbody tr:hover td {
+  background: rgba(79, 70, 229, .07);
+}
+html[data-theme="light"] .md-table .col-proj { color: #14192c; }
+html[data-theme="light"] .md-table .col-sup { color: #364362; }
+html[data-theme="light"] .md-table .col-price {
+  color: #1e293b;
+  text-shadow: none;
+}
+html[data-theme="light"] .md-table .st-ok {
+  color: #047857;
+  background: rgba(16, 185, 129, .12);
+  border-color: rgba(16, 185, 129, .28);
+}
+html[data-theme="light"] .md-table .st-bad {
+  color: #be123c;
+  background: rgba(244, 63, 94, .10);
+  border-color: rgba(244, 63, 94, .28);
+}
+html[data-theme="light"] .md-table .st-wait {
+  color: #b45309;
+  background: rgba(245, 158, 11, .13);
+  border-color: rgba(245, 158, 11, .30);
+}
+html[data-theme="light"] .cite-inline,
+html[data-theme="light"] .cite-ref {
+  color: #3730a3;
+  border-color: rgba(79, 70, 229, .28);
+  background: rgba(79, 70, 229, .09);
+}
+html[data-theme="light"] .cite-ref:hover {
+  border-color: #4f46e5;
+  background: #4f46e5;
+  color: #ffffff;
+}
+
+/* ---------------- 抽屉、Toast 与页脚 ---------------- */
+html[data-theme="light"] .overlay {
+  background: rgba(20, 28, 56, .28);
+}
+html[data-theme="light"] .drawer {
+  border-left-color: rgba(79, 70, 229, .18);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .94), rgba(244, 247, 255, .92));
+  box-shadow: -20px 0 60px rgba(34, 48, 98, .14);
+}
+html[data-theme="light"] .drawer-head {
+  border-bottom-color: rgba(45, 62, 118, .12);
+  background: linear-gradient(180deg, rgba(244, 247, 255, .92), rgba(255, 255, 255, .60));
+}
+html[data-theme="light"] .drawer-head h3 { color: #14192c; }
+html[data-theme="light"] .guide {
+  border-color: rgba(45, 62, 118, .14);
+  background: rgba(255, 255, 255, .75);
+}
+html[data-theme="light"] .guide:first-child {
+  background: linear-gradient(130deg, rgba(79, 70, 229, .10), rgba(56, 189, 248, .06));
+  border-color: rgba(79, 70, 229, .28);
+}
+html[data-theme="light"] .guide h4 button,
+html[data-theme="light"] .samples button {
+  color: #14192c;
+}
+html[data-theme="light"] .guide p,
+html[data-theme="light"] .guide li,
+html[data-theme="light"] .drawer details {
+  color: #465370;
+}
+html[data-theme="light"] .samples button {
+  border-color: rgba(45, 62, 118, .16);
+  background: rgba(244, 247, 255, .86);
+}
+html[data-theme="light"] .samples button:hover {
+  background: rgba(79, 70, 229, .10);
+  border-color: #4f46e5;
+  color: #2e2994;
+}
+html[data-theme="light"] kbd {
+  background: rgba(79, 70, 229, .08);
+  border-color: rgba(79, 70, 229, .22);
+  color: #2e2994;
+}
+html[data-theme="light"] .toast {
+  border-color: rgba(79, 70, 229, .20);
+  background: rgba(255, 255, 255, .92);
+  color: #14192c;
+  box-shadow: 0 14px 36px rgba(34, 48, 98, .14), inset 0 1px 0 #ffffff;
+}
+html[data-theme="light"] .foot {
+  color: #6b7896;
+}
+
+/* ==========================================================================
+   对话工作台（.qi-surface）浅色适配
+   ========================================================================== */
+html[data-theme="light"] .qi-surface {
+  color-scheme: light;
+  --ink: #14192c;
+  --soft: #465370;
+  --faint: #6b7896;
+  --lit: #4338ca;
+  --rule: rgba(55, 75, 140, .14);
+  --hot: rgba(79, 70, 229, .11);
+}
+html[data-theme="light"] .qi-surface button:not(:disabled):hover {
+  color: #14192c;
+}
+html[data-theme="light"] .qi-surface button:focus-visible,
+html[data-theme="light"] .qi-surface textarea:focus-visible {
+  outline-color: #4f46e5;
+}
+
+/* 左侧概览与主标语 */
+html[data-theme="light"] .qi-surface .qi-story h2 {
+  color: #14192c;
+}
+html[data-theme="light"] .qi-surface .qi-story em {
+  color: #4f46e5;
+}
+html[data-theme="light"] .qi-surface .qi-story em span {
+  color: #0ea5e9;
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @supports (background-clip: text) {
+    html[data-theme="light"] .qi-surface .qi-story h2 {
+      background-image:
+        linear-gradient(112deg, transparent 38%, #0ea5e9 46%, #4f46e5 50%, #7c3aed 54%, transparent 62%),
+        linear-gradient(#14192c, #14192c);
+    }
+    html[data-theme="light"] .qi-surface .qi-story em {
+      -webkit-text-fill-color: #4f46e5;
+      animation: slogan-accent-light 6.8s ease-in-out infinite;
+    }
+    html[data-theme="light"] .qi-surface .qi-story em span {
+      -webkit-text-fill-color: #0284c7;
+    }
+    @keyframes slogan-accent-light {
+      0%, 23%, 43%, 100% { -webkit-text-fill-color: #4f46e5; text-shadow: none; }
+      32% { -webkit-text-fill-color: #6d28d9; text-shadow: 0 0 .28em rgba(79, 70, 229, .26); }
+    }
+  }
+}
+html[data-theme="light"] .qi-surface .qi-story button {
+  color: #3f4d6b;
+}
+html[data-theme="light"] .qi-surface .qi-story button svg,
+html[data-theme="light"] .qi-surface .qi-overview h3 svg {
+  color: #4f46e5;
+}
+html[data-theme="light"] .qi-surface .qi-story button:hover {
+  color: #2e2994;
+}
+
+html[data-theme="light"] .qi-surface .qiref-projs button,
+html[data-theme="light"] .qi-surface .qi-options button,
+html[data-theme="light"] .qi-surface .qiref-extra .choices button {
+  border-color: rgba(55, 75, 140, .18);
+  background: rgba(255, 255, 255, .74);
+  color: #2c3855;
+  box-shadow: 0 1px 4px rgba(34, 48, 98, .04);
+}
+html[data-theme="light"] .qi-surface .qiref-projs button:hover,
+html[data-theme="light"] .qi-surface .qi-options button:hover,
+html[data-theme="light"] .qi-surface .qiref-extra .choices button:hover,
+html[data-theme="light"] .qi-surface .qiref-projs button[aria-pressed="true"],
+html[data-theme="light"] .qi-surface .qiref-extra button[aria-pressed="true"] {
+  border-color: rgba(79, 70, 229, .50);
+  background: rgba(79, 70, 229, .12);
+  color: #2e2994;
+}
+html[data-theme="light"] .qi-surface .qiref-categories button:hover,
+html[data-theme="light"] .qi-surface .qiref-examples button:hover {
+  background: rgba(79, 70, 229, .06);
+}
+html[data-theme="light"] .qi-surface .qiref-categories button[aria-pressed="true"] {
+  background: rgba(79, 70, 229, .11);
+  box-shadow: inset 0 0 0 1px rgba(79, 70, 229, .34);
+}
+html[data-theme="light"] .qi-surface .qi-track {
+  background: rgba(55, 75, 140, .11);
+}
+html[data-theme="light"] .qi-surface .qiref-categories button .qi-track span {
+  background: linear-gradient(90deg, #4f46e5, #38bdf8);
+  box-shadow: 0 0 8px rgba(79, 70, 229, .26);
+}
+html[data-theme="light"] .qi-surface .qiref-categories button:nth-child(2n) .qi-track span {
+  background: linear-gradient(90deg, #7c3aed, #6366f1);
+}
+html[data-theme="light"] .qi-surface .qiref-categories strong {
+  color: #1e2742;
+}
+html[data-theme="light"] .qi-surface .qiref-terms button {
+  border-color: rgba(55, 75, 140, .16);
+  background: rgba(255, 255, 255, .72);
+  color: #2c3855;
+}
+html[data-theme="light"] .qi-surface .qiref-terms button[aria-pressed="true"],
+html[data-theme="light"] .qi-surface .qiref-terms button:hover {
+  border-color: rgba(79, 70, 229, .45);
+  background: rgba(79, 70, 229, .10);
+  color: #2e2994;
+}
+html[data-theme="light"] .qi-surface .qiref-terms svg { color: #4f46e5; }
+html[data-theme="light"] .qi-surface .qiref-terms small { color: #5b6987; }
+
+/* 右侧主玻璃面板与悬浮宝石 */
+html[data-theme="light"] .qi-surface .qi-panel {
+  background:
+    radial-gradient(900px 460px at 50% -10%, rgba(99, 102, 241, .16), transparent 68%),
+    radial-gradient(640px 360px at 92% 96%, rgba(56, 189, 248, .12), transparent 70%),
+    linear-gradient(160deg, rgba(255, 255, 255, .90), rgba(246, 249, 255, .84) 55%, rgba(242, 244, 255, .86));
+  border-color: rgba(79, 70, 229, .18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .98), 0 18px 46px rgba(34, 48, 98, .10);
+}
+html[data-theme="light"] .qi-surface .qi-ready .qi-panel {
+  background:
+    radial-gradient(760px 420px at 6% 0%, rgba(99, 102, 241, .12), transparent 68%),
+    linear-gradient(155deg, rgba(255, 255, 255, .92), rgba(247, 249, 255, .88));
+}
+html[data-theme="light"] .qi-surface .qi-gem {
+  border-color: rgba(79, 70, 229, .24);
+  background: linear-gradient(145deg, #ffffff, #edf2ff 54%, #dbe4ff);
+  box-shadow:
+    0 0 0 6px rgba(79, 70, 229, .07),
+    0 12px 30px rgba(79, 70, 229, .22),
+    0 0 24px rgba(56, 189, 248, .20),
+    inset 0 2px 6px rgba(255, 255, 255, .95);
+}
+html[data-theme="light"] .qi-surface .qi-tip strong {
+  color: #2e2994;
+  border-right-color: rgba(55, 75, 140, .22);
+}
+html[data-theme="light"] .qi-surface .qi-tip svg { color: #4f46e5; }
+html[data-theme="light"] .qi-surface .qi-tip:hover strong { color: #4f46e5; }
+
+/* 输入框、发送键与报价小助手 */
+html[data-theme="light"] .qi-surface .qi-input,
+html[data-theme="light"] .qi-surface .qi-ready .qi-input {
+  border-color: rgba(79, 70, 229, .28);
+  background: rgba(255, 255, 255, .96);
+  box-shadow: 0 0 0 4px rgba(79, 70, 229, .06), 0 10px 26px rgba(34, 48, 98, .08), inset 0 1px 0 #ffffff;
+}
+html[data-theme="light"] .qi-surface .qi-input:focus-within {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 4px rgba(79, 70, 229, .14), 0 12px 28px rgba(79, 70, 229, .12);
+}
+html[data-theme="light"] .qi-surface textarea {
+  color: #14192c;
+}
+html[data-theme="light"] .qi-surface textarea::placeholder {
+  color: #7c89a6;
+}
+html[data-theme="light"] .qi-surface .qiref-conditions button {
+  background: rgba(79, 70, 229, .10);
+  color: #3730a3;
+  border-color: rgba(79, 70, 229, .26);
+}
+html[data-theme="light"] .qi-surface .qi-send {
+  background: linear-gradient(140deg, #6366f1, #4f46e5 75%);
+  color: #ffffff;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, .45), 0 4px 14px rgba(79, 70, 229, .34);
+}
+html[data-theme="light"] .qi-surface .qi-send:hover {
+  color: #ffffff;
+  box-shadow: 0 0 0 4px rgba(79, 70, 229, .16), 0 6px 20px rgba(79, 70, 229, .42);
+}
+html[data-theme="light"] .qi-surface .qi-bot {
+  filter: drop-shadow(0 6px 10px rgba(34, 48, 98, .20)) drop-shadow(0 0 8px rgba(79, 70, 229, .14));
+}
+html[data-theme="light"] .qi-surface .qi-bubble {
+  --edge: #eef1ff;
+  --accent: #4f46e5;
+  --glow: rgba(79, 70, 229, .18);
+  color: #1e1b4b;
+  background: linear-gradient(108deg, #ffffff, var(--edge) 88%);
+  box-shadow: inset 0 1px 0 #ffffff, inset 0 0 0 1px rgba(79, 70, 229, .24);
+  filter: drop-shadow(0 4px 10px rgba(34, 48, 98, .12));
+}
+html[data-theme="light"] .qi-surface .qi-bubble.qi-greeting {
+  --edge: #e0f7fa;
+  --accent: #0284c7;
+  --glow: rgba(14, 165, 233, .22);
+  color: #0c4a6e;
+  box-shadow: inset 0 1px 0 #ffffff, inset 0 0 0 1px rgba(2, 132, 199, .26);
+}
+
+/* 覆盖率条与示例三卡片 */
+html[data-theme="light"] .qi-surface .qi-coverage {
+  background: linear-gradient(112deg, rgba(79, 70, 229, .06), rgba(14, 165, 233, .05));
+  border-color: rgba(79, 70, 229, .16);
+}
+html[data-theme="light"] .qi-surface .qi-coverage:hover {
+  border-color: rgba(79, 70, 229, .38);
+  background: linear-gradient(112deg, rgba(79, 70, 229, .10), rgba(14, 165, 233, .08));
+}
+html[data-theme="light"] .qi-surface .qi-stat svg { color: #2563eb; }
+html[data-theme="light"] .qi-surface .qi-stat:nth-child(2) svg { color: #7c3aed; }
+html[data-theme="light"] .qi-surface .qi-stat:nth-child(3) svg { color: #0891b2; }
+html[data-theme="light"] .qi-surface .qi-mini span {
+  background: linear-gradient(#6366f1, #38bdf8);
+}
+
+html[data-theme="light"] .qi-surface .qiref-examples button {
+  --accent: #2563eb;
+  --wash: rgba(37, 99, 235, .08);
+  border-color: rgba(37, 99, 235, .20);
+  background: linear-gradient(135deg, var(--wash), rgba(255, 255, 255, .86));
+  color: #1e2742;
+}
+html[data-theme="light"] .qi-surface .qiref-examples button:nth-child(2) {
+  --accent: #6d28d9;
+  --wash: rgba(109, 40, 217, .08);
+  border-color: rgba(109, 40, 217, .20);
+}
+html[data-theme="light"] .qi-surface .qiref-examples button:nth-child(3) {
+  --accent: #0e7490;
+  --wash: rgba(14, 116, 144, .08);
+  border-color: rgba(14, 116, 144, .20);
+}
+html[data-theme="light"] .qi-surface .qiref-examples button:hover {
+  border-color: var(--accent);
+  box-shadow: 0 10px 24px rgba(34, 48, 98, .09);
+}
+
+/* 对话回答、筛选说明、来源凭证与弹窗 */
+html[data-theme="light"] .qi-surface .qi-title .qi-question-text {
+  color: #ffffff;
+  background: linear-gradient(118deg, #4f46e5, #6366f1);
+  border-color: rgba(67, 56, 202, .45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 8px 20px rgba(79, 70, 229, .22);
+}
+html[data-theme="light"] .qi-surface .qi-agent-logo {
+  border-color: rgba(79, 70, 229, .24);
+  background: linear-gradient(140deg, #ffffff, #edf2ff 50%, #dbe4ff);
+  box-shadow: 0 4px 12px rgba(79, 70, 229, .14), inset 0 1px 3px #ffffff;
+}
+html[data-theme="light"] .qi-surface .qi-agent b { color: #14192c; }
+html[data-theme="light"] .qi-surface .qi-step { color: #52607e; }
+html[data-theme="light"] .qi-surface .qi-step:before { background: rgba(79, 70, 229, .30); }
+html[data-theme="light"] .qi-surface .qi-generating .qi-step { color: #4338ca; }
+html[data-theme="light"] .qi-surface .qi-rush span {
+  background: linear-gradient(90deg, transparent, #4f46e5, #0ea5e9, #7c3aed, transparent);
+}
+html[data-theme="light"] .qi-surface .qi-selection summary { color: #4338ca; }
+html[data-theme="light"] .qi-surface .qi-selection summary:hover { color: #2e2994; }
+html[data-theme="light"] .qi-surface .qi-selection[open] {
+  border-color: rgba(79, 70, 229, .20);
+  background: rgba(79, 70, 229, .045);
+}
+html[data-theme="light"] .qi-surface .qi-selection b { color: #1e2742; }
+
+html[data-theme="light"] .qi-surface .qi-copy p:first-child { color: #14192c; }
+html[data-theme="light"] .qi-surface .qi-copy button[data-src] { color: #3730a3; }
+html[data-theme="light"] .qi-surface .qi-copy button.price {
+  border-bottom-color: rgba(79, 70, 229, .45);
+}
+html[data-theme="light"] .qi-surface .qi-copy button.cite-ref {
+  background: rgba(79, 70, 229, .09);
+}
+html[data-theme="light"] .qi-surface .qi-copy button[data-src]:is(:hover, [aria-pressed=true]),
+html[data-theme="light"] .qi-surface .receipt,
+html[data-theme="light"] .qi-surface .excerpt mark {
+  color: #ffffff;
+  background: linear-gradient(125deg, #4f46e5, #6366f1);
+  box-shadow: 0 4px 14px rgba(79, 70, 229, .28);
+}
+html[data-theme="light"] .qi-surface .qi-copy tr.picked td,
+html[data-theme="light"] .qi-surface tr.picked td {
+  background: rgba(79, 70, 229, .10);
+}
+html[data-theme="light"] .qi-surface tr.picked td:first-child {
+  box-shadow: inset 3px 0 #4f46e5;
+}
+html[data-theme="light"] .qi-surface .qi-writing:after,
+html[data-theme="light"] .qi-surface .qi-writing>p:last-child::after {
+  background: #4f46e5;
+  box-shadow: 0 0 8px rgba(79, 70, 229, .45);
+}
+
+html[data-theme="light"] .qi-surface .qi-proof {
+  background: linear-gradient(155deg, rgba(255, 255, 255, .94), rgba(244, 247, 255, .90));
+  border-color: rgba(79, 70, 229, .22);
+  box-shadow: 0 12px 30px rgba(34, 48, 98, .10);
+}
+html[data-theme="light"] .qi-surface .qi-proof h3 svg,
+html[data-theme="light"] .qi-surface [data-act=file] {
+  color: #4f46e5;
+}
+html[data-theme="light"] .qi-surface .excerpt { color: #465370; }
+html[data-theme="light"] .qi-surface .excerpt span { background: rgba(79, 70, 229, .07); }
+
+html[data-theme="light"] .qi-surface .qi-dialog::backdrop {
+  background: rgba(20, 28, 56, .30);
+}
+html[data-theme="light"] .qi-surface .qi-dialog>div {
+  background: linear-gradient(145deg, #ffffff, #f3f6ff);
+  border-color: rgba(79, 70, 229, .20);
+  box-shadow: 0 22px 54px rgba(34, 48, 98, .18);
+}
+html[data-theme="light"] .qi-surface .qiref-extra { color: #2d3855; }
+html[data-theme="light"] .qi-surface .qiref-extra input {
+  background: #ffffff;
+  color: #14192c;
+  border-color: rgba(55, 75, 140, .22);
+}
+html[data-theme="light"] .qi-surface .qi-years thead {
+  background: #eef2ff;
+}
+html[data-theme="light"] .qi-surface .qi-years tfoot {
+  background: rgba(79, 70, 229, .07);
+}
+html[data-theme="light"] .qi-surface .qi-years th:nth-child(2),
+html[data-theme="light"] .qi-surface .qi-years td:nth-child(2) { color: #2563eb; }
+html[data-theme="light"] .qi-surface .qi-years th:nth-child(3),
+html[data-theme="light"] .qi-surface .qi-years td:nth-child(3) { color: #6d28d9; }
+html[data-theme="light"] .qi-surface .qi-split i { background: #3b82f6; }
+html[data-theme="light"] .qi-surface .qi-split i+i { background: #7c3aed; }
+html[data-theme="light"] .qi-surface .qi-overview .qi-link {
+  background: transparent;
+}
+@container(max-width:690px) {
+  html[data-theme="light"] .qi-surface .qi-overview .qi-link {
+    background: rgba(255, 255, 255, .74);
+  }
+}

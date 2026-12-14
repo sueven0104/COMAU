@@ -692,7 +692,14 @@
       }
     });
 
-    // 帮助抽屉
+    // 帮助抽屉与主题切换
+    const themeBtn = $('#themeToggle');
+    if (themeBtn) {
+      themeBtn.addEventListener('click', () => {
+        const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+        applyTheme(next, true);
+      });
+    }
     $('#helpBtn').addEventListener('click', openHelp);
     $('#helpClose').addEventListener('click', closeHelp);
     $('#helpOverlay').addEventListener('click', closeHelp);
@@ -709,7 +716,27 @@
     });
   }
 
+  function applyTheme(theme, persist = false) {
+    const isLight = theme === 'light';
+    if (isLight) document.documentElement.dataset.theme = 'light';
+    else delete document.documentElement.dataset.theme;
+    const meta = document.querySelector('meta[name="color-scheme"]');
+    if (meta) meta.content = isLight ? 'light' : 'dark';
+    const btn = $('#themeToggle');
+    if (btn) {
+      const label = isLight ? '切换深色主题' : '切换浅色主题';
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+      btn.setAttribute('aria-pressed', String(isLight));
+    }
+    if (persist) {
+      try { localStorage.setItem('qi-theme', isLight ? 'light' : 'dark'); } catch (e) {}
+    }
+    window.dispatchEvent(new CustomEvent('qi-theme-change', { detail: isLight ? 'light' : 'dark' }));
+  }
+
   function init() {
+    applyTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark', false);
     installEvents();
     markSteps(0, 1);
     const initial = location.hash.replace('#', '');
