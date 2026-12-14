@@ -54,9 +54,13 @@ def test_chunk_labels_use_excel_rows_after_blank_rows(tmp_path):
     book.active["A1"] = "Product"
     book.active["A2"] = "Pump"
     book.active["A4"] = "Motor"
+    book.active["A10"] = "Valve"
     book.save(path)
     chunks = chunk_xlsx_sheets(parse_xlsx(path), max_rows=10, max_chars=30000)
-    assert "对应源文件第4-4行" in chunks[-1]
+    # 少量空行（≤3 行）合并为同一片，避免碎片化调用；大空行间隔（>3 行）自动切分
+    assert len(chunks) == 2
+    assert "对应源文件第2-4行" in chunks[0] and "R4 | Motor" in chunks[0]
+    assert "对应源文件第10-10行" in chunks[1] and "R10 | Valve" in chunks[1]
 
 
 def test_cover_and_header_do_not_generate_empty_data_chunks():

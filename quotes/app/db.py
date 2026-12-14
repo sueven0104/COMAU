@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS quote_items(
 );
 CREATE INDEX IF NOT EXISTS idx_items_category ON quote_items(category);
 CREATE INDEX IF NOT EXISTS idx_items_supplier ON quote_items(supplier);
+CREATE INDEX IF NOT EXISTS idx_items_source_file ON quote_items(source_file_id);
+CREATE INDEX IF NOT EXISTS idx_items_quote_date ON quote_items(quote_date DESC, id ASC);
 CREATE TABLE IF NOT EXISTS suppliers(
   name TEXT PRIMARY KEY, aliases TEXT NOT NULL DEFAULT '[]', brands TEXT NOT NULL DEFAULT '[]'
 );
@@ -78,6 +80,8 @@ CREATE INDEX IF NOT EXISTS idx_sap_items_file ON sap_po_items(sap_file_id);
 CREATE INDEX IF NOT EXISTS idx_sap_items_vendor ON sap_po_items(vendor_name);
 CREATE INDEX IF NOT EXISTS idx_sap_items_date ON sap_po_items(po_date);
 CREATE INDEX IF NOT EXISTS idx_sap_items_po ON sap_po_items(purchase_order);
+CREATE INDEX IF NOT EXISTS idx_sap_items_category ON sap_po_items(category);
+CREATE INDEX IF NOT EXISTS idx_sap_items_split ON sap_po_items(sap_file_id, purchase_order, po_item, currency);
 """
 
 # 统一检索数据源：报价条目 + SAP 采购订单行，字段语义对齐，供问答检索使用。
@@ -218,6 +222,9 @@ def connect(db_path) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 5000")
+    if str(db_path) != ":memory:":
+        conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(SCHEMA)
     _migrate_source_files(conn)
     _migrate_quote_items(conn)
@@ -366,6 +373,6 @@ def search_items(conn, categories=None, suppliers=None, projects=None,
     if keyword:
         q += " AND (product_name LIKE ? OR spec LIKE ? OR brand LIKE ?)"
         args += [f"%{keyword}%"] * 3
-    q += " ORDER BY quote_date DESC LIMIT ?"
+    q += " ORDER BY quote_date DESC, id ASC LIMIT ?"
     args.append(limit)
     return conn.execute(q, args).fetchall()

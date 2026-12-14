@@ -6,6 +6,8 @@ from itertools import islice
 
 import openpyxl
 
+from ..ingestion.normalize import clean_number
+
 log = logging.getLogger(__name__)
 
 @dataclass
@@ -27,7 +29,6 @@ ALIASES = {
     "brand": ["brand", "品牌", "vendor list"],
 }
 HEADER_KEYS = ["product", "spec", "qty", "category", "brand"]
-NUM = "0123456789."
 NOT_BRAND = {"推荐", "tbd", "无", "/"}
 
 def _norm(s) -> str:
@@ -47,12 +48,7 @@ def _map_header(row) -> dict:
     return m
 
 def _to_num(v):
-    if v is None or v == "":
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    s = "".join(ch for ch in str(v) if ch in NUM)
-    return float(s) if s else None
+    return clean_number(v, kind="qty")
 
 def parse_inquiry_xlsx(path) -> list:
     with closing(openpyxl.load_workbook(path, read_only=True, data_only=True)) as wb:

@@ -1,4 +1,5 @@
 """Read a bounded excerpt only when the source row and price agree."""
+import math
 import re
 from pathlib import Path
 
@@ -29,7 +30,8 @@ def excel_excerpt(path: Path, record):
         rows = sheet.iter_rows(min_row=number, max_row=number, max_col=128, values_only=True)
         row = next(rows, ())
         hits = [i for i, value in enumerate(row)
-                if type(value) in (float, int) and value == record["unit_price"]]
+                if type(value) in (float, int)
+                and math.isclose(value, record["unit_price"], abs_tol=0.005)]
         if len(hits) != 1:
             return {}
         idx = hits[0]

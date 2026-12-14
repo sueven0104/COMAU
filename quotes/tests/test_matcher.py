@@ -116,3 +116,26 @@ def test_suggestions_exclude_tax_totals_estimates_and_invalid_prices():
     conn.execute("DELETE FROM quote_items WHERE id=2")
     result, = match_batch(conn, None, [line])
     assert result.tier == "无匹配" and result.quote_item_ids == []
+
+
+def test_match_batch_uses_item_project_in_basis_and_masks_llm_fallback(monkeypatch):
+    from app import masking
+    conn = _seed()
+    conn.execute("UPDATE quote_items SET project_code='BA汇总', item_project='VW431' WHERE id=1")
+    monkeypatch.setattr(masking, "_enabled", True)
+    calls = []
+
+    class RecordingLLM:
+        def chat_json(self, system, user):
+            calls.append(user)
+            assert "盛允" not in user and "VW431" not in user
+            return {"items": [{"id": 1, "category": "7-Axis"}]}
+
+    lines = [
+        InquiryLine(2, "未知设备A", "盛允 VW431 定制", None, 1),
+        InquiryLine(3, "未知设备A", "盛允 VW431 定制", None, 1),  # 同描述应去重，仅调用一次 LLM
+    ]
+    results = match_batch(conn, RecordingLLM(), lines)
+    assert len(calls) == 1
+    assert results[0].tier == "弱匹配"
+    assert "VW431/" in results[0].basis and "BA汇总/" not in results[0].basis

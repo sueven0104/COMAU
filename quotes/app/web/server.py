@@ -1,4 +1,5 @@
 """本地 Web 服务：对话、清单上传匹配、草稿下载、数据管理。"""
+from collections import OrderedDict
 import json
 import logging
 import queue
@@ -35,18 +36,30 @@ logger.info("服务初始化：db=%s text=%s vision=%s embed=%s query=%s",
             CFG["db_path_abs"], CFG["text_model"], CFG["vision_model"],
             CFG["embed_model"], CFG["query_model"] or CFG["text_model"])
 
-# 内存态：batch_id -> (lines, matches)
-BATCHES = {}
+# 内存态：batch_id -> (lines, matches)，最多保留最近 20 个批次防内存无限增长
+MAX_BATCHES = 20
+BATCHES: OrderedDict[str, tuple] = OrderedDict()
 _CONN = None
+_DB_LOCAL = threading.local()
 
 def get_conn():
-    """懒加载正式库连接；测试通过 monkeypatch 替换并直接设置 _CONN。"""
-    global _CONN
-    if _CONN is None:
-        Path(CFG["db_path_abs"]).parent.mkdir(parents=True, exist_ok=True)
-        _CONN = db.connect(CFG["db_path_abs"])
-        logger.info("数据库连接就绪：%s", CFG["db_path_abs"])
-    return _CONN
+    """懒加载正式库连接：按线程复用独立连接；测试直接设置 _CONN 或 monkeypatch 时优先使用。"""
+    if _CONN is not None:
+        return _CONN
+    db_path = CFG["db_path_abs"]
+    conn = getattr(_DB_LOCAL, "conn", None)
+    if conn is None or getattr(_DB_LOCAL, "path", None) != db_path:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+        conn = db.connect(db_path)
+        _DB_LOCAL.conn = conn
+        _DB_LOCAL.path = db_path
+        logger.info("数据库连接就绪：%s", db_path)
+    return conn
 
 _LLM = None
 
@@ -131,6 +144,7 @@ def api_chat_stream(body: ChatIn):
         raise HTTPException(400, "问题不能为空")
     t0 = time.perf_counter()
     events: "queue.Queue[tuple[str, object]]" = queue.Queue()
+    cancel_event = threading.Event()
 
     def worker():
         try:
@@ -139,37 +153,43 @@ def api_chat_stream(body: ChatIn):
                 project=body.project, category=body.category, status=body.status,
                 on_delta=lambda text: events.put(("delta", text)),
                 # 检索完成即推送命中数和溯源，前端可先渲染溯源按钮
-                on_meta=lambda meta: events.put(("meta", _public_result(meta))))
+                on_meta=lambda meta: events.put(("meta", _public_result(meta))),
+                cancel_event=cancel_event)
             out = _public_result(out)
             events.put(("done", out))
             logger.info("流式对话完成：耗时 %.1fs，命中 %d 条",
                         time.perf_counter() - t0, out["matched_count"])
+        except chat_mod.QueryCancelled:
+            logger.info("流式对话已由客户端取消：耗时 %.1fs", time.perf_counter() - t0)
         except Exception as exc:
             logger.exception("流式对话失败")
             events.put(("error", str(exc) or exc.__class__.__name__))
 
     def gen():
         threading.Thread(target=worker, daemon=True).start()
-        while True:
-            try:
-                kind, payload = events.get(timeout=15)
-            except queue.Empty:  # 检索阶段可能长时间无增量，发心跳防连接被断开
-                yield ": ping\n\n"
-                continue
-            if kind == "delta":
-                yield ("event: delta\ndata: "
-                       + json.dumps({"text": payload}, ensure_ascii=False)
-                       + "\n\n")
-            elif kind in ("meta", "done"):
-                yield (f"event: {kind}\ndata: "
-                       + json.dumps(payload, ensure_ascii=False) + "\n\n")
-                if kind == "done":
+        try:
+            while True:
+                try:
+                    kind, payload = events.get(timeout=15)
+                except queue.Empty:  # 检索阶段可能长时间无增量，发心跳防连接被断开
+                    yield ": ping\n\n"
+                    continue
+                if kind == "delta":
+                    yield ("event: delta\ndata: "
+                           + json.dumps({"text": payload}, ensure_ascii=False)
+                           + "\n\n")
+                elif kind in ("meta", "done"):
+                    yield (f"event: {kind}\ndata: "
+                           + json.dumps(payload, ensure_ascii=False) + "\n\n")
+                    if kind == "done":
+                        return
+                else:
+                    yield ("event: error\ndata: "
+                           + json.dumps({"message": payload}, ensure_ascii=False)
+                           + "\n\n")
                     return
-            else:
-                yield ("event: error\ndata: "
-                       + json.dumps({"message": payload}, ensure_ascii=False)
-                       + "\n\n")
-                return
+        finally:
+            cancel_event.set()
 
     return StreamingResponse(
         gen(), media_type="text/event-stream",
@@ -194,12 +214,15 @@ def api_inquiry_upload(file: UploadFile = File(...)):
         logger.warning("清单解析为空：%r（未识别到表头）", file.filename)
         raise HTTPException(422, "未识别到询价清单表头（需含 Product/Qty 等列）")
     try:
-        matches = matcher_mod.match_batch(get_conn(), get_llm(), lines)
+        matches = matcher_mod.match_batch(get_conn(), get_query_llm(), lines)
     except LLMError as exc:
         logger.error("清单匹配 LLM 错误：%s", exc)
         raise HTTPException(503, str(exc)) from exc
     batch_id = uuid4().hex
     BATCHES[batch_id] = (lines, matches)
+    BATCHES.move_to_end(batch_id)
+    while len(BATCHES) > MAX_BATCHES:
+        BATCHES.popitem(last=False)
     logger.info("清单上传完成：%r 共 %d 行，批次 %s…，耗时 %.1fs",
                 file.filename, len(lines), batch_id[:8],
                 time.perf_counter() - t0)
@@ -265,55 +288,79 @@ def api_source(path: str):
 
 @app.get("/api/files")
 def api_files():
-    rows = get_conn().execute(
+    conn = get_conn()
+    rows = conn.execute(
         """SELECT sf.path, sf.project_code, sf.file_type,
                   MIN(sf.email_subject) AS email_subject,
                   MIN(sf.email_date) AS email_date,
                   COUNT(qi.id) AS item_count
            FROM source_files sf LEFT JOIN quote_items qi ON qi.source_file_id=sf.id
            GROUP BY sf.path ORDER BY sf.project_code, sf.path""").fetchall()
-    logger.debug("文件列表查询：%d 个源文件", len(rows))
+    sap_rows = conn.execute(
+        """SELECT f.path, f.purchasing_group, f.imported_at,
+                  COUNT(s.id) AS item_count
+           FROM sap_po_files f LEFT JOIN sap_po_items s ON s.sap_file_id=f.id
+           GROUP BY f.id ORDER BY f.path""").fetchall()
+    logger.debug("文件列表查询：%d 个报价文件，%d 个 SAP 文件", len(rows), len(sap_rows))
     files = []
     for r in rows:
         d = dict(r)
+        d["origin"] = "quote"
         d["path"] = to_relative(d["path"])
         files.append(d)
+    for r in sap_rows:
+        p = r["path"] or ""
+        files.append({
+            "origin": "sap",
+            "path": to_relative(p, CFG["sap_root_abs"]),
+            "project_code": "SAP",
+            "file_type": Path(p).suffix.lower() or ".xlsx",
+            "email_subject": f"SAP 采购订单（采购组 {r['purchasing_group']}）" if r["purchasing_group"] else "SAP 采购订单",
+            "email_date": r["imported_at"],
+            "item_count": r["item_count"],
+        })
     return {"files": files}
 
 @app.get("/api/meta")
 def api_meta():
     conn = get_conn()
-    cats = [r[0] for r in conn.execute(
-        f"SELECT DISTINCT category FROM ({db.ALL_ITEMS_SQL}) WHERE category IS NOT NULL ORDER BY 1")]
-    sups = [r[0] for r in conn.execute(
-        f"SELECT DISTINCT supplier FROM ({db.ALL_ITEMS_SQL}) WHERE supplier IS NOT NULL ORDER BY 1")]
-    # Use the same project identity as explicit chat filters. Prefer quotation
-    # projects on the home screen, then SAP WBS prefixes by coverage.
-    coverage = conn.execute(f"""
-        SELECT COALESCE(NULLIF(item_project,''),project_code) AS project, category,
-               SUM(origin='quote') AS quotes, COUNT(*) AS n
-          FROM ({db.ALL_ITEMS_SQL})
-         WHERE (origin='quote' OR item_project IS NOT NULL)
-         GROUP BY 1,2 ORDER BY n DESC, category""")
+    cats_set, sups_set = set(), set()
     projects = {}
-    for project, category, quotes, count in coverage:
-        if not project or project == "_root":
-            continue
-        item = projects.setdefault(project, {"quotes": 0, "total": 0, "categories": {}})
-        item["quotes"] += quotes
-        item["total"] += count
-        if category and category not in ("其他", "Commercial 商务费用"):
-            item["categories"][category] = count
+    cat_counts = {}
+    quote_total = sap_total = 0
+    # 单次扫描统一数据源，避免 4 次重复执行 ALL_ITEMS_SQL
+    for row in conn.execute(
+        f"SELECT origin, category, supplier, project_code, item_project FROM ({db.ALL_ITEMS_SQL})"
+    ):
+        origin, cat, sup, pcode, iproj = row
+        if origin == "quote":
+            quote_total += 1
+        elif origin == "sap":
+            sap_total += 1
+        if cat is not None:
+            cats_set.add(cat)
+            if cat not in ("其他", "Commercial 商务费用"):
+                cat_counts[cat] = cat_counts.get(cat, 0) + 1
+        if sup is not None:
+            sups_set.add(sup)
+        if origin == "quote" or iproj is not None:
+            proj = iproj or pcode
+            if proj and proj != "_root":
+                item = projects.setdefault(proj, {"quotes": 0, "total": 0, "categories": {}})
+                if origin == "quote":
+                    item["quotes"] += 1
+                item["total"] += 1
+                if cat and cat not in ("其他", "Commercial 商务费用"):
+                    item["categories"][cat] = item["categories"].get(cat, 0) + 1
+    for item in projects.values():
+        item["categories"] = dict(sorted(item["categories"].items(), key=lambda kv: (-kv[1], kv[0])))
     projs = sorted(projects, key=lambda p: (-projects[p]["quotes"], -projects[p]["total"], p))
-    cat_stats = [{"name": r[0], "count": r[1]} for r in conn.execute(
-        f"""SELECT category, COUNT(*) AS n FROM ({db.ALL_ITEMS_SQL})
-           WHERE category NOT IN ('其他', 'Commercial 商务费用')
-           GROUP BY category ORDER BY n DESC, category""")]
-    totals = conn.execute(f"""SELECT COUNT(*) FILTER (WHERE origin='quote'),
-                               COUNT(*) FILTER (WHERE origin='sap') FROM ({db.ALL_ITEMS_SQL})""").fetchone()
+    cat_stats = [{"name": k, "count": v}
+                 for k, v in sorted(cat_counts.items(), key=lambda kv: (-kv[1], kv[0]))]
     return {"project_categories": {p: list(projects[p]["categories"]) for p in projs},
             "project_category_counts": {p: projects[p]["categories"] for p in projs},
-            "counts": {"quote": totals[0], "sap": totals[1]}, "categories": cats, "suppliers": sups, "projects": projs,
+            "counts": {"quote": quote_total, "sap": sap_total},
+            "categories": sorted(cats_set), "suppliers": sorted(sups_set), "projects": projs,
             "category_stats": cat_stats}
 
 
@@ -353,7 +400,16 @@ def favicon():
     return FileResponse(Path(__file__).parent / "static" / "assets" / "favicon.svg", media_type="image/svg+xml")
 
 
-app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"),
+class NoCacheStaticFiles(StaticFiles):
+    """下发协商缓存头，避免前端更新后浏览器长期命中旧版静态脚本/样式。"""
+    async def get_response(self, path: str, scope):
+        resp = await super().get_response(path, scope)
+        if resp.status_code == 200:
+            resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
+app.mount("/static", NoCacheStaticFiles(directory=Path(__file__).parent / "static"),
           name="static")
 
 @app.get("/")

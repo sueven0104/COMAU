@@ -406,3 +406,41 @@ def test_non_robot_equipment_and_commissioning_are_distinct():
         fake = FakeLLMClient([{"purchase_type":target}, {"matched":[1]}, "ok"])
         out = chat.answer_question(conn, fake, expected, category="Welding Gun")
         assert [c["product_name"] for c in out["citations"]] == [expected]
+
+
+def test_cancel_event_stops_query_early():
+    import threading
+    import pytest
+    conn = _seed()
+    cancel = threading.Event()
+    cancel.set()
+    with pytest.raises(chat.QueryCancelled):
+        chat.answer_question(conn, FakeLLMClient([]), "七轴价格", cancel_event=cancel)
+
+
+def test_comparison_normalizes_whitespace_and_case(monkeypatch):
+    from app import masking
+    monkeypatch.setattr(masking, "_enabled", False)
+    conn = _seed()
+    fid = conn.execute("SELECT id FROM source_files").fetchone()[0]
+    db.insert_quote_items(conn, fid, "BAIC", [
+        dict(product_name="机器人七轴", supplier="甲", spec="11.5 m", unit="套",
+             unit_price=120, price_status="本次报价", tax_included=True,
+             currency="CNY", category="7-Axis"),
+    ])
+    out = chat.answer_question(conn, FakeLLMClient([INTENT, {"matched": [1, 2]}, "ok"]), "七轴")
+    assert len(out["groups"]) == 1
+    assert out["groups"][0]["报价减成交价"] == 20
+
+
+def test_vocabulary_returns_all_projects_across_quotes_and_sap():
+    conn = _seed()
+    fid = conn.execute("SELECT id FROM source_files").fetchone()[0]
+    db.insert_quote_items(conn, fid, "Tesla", [
+        {"item_project": "R05", "category": "Robot 机器人", "supplier": "甲", "product_name": "机器人"}
+    ])
+    conn.execute("INSERT INTO sap_po_files(id,path,file_name,content_hash,imported_at) VALUES(1,'a','a','h','now')")
+    conn.execute("INSERT INTO sap_po_items(sap_file_id,wbs_element,category,vendor_name,created_at) "
+                 "VALUES(1,'CD6-01','Robot 机器人','Fanuc','now')")
+    cats, sups, projs = chat._vocabulary(conn)
+    assert {"BAIC", "Tesla", "R05", "CD6", "SAP"} <= set(projs)

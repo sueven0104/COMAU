@@ -408,7 +408,7 @@ def test_reconcile_row_number_quantity_and_total_with_excel(tmp_path):
     second = {"product_name": "电机", "qty": 5, "unit_price": 650, "source_location": "报价!第5行"}
     conn = db.connect(":memory:")
     report = pipeline.run_ingestion(tmp_path, conn,
-        FakeLLMClient([{"items": [first, first]}, {"items": [second]}]), tmp_path / "review.csv",
+        FakeLLMClient([{"items": [first, first, second]}]), tmp_path / "review.csv",
         xlsx_max_rows=2, xlsx_chunk_rows=5)
     rows = conn.execute("SELECT source_location,qty,unit_price,supplier,tax_included "
                         "FROM quote_items ORDER BY id")
@@ -476,3 +476,35 @@ def test_truncated_first_pass_is_retried(tmp_path):
     assert db.count_items(conn) == 0
     pipeline.run_ingestion(tmp_path, conn, FakeLLMClient([XLSX_REPLY]), tmp_path / "out.csv")
     assert db.count_items(conn) == 1
+
+
+def test_detail_supplier_normalized_and_pdf_vision_chunked(tmp_path, monkeypatch):
+    from app.ingestion import pdf_parser
+    conn = db.connect(":memory:")
+    conn.execute("INSERT INTO suppliers(name) VALUES('江苏冠宇机械设备制造有限公司')")
+    conn.commit()
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    pdf = raw / "scan.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    img_dir = tmp_path / "rendered"
+    img_dir.mkdir()
+    imgs = [img_dir / f"p{i}.png" for i in range(1, 8)]
+    for p in imgs:
+        p.write_bytes(b"\x89PNG")
+    monkeypatch.setattr(pdf_parser, "parse_pdf",
+                        lambda path: pdf_parser.PdfContent([""] * 7, needs_vision=True))
+    monkeypatch.setattr(pdf_parser, "render_pages_to_png", lambda path, out_dir: imgs)
+    replies = [
+        {"items": [{"supplier": "冠宇机械", "product_name": "滚床A", "unit_price": 100}]},
+        {"items": [{"supplier": "冠宇机械", "product_name": "滚床B", "unit_price": 200}]},
+    ]
+    pipeline.run_ingestion(raw, conn, FakeLLMClient(replies), tmp_path / "out.csv",
+                           pdf_chunk_pages=4)
+    rows = conn.execute("SELECT supplier, product_name FROM quote_items ORDER BY id").fetchall()
+    assert [(r["supplier"], r["product_name"]) for r in rows] == [
+        ("江苏冠宇机械设备制造有限公司", "滚床A"),
+        ("江苏冠宇机械设备制造有限公司", "滚床B"),
+    ]
+    chunks = conn.execute("SELECT chunk_index, chunk_total FROM source_files ORDER BY chunk_index").fetchall()
+    assert [tuple(c) for c in chunks] == [(0, 2), (1, 2)]

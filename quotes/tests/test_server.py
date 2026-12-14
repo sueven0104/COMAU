@@ -305,3 +305,31 @@ def test_home_totals_do_not_count_returns_and_allocation_lines(monkeypatch, tmp_
     assert meta["counts"]["sap"] == tc.get("/api/coverage").json()["sap"] == 1
     assert meta["category_stats"] == [{"name": "A", "count": 1}]
     assert meta["suppliers"] == ["甲"] and meta["categories"] == ["A"]
+
+
+def test_files_includes_sap_and_static_no_cache_and_preview_tolerance(monkeypatch, tmp_path):
+    from app.web.preview import excel_excerpt
+    tc, conn = _client(monkeypatch, tmp_path)
+    _seed(conn)
+    sap_root = tmp_path / "SAP"
+    sap_root.mkdir()
+    sap_file = sap_root / "CD6.xlsx"
+    wb = openpyxl.Workbook()
+    wb.active.append(["Product", "Price"])
+    wb.active.append(["Pump", 100.000000001])
+    wb.save(sap_file)
+    monkeypatch.setattr(server, "CFG", dict(server.CFG, sap_root_abs=sap_root))
+    conn.execute("INSERT INTO sap_po_files(id,path,file_name,content_hash,purchasing_group,row_count,imported_at) "
+                 "VALUES(1,?,'CD6.xlsx','h','CD6',1,'2026-10-01')", (str(sap_file),))
+    conn.execute("INSERT INTO sap_po_items(sap_file_id,row_no,purchase_order,po_item,material_desc,created_at) "
+                 "VALUES(1,2,'PO1','10','Pump','2026-10-01')")
+    conn.commit()
+    files = tc.get("/api/files").json()["files"]
+    assert {f["origin"] for f in files} == {"quote", "sap"}
+    sap_entry = next(f for f in files if f["origin"] == "sap")
+    assert sap_entry["path"] == "SAP/CD6.xlsx" and sap_entry["item_count"] == 1
+    for asset in ("/static/app.css", "/static/app.js", "/static/chat.js"):
+        r = tc.get(asset)
+        assert r.status_code == 200 and r.headers.get("cache-control") == "no-cache"
+    excerpt = excel_excerpt(sap_file, {"origin": "sap", "source_location": "PO PO1/10 行2", "unit_price": 100.0})
+    assert excerpt["cell"] == "B2"

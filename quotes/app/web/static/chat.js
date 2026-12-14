@@ -488,7 +488,7 @@ function createQuoteChat({
       if (b.closest('.col-src')) b.closest('tr')?.classList.toggle('picked', active);
     });
   }
-  function linkPrices(el, cites) {
+  function linkPrices(el, cites, scanBody = true) {
     el.querySelectorAll('.cite-inline').forEach((span) => {
       const i = citeIndexOf(esc(span.textContent), cites);
       if (i >= 0) span.outerHTML = sourceButton(i, '[' + (i + 1) + ']', 'cite-ref');
@@ -513,6 +513,10 @@ function createQuoteChat({
       )
         cell.innerHTML = sourceButton(i, match[0], 'price') + esc(v.slice(match[0].length));
     });
+    if (!scanBody) {
+      mark(el);
+      return;
+    }
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const nodes = [];
     while (walker.nextNode())
@@ -598,7 +602,7 @@ function createQuoteChat({
     const note = '建议价为参考，需人工确认。';
     const next = document.createElement('div');
     next.innerHTML = renderAnswer(raw.trimEnd().replace(/建议价为参考，需人工确认。$/, ''), cites);
-    linkPrices(next, cites);
+    linkPrices(next, cites, !busy);
     const copy = get('.qi-copy');
     reconcile(copy, next);
     copy.classList.toggle('qi-writing', busy && !!raw);

@@ -57,3 +57,15 @@ def test_repeated_name_with_conflicting_specs_does_not_silently_change_price():
     [result], issues = check_items([item], [SheetData("报价", rows)])
     assert result["unit_price"] == 200
     assert result["source_location"] == "报价!R3" or any(issue[0] == "CHECK" for issue in issues)
+
+
+def test_cross_check_totals_reports_mismatch():
+    items = [
+        validate_item({"product_name": "泵", "qty": 2, "unit_price": 100, "currency": "CNY"})[0],
+        validate_item({"product_name": "阀", "qty": 1, "unit_price": 50, "currency": "CNY"})[0],
+        validate_item({"product_name": "设备合计", "unit_price": 500, "currency": "CNY",
+                       "source_location": "报价!R5"})[0],
+    ]
+    kept, issues = check_items(items)
+    assert len(kept) == 3
+    assert any(kind == "CHECK" and "交叉核对" in msg for kind, _, msg in issues)

@@ -170,3 +170,17 @@ def test_backfill_item_project(tmp_path):
         "SELECT product_name, item_project FROM quote_items")}
     assert vals["A"] == "VW Qingdao431" and vals["B"] == "JAC SUV"
     assert vals["C"] is None and vals["D"] is None and vals["E"] is None
+
+
+def test_indexes_and_wal_mode(tmp_path):
+    p = tmp_path / "wal.db"
+    conn = db.connect(p)
+    try:
+        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+        assert mode.lower() == "wal"
+        indexes = {r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index'")}
+        assert {"idx_items_source_file", "idx_items_quote_date",
+                "idx_sap_items_category", "idx_sap_items_split"} <= indexes
+    finally:
+        conn.close()

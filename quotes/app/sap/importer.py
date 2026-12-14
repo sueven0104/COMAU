@@ -16,7 +16,8 @@ import openpyxl
 
 from .. import db
 from ..config import load_config
-from ..ingestion.normalize import clean_currency, clean_date, clean_number
+from ..ingestion.normalize import (SUPPLIER_ALIASES, clean_currency, clean_date,
+                                     clean_number)
 from ..logsetup import setup_logging
 
 log = logging.getLogger(__name__)
@@ -128,6 +129,9 @@ def _convert(name, v):
         return clean_date(v)
     if name == "currency":
         return clean_currency(v)
+    if name == "vendor_name":
+        text = _text(v)
+        return SUPPLIER_ALIASES.get(text, text) if text else None
     if name in NUM_FIELDS:
         return clean_number(v, kind="qty" if "qty" in name else "price")
     if name in INT_FIELDS:

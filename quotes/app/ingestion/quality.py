@@ -2,8 +2,8 @@
 import math
 import re
 
-from ..pricing import is_summary
-from .normalize import clean_currency, clean_number, clean_text
+from ..pricing import _TAX_LINE, is_summary
+from .normalize import clean_currency, clean_number, clean_text, cross_check_totals
 from .xlsx_parser import SheetData
 
 _LOCATION = re.compile(r"(?:(.+)!)?(?:R(?:ow)?\s*(\d+)|第\s*(\d+)\s*行)", re.I)
@@ -156,4 +156,16 @@ def check_items(items, sheets=()):
             issues.append(("FILTER", loc or f"条目{i}", reason))
         else:
             kept.append(item)
+    # 存在唯一明确的合计行且全部明细行均含正单价与正数量时，执行合计交叉核对。
+    totals = [it for it in kept
+              if is_summary(it) and not _TAX_LINE.match((it.get("product_name") or "").strip())
+              and (it.get("unit_price") or 0) > 0]
+    details = [it for it in kept if not is_summary(it)]
+    if len(totals) == 1 and details and all(
+            (d.get("unit_price") or 0) > 0 and (d.get("qty") or 0) > 0 for d in details):
+        total_item = totals[0]
+        total_cur = total_item.get("currency")
+        if all(not total_cur or not d.get("currency") or d.get("currency") == total_cur for d in details):
+            for msg in cross_check_totals(details, total_item["unit_price"]):
+                issues.append(("CHECK", total_item.get("source_location") or "合计行", msg))
     return kept, issues

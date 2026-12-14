@@ -12,12 +12,13 @@ def chunk_xlsx_sheets(sheets: list[SheetData], max_rows: int, max_chars: int) ->
     return [payload for payload, _ in worksheet_chunks(sheets, max_rows, max_chars)]
 
 
-def worksheet_chunks(sheets: list[SheetData], max_rows: int, max_chars: int):
+def worksheet_chunks(sheets: list[SheetData], max_rows: int, max_chars: int,
+                     max_blank_gap: int = 3):
     """按 sheet 顺序切分，不同 sheet 不混片（sheet 边界即片边界）。
 
     每片 ≤max_rows 数据行 且 ≤max_chars 字符（标题与表头计入预算）；
     单行自身超长时强制收 1 行，防死循环。每片重复标题、单位及真实列头，
-    标题标注数据行的源文件行号（1-based）。
+    标题标注数据行的源文件起止行号（1-based）；超过 max_blank_gap 个连续空行时主动切分。
     """
     plans = []
     for s in sheets:
@@ -36,7 +37,8 @@ def worksheet_chunks(sheets: list[SheetData], max_rows: int, max_chars: int):
         cur_chars = 0
         for i in range(header + 1, len(lines)):
             w = len(lines[i]) + 1  # 含换行
-            if cur and (row_numbers[i] != row_numbers[i - 1] + 1
+            blank_gap = row_numbers[i] - row_numbers[i - 1] - 1
+            if cur and (blank_gap > max_blank_gap
                         or len(cur) >= max_rows or cur_chars + w > max_chars - overhead):
                 groups.append(cur)
                 cur, cur_chars = [], 0

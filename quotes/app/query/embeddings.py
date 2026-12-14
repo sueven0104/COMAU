@@ -1,9 +1,19 @@
-"""embedding 索引与余弦语义检索（数据量小，直接存 SQLite + Python 计算）。"""
+"""embedding 索引与余弦语义检索（支持 numpy 向量化计算与 CLI 预建索引）。"""
+import argparse
 import json
 import logging
 import math
+from pathlib import Path
+
+try:
+    import numpy as _np
+except ImportError:  # pragma: no cover - 极简环境兜底
+    _np = None
 
 from .. import db
+from ..config import load_config
+from ..ingestion.llm_client import LLMClient
+from ..logsetup import setup_logging
 from . import retriever
 
 log = logging.getLogger(__name__)
@@ -12,11 +22,37 @@ log = logging.getLogger(__name__)
 # 也不把低相关度的无关联条目硬凑给用户
 MIN_SCORE = 0.3
 
+# 进程级单位向量缓存：item_id -> (raw_vector_json, unit_vector)
+_VEC_CACHE: dict[int, tuple[str, object]] = {}
+
+
 def _item_text(r) -> str:
     return " | ".join(str(x) for x in
                       (r["category"], r["product_name"], r["spec"], r["brand"]) if x)
 
-def ensure_vectors(conn, client, redact=None, scope=None):
+
+def _unit_vector(raw_json: str):
+    vals = json.loads(raw_json)
+    if _np is not None:
+        arr = _np.asarray(vals, dtype=_np.float32)
+        norm = float(_np.linalg.norm(arr)) or 1.0
+        return arr / norm
+    norm = math.sqrt(sum(x * x for x in vals)) or 1.0
+    return [x / norm for x in vals]
+
+
+def _cached_unit(item_id: int, raw_json: str):
+    hit = _VEC_CACHE.get(item_id)
+    if hit is not None and hit[0] == raw_json:
+        return hit[1]
+    vec = _unit_vector(raw_json)
+    if len(_VEC_CACHE) > 20_000:
+        _VEC_CACHE.clear()
+    _VEC_CACHE[item_id] = (raw_json, vec)
+    return vec
+
+
+def ensure_vectors(conn, client, redact=None, scope=None) -> int:
     where, args = retriever._where(scope or retriever.QueryFilter())
     records = conn.execute(
         "SELECT v.id,v.category,v.product_name,v.spec,v.brand,iv.text AS indexed_text "
@@ -37,6 +73,9 @@ def ensure_vectors(conn, client, redact=None, scope=None):
                 "INSERT OR REPLACE INTO item_vectors(item_id,text,vector) VALUES(?,?,?)",
                 [(item_id, text, json.dumps(vector))
                  for (item_id, text), vector in zip(batch, vectors, strict=True)])
+        for item_id, _ in batch:
+            _VEC_CACHE.pop(item_id, None)
+    return len(pending)
 
 
 def _cosine(a, b) -> float:
@@ -44,6 +83,23 @@ def _cosine(a, b) -> float:
     da = math.sqrt(sum(x * x for x in a)) or 1.0
     db_ = math.sqrt(sum(y * y for y in b)) or 1.0
     return num / (da * db_)
+
+
+def _score_rows(qv, rows):
+    if _np is not None:
+        q = _np.asarray(qv, dtype=_np.float32)
+        qnorm = float(_np.linalg.norm(q)) or 1.0
+        q = q / qnorm
+        vecs = [_cached_unit(r["id"], r["vector"]) for r in rows]
+        # 维度一致时走整块矩阵乘法；若库内残留不同维度向量则安全退回逐条计算
+        if vecs and all(v.shape == q.shape for v in vecs):
+            mat = _np.vstack(vecs)
+            return (mat @ q).tolist()
+        return [float(_np.dot(q, v)) if v.shape == q.shape else 0.0 for v in vecs]
+    qnorm = math.sqrt(sum(x * x for x in qv)) or 1.0
+    q = [x / qnorm for x in qv]
+    return [sum(x * y for x, y in zip(q, _cached_unit(r["id"], r["vector"]))) for r in rows]
+
 
 def semantic_search(conn, client, query: str, k=10, min_score=MIN_SCORE, scope=None, redact=None):
     ensure_vectors(conn, client, redact, scope)
@@ -55,8 +111,9 @@ def semantic_search(conn, client, query: str, k=10, min_score=MIN_SCORE, scope=N
     if not rows:
         return []
     qv = client.embed([query])[0]
+    scores = _score_rows(qv, rows)
     scored = sorted(
-        ({"row": r, "score": _cosine(qv, json.loads(r["vector"]))} for r in rows),
+        ({"row": r, "score": s} for r, s in zip(rows, scores)),
         key=lambda x: -x["score"])
     top = [s for s in scored[:k] if s["score"] >= min_score]
     if scored:
@@ -64,3 +121,25 @@ def semantic_search(conn, client, query: str, k=10, min_score=MIN_SCORE, scope=N
                   query, len(rows), scored[0]["score"], min_score)
     log.info("语义检索命中 %d 条（候选 %d，低于门槛已过滤）", len(top), len(rows))
     return [dict(s["row"]) for s in top]
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="预建或更新历史报价语义向量索引")
+    ap.add_argument("--db", default=None, help="数据库路径（默认取配置 db_path）")
+    args = ap.parse_args(argv)
+    setup_logging()
+    cfg = load_config()
+    db_path = args.db or cfg["db_path_abs"]
+    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    conn = db.connect(db_path)
+    try:
+        updated = ensure_vectors(conn, LLMClient(cfg))
+        total = conn.execute("SELECT COUNT(*) FROM item_vectors").fetchone()[0]
+        print(f"语义向量预建完成：本次更新 {updated} 条，库内合计 {total} 条 -> {db_path}")
+    finally:
+        conn.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

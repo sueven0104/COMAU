@@ -15,6 +15,28 @@ from .embeddings import semantic_search
 
 log = logging.getLogger(__name__)
 
+
+class QueryCancelled(Exception):
+    """客户端主动断开或停止生成时中止后端查询。"""
+
+
+def _check_cancel(cancel_event):
+    if cancel_event is not None and cancel_event.is_set():
+        raise QueryCancelled("客户端已取消请求")
+
+
+# 进程级词表缓存：(id(conn), db_file, data_version, total_changes) -> (cats, sups, projs)
+_VOCAB_CACHE: dict[tuple, tuple[list, list, list]] = {}
+VOCAB_PROMPT_LIMIT = 80
+
+
+def _norm_dim(value):
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return re.sub(r"\s+", "", value).casefold()
+    return value
+
 SYSTEM_INTENT = """把用户关于历史采购/报价的问题转成 JSON 查询条件。字段：
 categories(品类列表), suppliers(供应商列表), projects(项目代号列表),
 date_from, date_to("YYYY-MM-DD"或null), price_status("成交价/本次报价/历史报价/预估价"或null),
@@ -27,7 +49,7 @@ metrics(["count","min","max","median","table"]中若干)。
 price_status 仅在用户明确说出"成交价/本次报价/历史报价/预估价"等状态词时才设置，
 否则一律 null（不要自行猜测价格状态，否则会漏掉其他状态的数据）。
 供应商或项目使用带【】的替代标识时，须原样填入对应字段。
-今天是{today}。只输出 JSON。
+只输出 JSON。
 
 知识库当前可选值（用户口语词必须映射到其中最接近的标准值，
 如"七轴"→"7-Axis"、"涂胶"→"Sealing 涂胶"、"BE22/BE13"→清单内对应项目；
@@ -218,8 +240,9 @@ def _summarize(rows, rel_terms, privacy, metrics, order=None):
                 groups[currency].append(price)
                 status = row.get("price_status")
                 kind = "报价" if status in ("本次报价", "历史报价") else status
-                dimensions[currency].add((kind, row.get("product_name"), row.get("spec"),
-                                          row.get("unit"), row.get("tax_included")))
+                dimensions[currency].add((kind, _norm_dim(row.get("product_name")),
+                                          _norm_dim(row.get("spec")),
+                                          _norm_dim(row.get("unit")), row.get("tax_included")))
                 # Do not let the deal-first sort crowd all offers out of a comparison.
                 if kind in ("报价", "成交价") and not rel_terms:
                     key = (currency, kind)
@@ -271,17 +294,61 @@ def _first_distinct(rows, limit):
             break
     return list(selected.values())
 
+def _db_cache_key(conn):
+    main = next((r for r in conn.execute("PRAGMA database_list") if r[1] == "main"), None)
+    db_file = main[2] if main else ""
+    data_ver = conn.execute("PRAGMA data_version").fetchone()[0]
+    return (id(conn), db_file, data_ver, conn.total_changes)
+
+
 def _vocabulary(conn):
-    cats = [r[0] for r in conn.execute(
-        "SELECT DISTINCT category FROM (" + db.ALL_ITEMS_SQL + ") v WHERE category IS NOT NULL")]
-    sups = [r[0] for r in conn.execute(
-        "SELECT DISTINCT supplier FROM (" + db.ALL_ITEMS_SQL + ") v "
-        "WHERE supplier IS NOT NULL")]
-    projs = [r[0] for r in conn.execute(
-        "WITH items AS (" + db.ALL_ITEMS_SQL + ") "
-        "SELECT item_project FROM items WHERE item_project IS NOT NULL "
-        "UNION SELECT project_code FROM items WHERE project_code IS NOT NULL")]
-    return cats, sups, projs
+    """直接从底层表读取词表（跳过 ALL_ITEMS_SQL 净价校验子查询），按库版本号缓存。"""
+    key = _db_cache_key(conn)
+    cached = _VOCAB_CACHE.get(key)
+    if cached is not None:
+        return list(cached[0]), list(cached[1]), list(cached[2])
+    # 词表顺序按出现频次降序，便于词表过大时优先保留高频项。
+    cats = [r[0] for r in conn.execute("""
+        SELECT category FROM (
+            SELECT category FROM quote_items WHERE category IS NOT NULL
+            UNION ALL
+            SELECT category FROM sap_po_items WHERE category IS NOT NULL
+        ) GROUP BY category ORDER BY COUNT(*) DESC, category""")]
+    sups = [r[0] for r in conn.execute("""
+        SELECT supplier FROM (
+            SELECT supplier FROM quote_items WHERE supplier IS NOT NULL
+            UNION ALL
+            SELECT vendor_name AS supplier FROM sap_po_items WHERE vendor_name IS NOT NULL
+        ) GROUP BY supplier ORDER BY COUNT(*) DESC, supplier""")]
+    projs = [r[0] for r in conn.execute("""
+        SELECT proj FROM (
+            SELECT item_project AS proj FROM quote_items WHERE item_project IS NOT NULL AND item_project<>''
+            UNION ALL
+            SELECT project_code AS proj FROM quote_items WHERE project_code IS NOT NULL AND project_code<>''
+            UNION ALL
+            SELECT CASE WHEN instr(wbs_element,'-') > 1
+                        THEN substr(wbs_element,1,instr(wbs_element,'-')-1)
+                        ELSE NULLIF(wbs_element,'') END AS proj
+              FROM sap_po_items
+            UNION ALL
+            SELECT 'SAP' AS proj WHERE EXISTS (SELECT 1 FROM sap_po_items)
+        ) WHERE proj IS NOT NULL AND proj<>''
+        GROUP BY proj ORDER BY COUNT(*) DESC, proj""")]
+    if len(_VOCAB_CACHE) > 32:
+        _VOCAB_CACHE.clear()
+    _VOCAB_CACHE[key] = (cats, sups, projs)
+    return list(cats), list(sups), list(projs)
+
+
+def _trim_vocab(values: list, question: str, limit: int = VOCAB_PROMPT_LIMIT) -> list:
+    """词表过长时优先保留问句中提及的条目 + 高频前 N 条，控制意图解析 prompt 体积。"""
+    if len(values) <= limit:
+        return values
+    q_low = (question or "").casefold()
+    mentioned = [v for v in values if v and v.casefold() in q_low]
+    seen = set(mentioned)
+    rest = [v for v in values if v not in seen]
+    return mentioned + rest[:max(0, limit - len(mentioned))]
 
 def _vocab(cats, sups, projs):
     return (f"品类：{'、'.join(cats)}\n"
@@ -396,10 +463,12 @@ def _comparison(rows):
         if status not in ("本次报价", "历史报价", "成交价") or not _has_price(r) or _is_summary(r):
             continue
         fields = ("product_name", "spec", "unit", "currency", "tax_included")
-        key = tuple(r.get(k) for k in fields)
-        if any(v is None or v == "" for v in key):
+        raw_vals = tuple(r.get(k) for k in fields)
+        if any(v is None or v == "" for v in raw_vals):
             continue
-        group = groups.setdefault(key, dict(zip(fields, key)))
+        key = (_norm_dim(raw_vals[0]), _norm_dim(raw_vals[1]), _norm_dim(raw_vals[2]),
+               _norm_dim(raw_vals[3]), raw_vals[4])
+        group = groups.setdefault(key, dict(zip(fields, raw_vals)))
         kind = "成交价" if status == "成交价" else "报价"
         group[kind] = min(r["unit_price"], group.get(kind, r["unit_price"]))
         if "报价" in group and "成交价" in group:
@@ -408,10 +477,11 @@ def _comparison(rows):
 
 
 def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
-                    project=None, category=None, status=None) -> dict:
+                    project=None, category=None, status=None, cancel_event=None) -> dict:
     """回答问题。on_delta 流式回调答案增量；on_meta 在检索完成、生成开始前
     回调命中数与溯源信息，便于前端提前展示表格和溯源按钮。"""
     log.info("收到提问：%s", question)
+    _check_cancel(cancel_event)
     cats, suppliers, projects = _vocabulary(conn)
     known_categories = {c.casefold() for c in cats}
     privacy = masking.QueryNames(suppliers, projects) if masking.is_enabled() else None
@@ -422,10 +492,14 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
         suppliers = privacy.mentioned(suppliers, question)
         projects = privacy.mentioned(projects, question)
         cats = [privacy.hide(c) for c in cats]
+    else:
+        suppliers = _trim_vocab(suppliers, raw_question)
+        projects = _trim_vocab(projects, raw_question)
     intent = client.chat_json(
-        SYSTEM_INTENT.format(types="、".join(selection.TARGETS), today=date.today().isoformat(),
+        SYSTEM_INTENT.format(types="、".join(selection.TARGETS),
                              vocab=_vocab(cats, suppliers, projects)),
-        question)
+        f"今天是{date.today().isoformat()}。\n{question}")
+    _check_cancel(cancel_event)
     f = retriever.filter_from_dict(intent)
     if privacy:
         for field in ("suppliers", "projects", "categories"):
@@ -462,6 +536,7 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
     rows = _query_rows(conn, f)
     rel_terms = [t for t in re.split(r"\s+", (f.keyword or "").strip()) if t]
     if not rows and f.keyword:  # 关键词兜底：复合词整词匹配不上（拆成分词重查）
+        _check_cancel(cancel_event)
         route = "关键词扩展"
         rows, kw_terms = _keyword_fallback(conn, client, question, f, privacy)
         applied = replace(f, keyword=" ".join(kw_terms))
@@ -470,10 +545,12 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
     known = [c for c in f.categories or [] if c.casefold() in known_categories]
     scope = replace(f, keyword=None, categories=[category] if category else known or None)
     if not rows and not known and not category:
+        _check_cancel(cancel_event)
         route = "品类重查"
         applied = replace(scope)
         rows = _category_fallback(conn, client, question, cats, applied, privacy)
     if not rows:
+        _check_cancel(cancel_event)
         try:
             query = privacy.embedding_text(question) if privacy else question
             applied = scope
@@ -483,6 +560,7 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
         except Exception as e:
             log.warning("语义检索失败：%s", e)
             rows = []
+    _check_cancel(cancel_event)
     metrics = intent.get("metrics") or ()
     order = []
     eligible, stats_txt, candidates, omitted = _summarize(
@@ -490,6 +568,7 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
     count = audit.raw
     protected = [privacy.model_row(r) for r in candidates] if privacy else candidates
     selected = _review(client, question, protected, audit)
+    _check_cancel(cancel_event)
     by_uid = {r["uid"]: r for r in candidates}
     shown = [by_uid[r["uid"]] for r in selected]
     # 定向查询只统计通过复核的样本，不能把窗口外未复核的价格算进来。
@@ -547,6 +626,7 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
     else:
         parts = []
         for piece in client.chat_stream(SYSTEM_ANSWER, answer_prompt):
+            _check_cancel(cancel_event)
             parts.append(piece)
             on_delta(piece)
         answer = "".join(parts)

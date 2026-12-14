@@ -121,3 +121,15 @@ def test_legacy_malformed_grouping_never_becomes_a_real_price():
                      "VALUES(1,?,1,?,'now')", [("1,23", None), ("1,234.50", 1234.50), ("1,23,456", None)])
     assert [r[0] for r in conn.execute("SELECT unit_price FROM (" + db.ALL_ITEMS_SQL +
                                       ") ORDER BY id")] == [None, 1234.5, None]
+
+
+def test_sap_normalizes_vendor_aliases(tmp_path):
+    path = tmp_path / "vendor.xlsx"
+    book = Workbook()
+    book.active.append(["Purchase Order", "PO Item", "Material Description", "Vendor Name"])
+    book.active.append(["PO99", 10, "机器人本体", "上海发那科"])
+    book.save(path)
+    conn = db.connect(":memory:")
+    import_file(conn, path)
+    vendor = conn.execute("SELECT vendor_name FROM sap_po_items").fetchone()[0]
+    assert vendor == "Fanuc"

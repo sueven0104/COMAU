@@ -34,3 +34,17 @@ def test_prefers_sheet_named_inquiry(tmp_path):
     f = tmp_path / "multi.xlsx"; wb.save(f)
     lines = parse_inquiry_xlsx(f)
     assert len(lines) == 1 and lines[0].product == "七轴"
+
+
+def test_parse_malformed_qty_becomes_none(tmp_path):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Inquiry"
+    ws.append(["Product", "Qty"])
+    ws.append(["设备A", "10.5.2"])
+    ws.append(["设备B", "2套(1.5m)"])
+    ws.append(["设备C", "3台"])
+    f = tmp_path / "bad_qty.xlsx"
+    wb.save(f)
+    lines = parse_inquiry_xlsx(f)
+    assert [ln.qty for ln in lines] == [None, None, 3.0]

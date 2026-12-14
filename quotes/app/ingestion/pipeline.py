@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 
 SKIP_TYPES = {".doc", ".pptx"}  # v1 暂不支持，进报告提示人工处理
 PAYLOAD_MAX_CHARS = 60_000      # 单文件 payload 上限：超限截断并记复核，防止超大表格拖垮 LLM
+PDF_VISION_CHUNK_PAGES = 5      # 扫描版 PDF 每片页数上限：避免长文档一次塞入过多页图超时
 _SUPPLIER_FILE_RE = re.compile(r"\.(xlsx|xls|pdf|docx?|pptx?|msg|eml|csv)$", re.I)
 
 
@@ -76,9 +77,11 @@ class SapWorkbook(ValueError):
     """采购订单必须由固定字段导入器处理。"""
 
 def build_work_units(rec, tmpdir, payload_max_chars, xlsx_max_rows,
-                     chunk_rows, chunk_chars, force_vision=False) -> list[WorkUnit]:
+                     chunk_rows, chunk_chars, force_vision=False,
+                     pdf_chunk_pages=PDF_VISION_CHUNK_PAGES) -> list[WorkUnit]:
     """按类型构造工作单元列表。xlsx 全量读取：不超限走单单元（与旧行为一致），
-    超限（payload>payload_max_chars 或任一 sheet 行数>xlsx_max_rows）走内存分片。"""
+    超限（payload>payload_max_chars 或任一 sheet 行数>xlsx_max_rows）走内存分片；
+    扫描版长 PDF 按 pdf_chunk_pages 分片抽取。"""
     if rec.file_type == ".xlsx":
         sheets = xlsx_parser.parse_xlsx(rec.path)          # 全量读取，不再静默截断
         if any(find_sap_header(s.rows) for s in sheets):
@@ -101,7 +104,18 @@ def build_work_units(rec, tmpdir, payload_max_chars, xlsx_max_rows,
             payload = "\n\n".join(f"## 第{i+1}页\n{t}" for i, t in enumerate(pdf.pages))
             return [WorkUnit(payload, None, 0, 1)]
         imgs = pdf_parser.render_pages_to_png(rec.path, Path(tmpdir) / "pdf_pages")
-        return [WorkUnit("这是一份报价单 PDF，请从图片中完整抽取报价明细。", imgs, 0, 1)]
+        if not imgs or pdf_chunk_pages <= 0 or len(imgs) <= pdf_chunk_pages:
+            return [WorkUnit("这是一份报价单 PDF，请从图片中完整抽取报价明细。", imgs, 0, 1)]
+        batches = [imgs[i:i + pdf_chunk_pages] for i in range(0, len(imgs), pdf_chunk_pages)]
+        n_chunks = len(batches)
+        units = []
+        for idx, batch in enumerate(batches):
+            start = idx * pdf_chunk_pages + 1
+            end = start + len(batch) - 1
+            prompt = (f"这是一份报价单 PDF（第{start}-{end}页，共{len(imgs)}页），"
+                      "请从图片中完整抽取报价明细。")
+            units.append(WorkUnit(prompt, batch, idx, n_chunks))
+        return units
     if rec.file_type in (".png", ".jpg", ".jpeg"):
         return [WorkUnit("这是一张报价/价格截图，请抽取其中全部价格信息。", [rec.path], 0, 1)]
     raise ValueError(f"unsupported {rec.file_type}")
@@ -211,7 +225,7 @@ def _linked_email(rec, by_hash, names, messages):
 def run_ingestion(root, conn, client, report_path, workers=1,
                   payload_max_chars=PAYLOAD_MAX_CHARS, xlsx_max_rows=400,
                   xlsx_chunk_rows=220, xlsx_chunk_chars=30_000, prune=False,
-                  force_vision=False):
+                  force_vision=False, pdf_chunk_pages=PDF_VISION_CHUNK_PAGES):
     t_start = time.perf_counter()
     log.info("建库开始：root=%s workers=%d payload上限=%d xlsx行判定=%d "
              "分片预算=%d行/%d字符", root, workers, payload_max_chars,
@@ -297,27 +311,34 @@ def run_ingestion(root, conn, client, report_path, workers=1,
         owners = {(r.project_code, r.content_hash): r.path for r in records
                   if stored.get(r.path) == {r.content_hash}}
 
-        def _xlsx_units_or_report(rec):
-            """主线程构建 xlsx 分片单元（续跑判定需知片数）。
+        pdf_seq = 0
+
+        def _units_or_report(rec):
+            """主线程构建分片单元（xlsx/pdf 续跑判定需知片数）。
             解析失败（损坏文件 BadZipFile 等）按文件记 ERROR 并返回 None，不中止整轮。"""
+            nonlocal pdf_seq
             try:
-                return build_work_units(rec, Path(tmpdir) / "file_pre",
-                                        payload_max_chars, xlsx_max_rows,
-                                        xlsx_chunk_rows, xlsx_chunk_chars)
+                sub = Path(tmpdir) / (f"pdf_{pdf_seq}" if rec.file_type == ".pdf" else "file_pre")
+                if rec.file_type == ".pdf":
+                    pdf_seq += 1
+                return build_work_units(rec, sub, payload_max_chars, xlsx_max_rows,
+                                        xlsx_chunk_rows, xlsx_chunk_chars,
+                                        force_vision=force_vision,
+                                        pdf_chunk_pages=pdf_chunk_pages)
             except SapWorkbook as e:
                 review_rows.append([rec.path, "SKIP", str(e)])
                 return None
             except Exception as e:  # 解析已从 worker 移至主线程，容错也须在此接住
-                log.error("xlsx 解析失败，跳过该文件 %s：%s", rec.path, e)
+                log.error("%s 解析失败，跳过该文件 %s：%s", rec.file_type, rec.path, e)
                 review_rows.append([rec.path, "ERROR",
                                     f"{Path(rec.path).name}：{str(e)[:200]}"])
                 return None
 
         def _enqueue(rec):
-            """把一个待处理文件拆成工作单元入队。xlsx 在主线程构建（分片续跑需知片数）；
-            pdf/图片单元在线程内构建（渲染页图耗时，保持并行）。"""
-            if rec.file_type == ".xlsx":
-                units = _xlsx_units_or_report(rec)
+            """把一个待处理文件拆成工作单元入队。xlsx/pdf 在主线程构建（分片续跑需知片数）；
+            图片/邮件单元在线程内构建。"""
+            if rec.file_type in (".xlsx", ".pdf"):
+                units = _units_or_report(rec)
                 if units is None:
                     return
                 for u in units:
@@ -349,8 +370,8 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                     n_unchanged += 1  # 幂等：该哈希下所有片已完成
                     log.debug("内容未变化，跳过 %s", rec.path)
                     continue
-                if rec.file_type == ".xlsx":  # 同版本部分片缺失 → 只补缺的片
-                    units = _xlsx_units_or_report(rec)
+                if rec.file_type in (".xlsx", ".pdf"):  # 同版本部分片缺失 → 只补缺的片
+                    units = _units_or_report(rec)
                     if units is None:
                         continue
                     if len(units) != n_total or any(r["chunk_total"] != n_total for r in done):
@@ -411,7 +432,8 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                     it["item_project"] = aliases["project"].get(
                         it["item_project"], it["item_project"])
                 if it.get("supplier"):
-                    it["supplier"] = _clean_supplier(it["supplier"], aliases["supplier"])
+                    sup = normalize_supplier(it["supplier"], known_suppliers)
+                    it["supplier"] = _clean_supplier(sup, aliases["supplier"])
             sf_id = db.upsert_source_file(conn, {
                 "path": rec.path, "content_hash": rec.content_hash,
                 "chunk_index": unit.chunk_index, "chunk_total": unit.n_chunks,
