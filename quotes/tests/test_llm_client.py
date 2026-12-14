@@ -26,9 +26,51 @@ def test_chat_sends_configured_extra_body(monkeypatch):
     local = LLMClient(_cfg(chat_extra_body={"reasoning_effort": "none"}))
     assert local.chat_json("s", "u") == {"ok": 1}
     assert local.client.calls[-1]["extra_body"] == {"reasoning_effort": "none"}
-    cloud = LLMClient(_cfg())  # 未配置时沿用 DashScope 的关闭思考字段
-    cloud.chat("s", "u")
-    assert cloud.client.calls[-1]["extra_body"] == {"enable_thinking": False}
+    assert local.client.calls[-1]["temperature"] == 0
+
+    empty_extra = LLMClient(_cfg(chat_extra_body={}))
+    empty_extra.chat("s", "u")
+    assert "extra_body" not in empty_extra.client.calls[-1]
+    assert empty_extra.client.calls[-1]["temperature"] == 0
+
+    custom = LLMClient(_cfg())  # 非阿里云、非 Azure 的普通端点不注入 extra_body
+    custom.chat("s", "u")
+    assert "extra_body" not in custom.client.calls[-1]
+    assert custom.client.calls[-1]["temperature"] == 0
+
+    aliyun = LLMClient(_cfg(base_url="https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"))
+    aliyun.chat("s", "u")
+    assert aliyun.client.calls[-1]["extra_body"] == {"enable_thinking": False}
+    assert aliyun.client.calls[-1]["temperature"] == 0
+
+    azure = LLMClient(_cfg(base_url="https://aicoagents.openai.azure.com/openai/v1"))
+    azure.chat("s", "u")
+    assert azure.client.calls[-1]["extra_body"] == {"reasoning_effort": "none"}
+    assert azure.client.calls[-1]["temperature"] == 0
+
+    azure_think = LLMClient(_cfg(
+        base_url="https://aicoagents.openai.azure.com/openai/v1",
+        chat_extra_body={"reasoning_effort": "low"}))
+    azure_think.chat("s", "u")
+    assert azure_think.client.calls[-1]["extra_body"] == {"reasoning_effort": "low"}
+    assert "temperature" not in azure_think.client.calls[-1]
+
+    azure_no_extra = LLMClient(_cfg(
+        base_url="https://aicoagents.openai.azure.com/openai/v1",
+        chat_extra_body={}))
+    azure_no_extra.chat("s", "u")
+    assert "extra_body" not in azure_no_extra.client.calls[-1]
+    assert "temperature" not in azure_no_extra.client.calls[-1]
+
+    # chat_stream 同样遵循端点参数规则并带 stream=True
+    def _fake_stream(**req):
+        azure.client.calls.append(req)
+        return iter([SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="hi"))])])
+    azure.client.chat.completions.create = _fake_stream
+    assert "".join(azure.chat_stream("s", "u")) == "hi"
+    assert azure.client.calls[-1]["stream"] is True
+    assert azure.client.calls[-1]["extra_body"] == {"reasoning_effort": "none"}
+    assert azure.client.calls[-1]["temperature"] == 0
 
 def test_embed_uses_dedicated_endpoint(monkeypatch):
     monkeypatch.setattr("openai.OpenAI", _FakeOpenAI)
@@ -46,8 +88,19 @@ def test_embed_uses_dedicated_endpoint(monkeypatch):
 def test_split_client_routes_chat_and_embed():
     chat, embed = FakeLLMClient(chat_responses=["答"]), FakeLLMClient(embed_responses=[[[1.0, 2.0]]])
     split = SplitLLMClient(chat, embed)
+    assert split.has_embed is True
     assert split.chat("s", "u") == "答" and not chat.chat_responses
     assert split.embed(["q"]) == [[1.0, 2.0]] and not embed.embed_responses
+
+
+def test_empty_embed_model_disables_embed(monkeypatch):
+    monkeypatch.setattr("openai.OpenAI", _FakeOpenAI)
+    client = LLMClient(_cfg(embed_model=""))
+    assert client.has_embed is False
+    with pytest.raises(LLMError):
+        client.embed(["a"])
+    split = SplitLLMClient(LLMClient(_cfg()), client)
+    assert split.has_embed is False
 
 def test_parse_json_loose_strips_fences():
     assert parse_json_loose('```json\n{"a":1}\n```') == {"a": 1}

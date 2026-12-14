@@ -16,6 +16,20 @@ def _image_mime(path) -> str:
     return {".jpg": "image/jpeg", ".jpeg": "image/jpeg"}.get(
         Path(path).suffix.lower(), "image/png")
 
+
+def _is_aliyun_url(base_url: str) -> bool:
+    return "aliyuncs.com" in (base_url or "").lower()
+
+
+def _is_openai_azure_url(base_url: str) -> bool:
+    u = (base_url or "").lower()
+    return any(h in u for h in (
+        "openai.azure.com",
+        "services.ai.azure.com",
+        "cognitiveservices.azure.com",
+        "api.openai.com",
+    ))
+
 def parse_json_loose(text: str) -> dict:
     t = text.strip()
     if t.startswith("```"):
@@ -54,12 +68,36 @@ class LLMClient:
                                        timeout=timeout, max_retries=1)
         self.text_model = cfg["text_model"]
         self.vision_model = cfg["vision_model"]
-        self.embed_model = cfg["embed_model"]
-        # 关闭思考模式的字段因服务商而异：DashScope 用 enable_thinking，Ollama 用 reasoning_effort
-        self.chat_extra_body = cfg.get("chat_extra_body") or {"enable_thinking": False}
+        self.embed_model = (cfg.get("embed_model") or "").strip()
+        base_url = cfg.get("base_url", "")
+        self._is_openai_azure = _is_openai_azure_url(base_url)
+        # 关闭思考模式的字段因服务商而异：DashScope 用 enable_thinking，Azure/OpenAI 推理模型用 reasoning_effort
+        if cfg.get("chat_extra_body") is not None:
+            self.chat_extra_body = dict(cfg["chat_extra_body"])
+        elif _is_aliyun_url(base_url):
+            self.chat_extra_body = {"enable_thinking": False}
+        elif self._is_openai_azure:
+            self.chat_extra_body = {"reasoning_effort": "none"}
+        else:
+            self.chat_extra_body = {}
         log.info("LLM 客户端就绪：text=%s vision=%s embed=%s base_url=%s%s",
-                 self.text_model, self.vision_model, self.embed_model, cfg["base_url"],
+                 self.text_model, self.vision_model, self.embed_model or "无", base_url,
                  f" embed_base_url={cfg['embed_base_url']}" if cfg.get("embed_base_url") else "")
+
+    @property
+    def has_embed(self) -> bool:
+        return bool(self.embed_model)
+
+    def _chat_kwargs(self, model: str, messages: list, stream: bool = False) -> dict:
+        kw = {"model": model, "messages": messages}
+        if self.chat_extra_body:
+            kw["extra_body"] = self.chat_extra_body
+        # Azure/OpenAI 推理模型仅在 reasoning_effort="none" 时支持 temperature=0，其余情况交由服务端默认
+        if not (self._is_openai_azure and self.chat_extra_body.get("reasoning_effort") != "none"):
+            kw["temperature"] = 0
+        if stream:
+            kw["stream"] = True
+        return kw
 
     def chat(self, system: str, user: str, images=None) -> str:
         content = [{"type": "text", "text": user}]
@@ -72,11 +110,9 @@ class LLMClient:
         log.debug("LLM 请求 model=%s 输入 %d 字符 图片 %d 张",
                   model, len(user), len(images or []))
         try:
-            resp = self.client.chat.completions.create(
-                model=model, temperature=0,
-                extra_body=self.chat_extra_body,  # 思考模型关闭思考，加快抽取
-                messages=[{"role": "system", "content": system},
-                          {"role": "user", "content": content}])
+            resp = self.client.chat.completions.create(**self._chat_kwargs(
+                model, [{"role": "system", "content": system},
+                        {"role": "user", "content": content}]))
         except Exception as e:
             log.error("LLM 调用失败 model=%s（耗时 %.1fs）：%s",
                       model, time.perf_counter() - t0, e)
@@ -91,12 +127,11 @@ class LLMClient:
         t0 = time.perf_counter()
         total = 0
         try:
-            resp = self.client.chat.completions.create(
-                model=self.text_model, temperature=0,
-                extra_body=self.chat_extra_body,
-                messages=[{"role": "system", "content": system},
-                          {"role": "user", "content": user}],
-                stream=True)
+            resp = self.client.chat.completions.create(**self._chat_kwargs(
+                self.text_model,
+                [{"role": "system", "content": system},
+                 {"role": "user", "content": user}],
+                stream=True))
             for chunk in resp:
                 if not chunk.choices:
                     continue
@@ -119,6 +154,8 @@ class LLMClient:
             raise LLMError(f"LLM 返回内容无法解析为 JSON: {e}") from e
 
     def embed(self, texts) -> list:
+        if not self.embed_model:
+            raise LLMError("未配置向量模型（embed_model / QUOTES_EMBED_MODEL）")
         items = list(texts)
         log.debug("embedding %d 段文本 model=%s", len(items), self.embed_model)
         resp = self.embed_client.embeddings.create(model=self.embed_model, input=items)
@@ -128,6 +165,10 @@ class SplitLLMClient:
     """对话与 embedding 分走两个客户端：查询模型与建库模型不同时，向量仍须由建库模型生成。"""
     def __init__(self, chat: LLMClient, embed: LLMClient):
         self.chat_client, self.embed_client = chat, embed
+
+    @property
+    def has_embed(self) -> bool:
+        return getattr(self.embed_client, "has_embed", True)
 
     def chat(self, system: str, user: str, images=None) -> str:
         return self.chat_client.chat(system, user, images)
@@ -143,6 +184,8 @@ class SplitLLMClient:
 
 class FakeLLMClient:
     """测试替身：按顺序弹出预设响应；Exception 实例则抛出。"""
+    has_embed = True
+
     def __init__(self, chat_responses=(), embed_responses=()):
         self.chat_responses = list(chat_responses)
         self.embed_responses = list(embed_responses)

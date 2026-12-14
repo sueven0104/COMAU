@@ -444,3 +444,12 @@ def test_vocabulary_returns_all_projects_across_quotes_and_sap():
                  "VALUES(1,'CD6-01','Robot 机器人','Fanuc','now')")
     cats, sups, projs = chat._vocabulary(conn)
     assert {"BAIC", "Tesla", "R05", "CD6", "SAP"} <= set(projs)
+
+
+def test_no_result_skips_semantic_when_embed_disabled():
+    conn = _seed()
+    fake = FakeLLMClient(chat_responses=[{"categories": ["不存在的品类"]}, {"categories": []}])
+    fake.has_embed = False
+    out = chat.answer_question(conn, fake, "机器人第七轴多少钱")
+    assert out["matched_count"] == 0
+    assert out["selection"]["route"] != "历史报价语义检索"

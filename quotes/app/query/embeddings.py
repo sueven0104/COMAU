@@ -102,6 +102,8 @@ def _score_rows(qv, rows):
 
 
 def semantic_search(conn, client, query: str, k=10, min_score=MIN_SCORE, scope=None, redact=None):
+    if not getattr(client, "has_embed", True):
+        return []
     ensure_vectors(conn, client, redact, scope)
     where, args = retriever._where(scope or retriever.QueryFilter())
     rows = conn.execute(
@@ -133,7 +135,11 @@ def main(argv=None) -> int:
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     conn = db.connect(db_path)
     try:
-        updated = ensure_vectors(conn, LLMClient(cfg))
+        client = LLMClient(cfg)
+        if not client.has_embed:
+            print("未配置向量模型（embed_model / QUOTES_EMBED_MODEL），跳过向量预建。")
+            return 1
+        updated = ensure_vectors(conn, client)
         total = conn.execute("SELECT COUNT(*) FROM item_vectors").fetchone()[0]
         print(f"语义向量预建完成：本次更新 {updated} 条，库内合计 {total} 条 -> {db_path}")
     finally:

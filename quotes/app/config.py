@@ -9,9 +9,9 @@ log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[1]  # quotes/
 
 DEFAULTS = {
-    "text_model": "qwen-plus",
-    "vision_model": "qwen-vl-max",
-    "embed_model": "text-embedding-v3",
+    "text_model": "gpt-6.1-terra",
+    "vision_model": "gpt-6.1-terra",
+    "embed_model": "",
     "data_root": "../raw_data/",
     "sap_root": "../SAP/",
     "db_path": "data/quotes.db",
@@ -53,7 +53,12 @@ def load_config(path=None) -> dict:
     cfg["api_key"] = os.environ.get("QUOTES_API_KEY", "")
     log.debug("API 密钥%s", "已从环境变量读取" if cfg["api_key"] else "未设置（QUOTES_API_KEY）")
     cfg["base_url"] = os.environ.get(
-        "QUOTES_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1")
+        "QUOTES_BASE_URL", "https://aicoagents.openai.azure.com/openai/v1")
+    chat_extra = os.environ.get("QUOTES_CHAT_EXTRA_BODY", "").strip()
+    if chat_extra:
+        cfg["chat_extra_body"] = json.loads(chat_extra)
+    else:
+        cfg.setdefault("chat_extra_body", None)
     # 对话查询与 embedding 可各自指向一套端点（如本地模型服务）；未设置时与建库共用同一客户端。
     # 注意：向量索引与查询向量必须出自同一 embed_model，换模型后需清空 item_vectors 重建
     cfg["query_model"] = os.environ.get("QUOTES_QUERY_MODEL", "")

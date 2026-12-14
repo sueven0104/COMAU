@@ -34,7 +34,7 @@ CFG = load_config()
 setup_logging()
 logger.info("服务初始化：db=%s text=%s vision=%s embed=%s query=%s",
             CFG["db_path_abs"], CFG["text_model"], CFG["vision_model"],
-            CFG["embed_model"], CFG["query_model"] or CFG["text_model"])
+            CFG["embed_model"] or "无", CFG["query_model"] or CFG["text_model"])
 
 # 内存态：batch_id -> (lines, matches)，最多保留最近 20 个批次防内存无限增长
 MAX_BATCHES = 20

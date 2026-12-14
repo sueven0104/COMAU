@@ -549,7 +549,7 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
         route = "品类重查"
         applied = replace(scope)
         rows = _category_fallback(conn, client, question, cats, applied, privacy)
-    if not rows:
+    if not rows and getattr(client, "has_embed", True):
         _check_cancel(cancel_event)
         try:
             query = privacy.embedding_text(question) if privacy else question

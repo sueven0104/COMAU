@@ -1,7 +1,7 @@
 {
-  "text_model": "deepseek-v4.1-flash-1017",
-  "vision_model": "deepseek-v4.1-flash-1017",
-  "embed_model": "text-embedding-v3",
+  "text_model": "gpt-6.1-terra",
+  "vision_model": "gpt-6.1-terra",
+  "embed_model": "",
   "data_root": "../raw_data/",
   "sap_root": "../SAP/",
   "db_path": "data/quotes.db",

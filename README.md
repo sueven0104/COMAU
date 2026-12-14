@@ -205,10 +205,11 @@
 | `QUOTES_API_KEY` | 模型 API Key（必填） |
 | `QUOTES_BASE_URL` | 模型服务地址（可选） |
 | `QUOTES_TEXT_MODEL` / `QUOTES_VISION_MODEL` | 覆盖配置文件中的文本或视觉模型名 |
+| `QUOTES_CHAT_EXTRA_BODY` | 建库/默认模型附带的请求体 JSON（可选；Azure OpenAI 端点默认 `{"reasoning_effort":"none"}`） |
 | `QUOTES_REQUEST_TIMEOUT` | 单次模型请求超时秒数，默认 360 |
 | `QUOTES_QUERY_MODEL` / `QUOTES_QUERY_BASE_URL` / `QUOTES_QUERY_API_KEY` | 查询对话单独使用的模型与端点（可选，如本地 LM Studio；建库、清单匹配仍走上面的模型） |
-| `QUOTES_QUERY_EXTRA_BODY` | 查询对话附带的请求体 JSON（可选；qwen3.5 关闭思考填 `{"reasoning_effort":"none"}`） |
-| `QUOTES_EMBED_MODEL` / `QUOTES_EMBED_BASE_URL` / `QUOTES_EMBED_API_KEY` | 向量模型及其端点（可选，如本地 LM Studio）；索引构建与语义检索都用它，换模型需清空 `item_vectors` 重建 |
+| `QUOTES_QUERY_EXTRA_BODY` | 查询对话附带的请求体 JSON（可选；Azure 推理模型或本地 qwen3.5 关闭思考填 `{"reasoning_effort":"none"}`） |
+| `QUOTES_EMBED_MODEL` / `QUOTES_EMBED_BASE_URL` / `QUOTES_EMBED_API_KEY` | 向量模型及其端点（可选，如本地 LM Studio）；留空则跳过语义检索兜底；换模型需清空 `item_vectors` 重建 |
 | `QUOTES_LOG_LEVEL` | 日志级别，排查问题时设 `DEBUG`（可选） |
 | `QUOTES_LOG_FILE` | 额外日志文件路径（可选） |
 
@@ -216,7 +217,7 @@
 
 | 字段 | 说明 |
 |---|---|
-| `text_model` / `vision_model` / `embed_model` | 模型名 |
+| `text_model` / `vision_model` / `embed_model` | 模型名（`embed_model` 留空即跳过语义检索兜底） |
 | `data_root` | 报价源文件根目录 |
 | `sap_root` | SAP 采购订单导出文件根目录 |
 | `db_path` | 数据库位置 |

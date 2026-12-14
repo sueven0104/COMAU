@@ -29,16 +29,20 @@ def test_dotenv_fills_only_missing_vars(monkeypatch, tmp_path):
 def test_query_model_optional(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "load_dotenv", lambda: None)  # 隔离真实 .env
     for k in ("QUOTES_QUERY_MODEL", "QUOTES_QUERY_BASE_URL",
-              "QUOTES_QUERY_API_KEY", "QUOTES_QUERY_EXTRA_BODY"):
+              "QUOTES_QUERY_API_KEY", "QUOTES_QUERY_EXTRA_BODY",
+              "QUOTES_CHAT_EXTRA_BODY", "QUOTES_EMBED_MODEL"):
         monkeypatch.delenv(k, raising=False)
     cfg = config.load_config(tmp_path / "none.json")
-    assert cfg["query_model"] == "" and cfg["query_extra_body"] is None  # 未配置：查询与建库同客户端
+    assert cfg["query_model"] == "" and cfg["query_extra_body"] is None and cfg["chat_extra_body"] is None  # 未配置：查询与建库同客户端
     monkeypatch.setenv("QUOTES_QUERY_MODEL", "qwen3.5-9b-32k")
     monkeypatch.setenv("QUOTES_QUERY_BASE_URL", "http://localhost:11434/v1")
     monkeypatch.setenv("QUOTES_QUERY_API_KEY", "ollama")
     monkeypatch.setenv("QUOTES_QUERY_EXTRA_BODY", '{"reasoning_effort":"none"}')
+    monkeypatch.setenv("QUOTES_CHAT_EXTRA_BODY", '{"reasoning_effort":"low"}')
     cfg = config.load_config(tmp_path / "none.json")
     assert (cfg["query_model"], cfg["query_base_url"], cfg["query_api_key"]) == (
         "qwen3.5-9b-32k", "http://localhost:11434/v1", "ollama")
     assert cfg["query_extra_body"] == {"reasoning_effort": "none"}
+    assert cfg["chat_extra_body"] == {"reasoning_effort": "low"}
+    assert cfg["embed_model"] == ""
     assert cfg["text_model"] == config.DEFAULTS["text_model"]  # 建库模型不受影响
