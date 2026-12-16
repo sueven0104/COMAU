@@ -115,7 +115,7 @@ PRICE = re.compile('报价|价格|成交|比价|多少钱|最低价|最高价|�
 CONTACT = re.compile(r'联系|邮箱|邮件|电话|手机|通讯录|供应商信息|供应商资料|哪家公司|代理商|e-?mail|@|1[3-9]\d{9}', re.I)
 FILLER = re.compile(
     r'请问|麻烦|帮我|给我|查一下|查询|搜索|搜一下|找一下|提供|推荐|告诉我|列出|查找|一下|'
-    r'有哪些|有什么|有没有|哪些|哪家公司的?|哪几家|哪家|有几家|哪个公司|怎么|如何|是谁|是什么|是多少|'
+    r'还有哪些|还有哪几家|有哪些|有什么|有没有|哪些|哪家公司的?|哪几家|哪家|有几家|哪个公司|怎么|如何|是谁|是什么|是多少|'
     r'联系方式|联系人|联系信息|联系|电子邮箱|邮件地址|邮箱地址|邮件|邮箱|电话|手机号码|手机号|手机|'
     r'供应商|供应厂家|代理商|代理|通讯录|供应|公司名称|信息|资料|名单|清单|品牌|商品|厂家|他们|这家|那家|'
     r'e-?mail|能做|[请查搜找做的和与呢吗谁是有那，、？?。！!]', re.I)
@@ -153,6 +153,8 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
     if not terms and not company:
         result['answer'] = '请提供公司名称、联系人、品牌或商品。'
         return result
+    equipment = {} if named or '@' in q else supplier_search.equipment_patterns(terms)
+    related_products = set()
     groups = defaultdict(list)
     scores = {}
     current = None
@@ -171,12 +173,17 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
         if '代理' in q and row['agency_raw'] != '是':
             continue
         # 连写的品牌和商品也可以命中同一行。
-        searchable = fields + [fields[2]+fields[3], fields[0]+fields[1], norm(row['phone'])]
-        searchable.extend(a['address'].lower() for a in json.loads(row['emails_json']))
-        match = supplier_search.match(terms, searchable, fields[3], directory=True)
+        if equipment:
+            # 设备限定词不能由公司名中的“自动化”或联系人邮箱等满足。
+            searchable = fields[2:] + [fields[2]+fields[3]]
+        else:
+            searchable = fields + [fields[2]+fields[3], fields[0]+fields[1], norm(row['phone'])]
+            searchable.extend(a['address'].lower() for a in json.loads(row['emails_json']))
+        match = supplier_search.match(terms, searchable, fields[3], equipment, directory=True)
         if not match:
             continue
-        kind, _ = match
+        kind, hits = match
+        related_products.update(hit for term, hit in zip(terms, hits) if term in equipment and term != hit)
         score = (kind == 'direct', sum(t in fields for t in terms))
         scores[key] = max(scores.get(key, score), score)
         groups[key].append((kind, row))
@@ -188,7 +195,7 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
     result.update(matched_count=total, company_count=count)
     history = None
     if terms and not (company or named or '代理' in q or '@' in q or re.search(r'1[3-9]\d{9}', q)):
-        history = supplier_search.from_quotes(conn, terms, masked)
+        history = supplier_search.from_quotes(conn, terms, masked, equipment)
     if not total:
         result['answer'] = '通讯录未找到匹配的联系人。' if current else '尚未导入供应商通讯录。'
     else:
@@ -200,6 +207,9 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
     elif not total:
         result['answer'] += '请换用公司全称、品牌或商品。'
         return result
+    if related_products:
+        labels = '、'.join(sorted(related_products)[:3])
+        result['answer'] += f'通讯录按「{labels}」补充推荐，整套设备供货能力需确认。'
     if masked:
         result['answer'] += '已脱敏显示。' + ('关闭脱敏后可查看完整联系方式并复制。' if total else '')
     start = page * PAGE

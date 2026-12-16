@@ -204,3 +204,118 @@ def test_supplier_search_stream_and_masked_product_labels(supplier_search, monke
     assert json.loads(stream.split('event: done\ndata: ')[1]) == result
     assert result['history']['suppliers'][1]['products'] == ['拉铆枪']
     assert '内部项目' not in stream
+
+
+@pytest.fixture
+def equipment_directory(supplier_search):
+    conn = supplier_search
+    rows = [
+        ('甲厂', 'ABC', 'SEALING涂胶', '是'),
+        ('乙厂', 'ABC', '涂胶设备', ''),
+        ('丙厂', 'DEF', 'Sealing', '是'),
+        ('视觉厂', '', '涂胶视觉检测设备', ''),
+        ('改造厂', '', '涂胶设备利旧改造', ''),
+        ('维修厂', '', '涂胶系统维修', ''),
+        ('备件厂', '', '涂胶系统备件', ''),
+        ('涂胶公司', '涂胶', '电机', ''),
+        ('检测厂', '', 'Vision Sealing Check', ''),
+        ('丁厂', '', 'EXHAUSTING除尘', ''),
+        ('戊厂', '', '冷却设备', ''),
+        ('己厂', '', '滚床、滑台', ''),
+    ]
+    conn.executemany("""INSERT INTO supplier_contacts
+        (company_name, brand, product, agency_raw, row_no, contact_name, phone, emails_json,
+         raw_row_json, review_flags_json, source_key, source_file, content_hash, sheet_name, imported_at)
+        VALUES (?, ?, ?, ?, ?, '张工', '', '[]', '[]', '[]', 'test', 'test.xlsx', 'hash', 'DB', ?)""",
+        [(*row, i, db.now()) for i, row in enumerate(rows, 20)])
+    fid = conn.execute('SELECT id FROM source_files').fetchone()[0]
+    db.insert_quote_items(conn, fid, 'P', [
+        dict(supplier='整机厂', product_name='自动涂胶系统', brand='ABC'),
+        dict(supplier='其他厂', product_name='手动涂胶设备'),
+        dict(supplier='零件厂', product_name='涂胶系统管线包'),
+        dict(supplier='检测厂', product_name='涂胶检测系统'),
+        dict(supplier='备件厂', product_name='胶嘴', category='Sealing 涂胶'),
+    ])
+    return conn
+
+
+def test_directory_expands_product_even_with_exact_quote(equipment_directory):
+    result = contacts.lookup(equipment_directory, '做涂胶系统的供应商有哪些？')
+    assert result['company_count'] == 3
+    assert '涂胶' in result['answer']
+    assert {s['company'] for s in result['suppliers']} == {'甲厂', '乙厂', '丙厂'}
+    assert all(s['match_kind'] == 'related' for s in result['suppliers'])
+    assert result['history']['item_count'] == 1
+    assert result['history']['suppliers'][0]['company'] == '整机厂'
+    assert result['history']['suppliers'][0]['match_kind'] == 'direct'
+
+
+@pytest.mark.parametrize('question, companies', [
+    ('涂胶系统', {'甲厂', '乙厂', '丙厂'}),
+    ('涂胶系统的供应商还有哪些？', {'甲厂', '乙厂', '丙厂'}),
+    ('Sealing System供应商', {'甲厂', '乙厂', '丙厂'}),
+    ('SEALING系统供应商', {'甲厂', '乙厂', '丙厂'}),
+    ('ABC涂胶系统供应商', {'甲厂', '乙厂'}),
+    ('ABC 涂胶系统代理商怎么联系？', {'甲厂'}),
+    ('除尘系统供应商', {'丁厂'}),
+    ('冷却装置供应商', {'戊厂'}),
+    ('滚床设备供应商', {'己厂'}),
+    ('涂胶系统备件供应商', {'备件厂'}),
+])
+def test_equipment_names_preserve_scope(equipment_directory, question, companies):
+    result = contacts.lookup(equipment_directory, question)
+    assert result and {s['company'] for s in result['suppliers']} == companies
+    if '代理商' in question:
+        assert not result.get('history')
+
+
+def test_equipment_matches_across_sources_keep_priority(equipment_directory):
+    result = contacts.lookup(equipment_directory, '涂胶设备供应商')
+    assert [(s['company'], s['match_kind']) for s in result['suppliers']] == [
+        ('乙厂', 'direct'), ('甲厂', 'related'), ('丙厂', 'related')]
+    result = contacts.lookup(equipment_directory, '滚床设备供应商')
+    assert result['history']['suppliers'][0]['match_kind'] == 'related'
+    assert result['history']['suppliers'][0]['products'] == ['滚床']
+    assert contacts.lookup(equipment_directory, '涂胶系统各家供应商报价对比') is None
+    assert contacts.lookup(equipment_directory, '自动涂胶系统供应商')['company_count'] == 0
+
+
+def test_equipment_preserves_size_and_does_not_match_other_machines(equipment_directory):
+    conn = equipment_directory
+    fid = conn.execute('SELECT id FROM source_files').fetchone()[0]
+    db.insert_quote_items(conn, fid, 'P', [
+        dict(supplier='小容量厂', product_name='5加仑自动涂胶系统'),
+        dict(supplier='大容量厂', product_name='55加仑自动涂胶系统'),
+        dict(supplier='机器人厂', product_name='固定涂胶机器人'),
+        dict(supplier='监控厂', product_name='涂胶AI监控'),
+        dict(supplier='辅件厂', product_name='涂胶+视觉 双胶枪空包'),
+    ])
+    for query in ('5加仑自动涂胶系统', '5加仑的自动涂胶系统', '5 加仑自动涂胶系统', '自动涂胶系统 5加仑'):
+        sized = contacts.lookup(conn, query + '供应商')
+        assert [s['company'] for s in sized['history']['suppliers']] == ['小容量厂']
+    machine = contacts.lookup(conn, '涂胶机供应商')
+    assert {s['company'] for s in machine['history']['suppliers']} == {
+        '小容量厂', '大容量厂', '整机厂', '其他厂'}
+
+
+def test_equipment_qualifier_must_not_match_email(equipment_directory):
+    conn = equipment_directory
+    conn.execute("UPDATE supplier_contacts SET emails_json=? WHERE company_name='丙厂'",
+                 (json.dumps([dict(address='abc@example.com', copyable=True)]),))
+    result = contacts.lookup(conn, 'ABC 涂胶系统供应商')
+    assert {s['company'] for s in result['suppliers']} == {'甲厂', '乙厂'}
+
+
+def test_equipment_modifiers_and_accessory_categories(equipment_directory):
+    conn = equipment_directory
+    conn.execute("UPDATE supplier_contacts SET company_name='某自动化公司' WHERE company_name='乙厂'")
+    assert not contacts.lookup(conn, '自动 涂胶系统供应商')['matched_count']
+    fid = conn.execute('SELECT id FROM source_files').fetchone()[0]
+    db.insert_quote_items(conn, fid, 'P', [
+        dict(supplier='线缆厂', product_name='滚床', category='Cable 线缆'),
+        dict(supplier='管线厂', product_name='拧紧 单枪/双枪', category='Dressing 管线包'),
+        dict(supplier='软件厂', product_name='自动涂胶', category='Software'),
+    ])
+    assert contacts.lookup(conn, '滚床设备供应商')['history']['item_count'] == 1
+    assert not contacts.lookup(conn, '拧紧系统供应商').get('history')
+    assert '软件厂' not in {s['company'] for s in contacts.lookup(conn, '涂胶装置供应商')['history']['suppliers']}
