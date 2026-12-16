@@ -1036,9 +1036,9 @@ function createQuoteChat({
 // Contact fields are workbook text, never Markdown or HTML.
 function renderDirectory(t, get, ask, edit) {
   const data = t.meta;
-  get('.qi-step').textContent = '供应商通讯录 · 全部项目' + (data.masked ? ' · 已脱敏' : '');
+  get('.qi-step').textContent = '供应商搜索 · 全部项目' + (data.masked ? ' · 已脱敏' : '');
   get('.qi-question-text').textContent = t.draft;
-  const box = get('.qi-copy'), opts = get('.qi-options');
+  const box = get('.qi-copy'), opts = get('.qi-result > .qi-options');
   box.textContent = t.text || '正在查询…';
   opts.replaceChildren();
   const add = (parent, tag, text = '') => {
@@ -1052,6 +1052,12 @@ function renderDirectory(t, get, ask, edit) {
     b.type = 'button';
     b.onclick = run;
     return b;
+  }
+  function matchLabel(parent, kind) {
+    if (!kind) return;
+    const tag = add(parent, 'span', kind === 'related' ? '相关推荐' : '直接匹配');
+    tag.className = 'qi-match';
+    tag.classList.toggle('related', kind === 'related');
   }
   function copy(parent, label, value) {
     const b = action(parent, label, async () => {
@@ -1077,20 +1083,27 @@ function renderDirectory(t, get, ask, edit) {
     action(opts, '看联系方式', () => page(0));
     action(opts, '查历史报价', () => edit('历史报价'));
   }
+  if (data.suppliers.length) add(box, 'h3', '通讯录').className = 'qi-directory-title';
   data.suppliers.forEach((supplier, i) => {
     const card = add(box, 'details');
     card.className = 'qi-contact';
     card.open = !i && (data.company_count === 1 || /供应商|代理商|厂家/.test(t.draft));
-    add(card, 'summary', (supplier.company || '公司待核对') + '　' + supplier.contacts.length + ' 条');
+    const summary = add(card, 'summary', (supplier.company || '公司待核对') + '　' + supplier.contacts.length + ' 条');
+    matchLabel(summary, supplier.match_kind);
+    const first = supplier.contacts[0];
+    const preview = [first.brand, first.product].filter(Boolean).join(' · ');
+    if (preview) add(summary, 'span', preview).className = 'qi-contact-preview';
     const companyId = supplier.ref || supplier.company || '';
     if (data.company_count === 1 && data.suppliers.length === 1) t.company = companyId;
-    card.querySelector('summary').onclick = () => {
+    summary.onclick = () => {
       t.company = card.open ? '' : companyId;
     };
     const unique = new Map();
+    const mixed = supplier.contacts.some(c => c.match_kind !== supplier.match_kind);
     supplier.contacts.forEach(c => {
       const person = add(card, 'section');
       add(person, 'b', [c.name || '未登记姓名', c.phone].filter(Boolean).join('　'));
+      if (mixed) matchLabel(person, c.match_kind);
       add(person, 'div', [c.brand, c.product, c.agent ? '代理' : ''].filter(Boolean).join(' · '));
       c.emails.forEach(e => {
         const line = add(person, 'div');
@@ -1115,7 +1128,35 @@ function renderDirectory(t, get, ask, edit) {
     if (!data.masked && unique.size > 1 && supplier.company)
       copy(card, '复制本公司 ' + unique.size + ' 个邮箱', [...unique.values()].join('; '));
   });
-  if (data.page) action(opts, '上一页', () => page(data.page - 1));
-  if (data.more) action(opts, '下一页', () => page(data.page + 1));
+  if (data.page || data.more) {
+    const pager = add(box, 'div');
+    pager.className = 'qi-options';
+    if (data.page) action(pager, '上一页', () => page(data.page - 1));
+    if (data.more) action(pager, '下一页', () => page(data.page + 1));
+  }
+  const quotes = data.history?.suppliers;
+  if (quotes?.length) {
+    add(box, 'h3', '历史报价').className = 'qi-directory-title';
+    add(box, 'div', '以下供应商曾有匹配的报价记录，当前供货范围需核实。').className = 'qi-note';
+    const list = add(box, 'div');
+    list.className = 'qi-quote-suppliers';
+    let target = list;
+    quotes.forEach((supplier, i) => {
+      if (i === 5) {
+        target = add(list, 'details');
+        add(target, 'summary', '其余 ' + (quotes.length - i) + ' 家供应商');
+      }
+      const row = add(target, 'div');
+      row.className = 'qi-quote-supplier';
+      const name = add(row, 'b', supplier.company || '公司待核对');
+      const direct = supplier.direct_count;
+      const mixed = direct > 0 && direct < supplier.item_count;
+      if (!mixed) matchLabel(name, supplier.match_kind);
+      add(row, 'span', supplier.products.join('、'));
+      add(row, 'small', mixed
+        ? '直接匹配 ' + direct + ' 条 · 相关 ' + (supplier.item_count - direct) + ' 条'
+        : supplier.item_count + ' 条');
+    });
+  }
   action(opts, '修改问题', () => edit(t.draft));
 }

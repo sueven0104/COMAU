@@ -93,3 +93,114 @@ def test_masked_pagination_and_remarks(tmp_path, monkeypatch):
     follow = contacts.lookup(conn, '他们的邮箱呢？', company=ref, mode='directory')
     assert follow['matched_count'] == 1
     assert follow['suppliers'][0]['company'] == '示***'
+
+
+@pytest.fixture
+def supplier_search(tmp_path, monkeypatch):
+    monkeypatch.setattr(masking, '_enabled', False)
+    conn = db.connect(':memory:')
+    path = tmp_path / 'directory.xlsx'
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = 'DB'
+    sheet.append(contacts.FIELDS)
+    for company, brand, product, agent in [
+        ('示例一厂', 'BOLLHOFF', 'RIVET铆接', '是'),
+        ('示例二厂', 'BOLLHOFF', 'RIVET拉铆', ''),
+        ('示例三厂', 'TOX', '冲铆', ''),
+        ('示例四厂', 'ABC', '气动铆接枪', ''),
+        ('配件厂', 'ABC', '铆模检测', ''),
+        ('配件厂', 'ABC', '焊枪', ''),
+        ('配件厂', 'ABC', '铆接管线包', ''),
+        ('配件厂', 'ABC', '铆接枪支架', ''),
+    ]:
+        sheet.append(['赵工', 'zhao@example.com', None, company, agent, brand, product, None])
+    book.save(path)
+    contacts.load(conn, path, True)
+    fid = db.upsert_source_file(conn, dict(
+        path='内部报价.xlsx', content_hash='h', file_type='.xlsx', project_code='P',
+        email_subject=None, email_from=None, email_date=None, email_body=None, processed_at=db.now()))
+    db.insert_quote_items(conn, fid, 'P', [
+        dict(supplier=supplier, brand=brand, product_name=product, unit_price=123456.78)
+        for supplier, brand, product in [
+            ('历史甲厂', 'BOLLHOFF', '气动拉铆枪'),
+            ('历史甲厂', 'BOLLHOFF', '电动拉铆枪'),
+            ('历史乙厂', 'ABC', '铆接枪'),
+            ('历史丙厂', 'XYZ', '滚床'),
+            ('配件厂', 'ABC', '铆接管线包'),
+            ('维修厂', 'ABC', '拉铆枪维修服务'),
+            ('汇总厂', 'ABC', '拉铆枪合计'),
+            (None, 'ABC', '拉铆枪'),
+        ]
+    ])
+    yield conn
+    conn.close()
+
+
+def test_supplier_search_ranks_and_separates_sources(supplier_search):
+    result = contacts.lookup(supplier_search, '做铆接枪的供应商有哪些？')
+    assert result['matched_count'] == result['company_count'] == 4
+    assert result['suppliers'][0]['company'] == '示例四厂'
+    assert [s['match_kind'] for s in result['suppliers']] == ['direct'] + ['related'] * 3
+    assert {c['product']: c['match_kind'] for s in result['suppliers'] for c in s['contacts']} == {
+        '气动铆接枪': 'direct', 'RIVET铆接': 'related', 'RIVET拉铆': 'related', '冲铆': 'related'}
+    history = result['history']
+    assert (history['company_count'], history['item_count']) == (2, 3)
+    assert [(s['company'], s['match_kind'], s['item_count']) for s in history['suppliers']] == [
+        ('历史乙厂', 'direct', 1), ('历史甲厂', 'related', 2)]
+    assert contacts.lookup(supplier_search, '铆接枪各家供应商报价对比') is None
+
+
+def test_supplier_search_respects_brand_and_agency(supplier_search):
+    result = contacts.lookup(supplier_search, 'bollhoff 铆接枪供应商')
+    assert {s['company'] for s in result['suppliers']} == {'示例一厂', '示例二厂'}
+    assert [s['company'] for s in result['history']['suppliers']] == ['历史甲厂']
+    agency = contacts.lookup(supplier_search, '铆接枪代理商怎么联系？')
+    assert [s['company'] for s in agency['suppliers']] == ['示例一厂']
+    assert not agency.get('history', {}).get('suppliers')
+    assert contacts.lookup(supplier_search, 'BOLLHOFF铆接枪') == result
+    pneumatic = contacts.lookup(supplier_search, '气动铆接枪')
+    assert pneumatic['history']['item_count'] == 1
+    assert pneumatic['history']['suppliers'][0]['products'] == ['气动拉铆枪']
+    parts = contacts.lookup(supplier_search, '铆接枪支架供应商')
+    assert [s['company'] for s in parts['suppliers']] == ['配件厂']
+
+
+def test_supplier_search_without_contacts(supplier_search):
+    result = contacts.lookup(supplier_search, '做滚床的供应商有哪些？')
+    assert not result['matched_count'] and not result['suppliers']
+    assert [s['company'] for s in result['history']['suppliers']] == ['历史丙厂']
+
+
+def test_supplier_search_mixed_quote_matches(supplier_search):
+    supplier_search.execute("UPDATE quote_items SET supplier='历史甲厂' WHERE supplier='历史乙厂'")
+    history = contacts.lookup(supplier_search, '铆接枪')['history']
+    assert history['company_count'] == 1
+    supplier, = history['suppliers']
+    assert supplier['direct_count'] == 1 and supplier['item_count'] == 3
+    assert supplier['products'][0] == '铆接枪'
+
+
+@pytest.mark.parametrize('question', ['铆接枪', '铆枪供应商', '拉铆枪供应商', 'Rivet Gun', '铆接枪的供应商有哪几家？'])
+def test_supplier_search_masked_aliases(supplier_search, question, monkeypatch):
+    monkeypatch.setattr(masking, '_enabled', True)
+    result = contacts.lookup(supplier_search, question)
+    assert result['kind'] == 'supplier_contacts' and result['matched_count']
+    assert any(s['item_count'] == 2 for s in result['history']['suppliers'])
+    dumped = json.dumps(result, ensure_ascii=False)
+    for raw in ('历史甲厂', '历史乙厂', '示例一厂', '赵工', 'zhao@example.com', '内部报价.xlsx', '123456.78'):
+        assert raw not in dumped
+
+
+def test_supplier_search_stream_and_masked_product_labels(supplier_search, monkeypatch):
+    monkeypatch.setattr(masking, '_enabled', True)
+    monkeypatch.setattr(server, 'get_conn', lambda: supplier_search)
+    monkeypatch.setattr(server, 'get_query_llm', lambda: pytest.fail('unexpected model call'))
+    supplier_search.execute("UPDATE quote_items SET product_name='内部项目 气动拉铆枪' WHERE product_name='气动拉铆枪'")
+    client = TestClient(server.app)
+    query = dict(question='搜索铆接枪的供应商')
+    result = client.post('/api/chat', json=query).json()
+    stream = client.post('/api/chat/stream', json=query).text
+    assert json.loads(stream.split('event: done\ndata: ')[1]) == result
+    assert result['history']['suppliers'][1]['products'] == ['拉铆枪']
+    assert '内部项目' not in stream

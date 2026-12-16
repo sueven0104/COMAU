@@ -9,7 +9,7 @@ from pathlib import Path
 
 import openpyxl
 
-from . import db, masking
+from . import db, masking, supplier_search
 from .config import load_config
 
 FIELDS = '姓名 邮箱 电话 公司名称 是否代理 品牌 商品 备注'.split()
@@ -113,7 +113,12 @@ def load(conn, path, apply=False):
 
 PRICE = re.compile('报价|价格|成交|比价|多少钱|最低价|最高价|单价|订单|均价|采购价|净价')
 CONTACT = re.compile(r'联系|邮箱|邮件|电话|手机|通讯录|供应商信息|供应商资料|哪家公司|代理商|e-?mail|@|1[3-9]\d{9}', re.I)
-FILLER = re.compile(r'请问|麻烦|帮我|给我|查一下|查询|找一下|提供|告诉我|列出|查找|一下|有哪些|有什么|有没有|哪些|哪家公司的?|哪个公司|怎么|如何|是谁|是什么|是多少|联系方式|联系人|联系信息|联系|电子邮箱|邮件地址|邮箱地址|邮件|邮箱|电话|手机号码|手机号|手机|供应商|供应厂家|代理商|代理|通讯录|供应|公司名称|信息|资料|名单|清单|品牌|商品|厂家|他们|这家|那家|e-?mail|[请查找做的和与呢吗谁是有那，、？?。！!]', re.I)
+FILLER = re.compile(
+    r'请问|麻烦|帮我|给我|查一下|查询|搜索|搜一下|找一下|提供|推荐|告诉我|列出|查找|一下|'
+    r'有哪些|有什么|有没有|哪些|哪家公司的?|哪几家|哪家|有几家|哪个公司|怎么|如何|是谁|是什么|是多少|'
+    r'联系方式|联系人|联系信息|联系|电子邮箱|邮件地址|邮箱地址|邮件|邮箱|电话|手机号码|手机号|手机|'
+    r'供应商|供应厂家|代理商|代理|通讯录|供应|公司名称|信息|资料|名单|清单|品牌|商品|厂家|他们|这家|那家|'
+    r'e-?mail|能做|[请查搜找做的和与呢吗谁是有那，、？?。！!]', re.I)
 PAGE = 5
 
 
@@ -122,7 +127,9 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
     explicit = CONTACT.search(q)
     if PRICE.search(q) and not explicit and mode != 'directory':
         return None
-    directory = explicit or '供应商' in q or '厂家' in q or mode == 'directory'
+    terms = supplier_search.split_terms(FILLER.sub(' ', PRICE.sub(' ', q)))
+    directory = (explicit or '供应商' in q or '厂家' in q or mode == 'directory'
+                 or supplier_search.is_product_query(terms))
     if not directory and not conn.execute(
             'SELECT 1 FROM supplier_contacts WHERE lower(company_name)=? OR lower(contact_name)=? LIMIT 1',
             (q, q)).fetchone():
@@ -133,13 +140,13 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
     if not directory or (PRICE.search(q) and mode != 'directory'):
         result.update(answer='请选择查询内容。', choose=True)
         return result
-    terms = FILLER.sub(' ', PRICE.sub(' ', q)).split()
     # 优先保留完整企业名，避免把“和”“有”等名称中的字当成停用词。
     subject = re.sub(r'^(请问|帮我|查询|查一下|查)+', '', q)
     subject = re.sub(r'的?(联系人|联系方式|邮箱|电话|供应商信息)[?？]?$', '', subject)
-    if subject and conn.execute(
-            'SELECT 1 FROM supplier_contacts WHERE lower(company_name)=? OR lower(contact_name)=? LIMIT 1',
-            (subject, subject)).fetchone():
+    named = subject and conn.execute(
+        'SELECT 1 FROM supplier_contacts WHERE lower(company_name)=? OR lower(contact_name)=? LIMIT 1',
+        (subject, subject)).fetchone()
+    if named:
         terms = [subject]
     if EMAIL.fullmatch(q):
         terms = [q]
@@ -163,41 +170,54 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
                 continue
         if '代理' in q and row['agency_raw'] != '是':
             continue
-        searchable = fields + [norm(row['phone'])] + [
-            a['address'].lower() for a in json.loads(row['emails_json'])]
         # 连写的品牌和商品也可以命中同一行。
-        searchable.extend([fields[2]+fields[3], fields[0]+fields[1]])
-        if not all(any(t in f for f in searchable) for t in terms):
+        searchable = fields + [fields[2]+fields[3], fields[0]+fields[1], norm(row['phone'])]
+        searchable.extend(a['address'].lower() for a in json.loads(row['emails_json']))
+        match = supplier_search.match(terms, searchable, fields[3], directory=True)
+        if not match:
             continue
-        score = sum(t in fields for t in terms)
-        scores[key] = max(scores.get(key, 0), score)
-        groups[key].append(row)
+        kind, _ = match
+        score = (kind == 'direct', sum(t in fields for t in terms))
+        scores[key] = max(scores.get(key, score), score)
+        groups[key].append((kind, row))
     if version and version != current:
         result['answer'] = '通讯录已更新，请重新输入公司名称查询。'
         return result
     total = sum(map(len, groups.values()))
     count = sum(isinstance(k, str) for k in groups)
     result.update(matched_count=total, company_count=count)
+    history = None
+    if terms and not (company or named or '代理' in q or '@' in q or re.search(r'1[3-9]\d{9}', q)):
+        history = supplier_search.from_quotes(conn, terms, masked)
     if not total:
-        result['answer'] = '未找到联系人，请换用公司全称、品牌或商品。' if current else '尚未导入供应商通讯录。'
-        return result
-    start = page * PAGE
-    more = start+PAGE < len(groups)
-    if masked:
-        result.update(masked=True, more=more,
-                      answer=f'找到 {count} 家公司，共 {total} 条记录（已脱敏显示，关闭脱敏后可查看完整联系方式并复制）。')
+        result['answer'] = '通讯录未找到匹配的联系人。' if current else '尚未导入供应商通讯录。'
     else:
-        result.update(answer=f'找到 {count} 家公司，共 {total} 条记录。', version=current, more=more)
-    for key in sorted(groups, key=lambda k: -scores[k])[start:start+PAGE]:
+        related = '相关' if not any(score[0] for score in scores.values()) else ''
+        result['answer'] = f'通讯录找到 {count} 家{related}公司，共 {total} 条记录。'
+    if history and history['company_count']:
+        result['history'] = history
+        result['answer'] += f"历史报价匹配 {history['company_count']} 家供应商，共 {history['item_count']} 条明细。"
+    elif not total:
+        result['answer'] += '请换用公司全称、品牌或商品。'
+        return result
+    if masked:
+        result['answer'] += '已脱敏显示。' + ('关闭脱敏后可查看完整联系方式并复制。' if total else '')
+    start = page * PAGE
+    result['more'] = start+PAGE < len(groups)
+    if not masked:
+        result['version'] = current
+    for key in sorted(groups, key=scores.get, reverse=True)[start:start+PAGE]:
         people = {}
-        for r in groups[key]:
+        rows = sorted(groups[key], key=lambda pair: pair[0] != 'direct')
+        for kind, r in rows:
             identity = tuple(r)[:-2]
             if identity not in people:
-                people[identity] = dict(name=r['contact_name'], phone=r['phone'], brand=r['brand'],
+                people[identity] = dict(match_kind=kind, name=r['contact_name'], phone=r['phone'], brand=r['brand'],
                     product=r['product'], agent=r['agency_raw']=='是', remarks=r['remarks'],
                     flags=json.loads(r['review_flags_json']), emails=json.loads(r['emails_json']), rows=[])
             people[identity]['rows'].append(r['row_no'])
-        name = groups[key][0]['company_name']
+        group_kind, first = rows[0]
+        name = first['company_name']
         contacts = list(people.values())
         if masked:
             contacts = [dict(c, name=masking.mask_supplier(c['name']), phone=masking.mask_phone(c['phone']),
@@ -205,9 +225,9 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
                                                  for e in c['emails']]) for c in contacts]
             company = masking.mask_supplier(name) if '@' not in name else ''
             ref = masking.company_ref(name) if company else ''
-            result['suppliers'].append(dict(company=company, ref=ref, contacts=contacts))
+            result['suppliers'].append(dict(company=company, ref=ref, contacts=contacts, match_kind=group_kind))
         else:
-            result['suppliers'].append(dict(company=name if '@' not in name else '', contacts=contacts))
+            result['suppliers'].append(dict(company=name if '@' not in name else '', contacts=contacts, match_kind=group_kind))
     return result
 
 
