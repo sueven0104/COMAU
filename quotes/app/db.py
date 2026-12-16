@@ -41,6 +41,14 @@ CREATE INDEX IF NOT EXISTS idx_items_quote_date ON quote_items(quote_date DESC, 
 CREATE TABLE IF NOT EXISTS suppliers(
   name TEXT PRIMARY KEY, aliases TEXT NOT NULL DEFAULT '[]', brands TEXT NOT NULL DEFAULT '[]'
 );
+CREATE TABLE IF NOT EXISTS supplier_contacts(
+  id INTEGER PRIMARY KEY, company_name TEXT, contact_name TEXT, phone TEXT,
+  email_raw TEXT, emails_json TEXT NOT NULL, agency_raw TEXT, brand TEXT,
+  product TEXT, remarks TEXT, raw_row_json TEXT NOT NULL, review_flags_json TEXT NOT NULL,
+  source_key TEXT NOT NULL, source_file TEXT NOT NULL, content_hash TEXT NOT NULL,
+  sheet_name TEXT NOT NULL, row_no INTEGER NOT NULL, imported_at TEXT NOT NULL,
+  UNIQUE(source_key, sheet_name, row_no)
+);
 CREATE TABLE IF NOT EXISTS item_vectors(
   item_id INTEGER PRIMARY KEY REFERENCES quote_items(id) ON DELETE CASCADE,
   text TEXT NOT NULL,

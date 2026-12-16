@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import db, masking
+from .. import db, masking, contacts
 from ..config import load_config
 from ..ingestion.llm_client import LLMClient, LLMError, SplitLLMClient
 from ..logsetup import setup_logging
@@ -84,9 +84,20 @@ def get_query_llm():
 
 class ChatIn(BaseModel):
     question: str
+    original: str = ''
+    directory_page: int = 0
+    directory_company: str = ''
+    directory_version: str = ''
+    mode: Literal["", "directory"] = ""
     project: str | None = None
     category: str | None = None
     status: Literal["成交价"] | None = None
+
+
+def _directory(body):
+    return contacts.lookup(get_conn(), body.original.strip() or body.question,
+                           max(0, body.directory_page), body.directory_company,
+                           body.directory_version, body.mode)
 
 
 def _public_result(result):
@@ -121,6 +132,9 @@ def api_chat(body: ChatIn):
         raise HTTPException(400, "问题不能为空")
     t0 = time.perf_counter()
     try:
+        directory = _directory(body)
+        if directory is not None:
+            return directory
         out = _public_result(chat_mod.answer_question(
             get_conn(), get_query_llm(), body.question, project=body.project,
             category=body.category, status=body.status))
@@ -148,6 +162,11 @@ def api_chat_stream(body: ChatIn):
 
     def worker():
         try:
+            directory = _directory(body)
+            if directory is not None:
+                events.put(("meta", {k: directory[k] for k in ("kind", "matched_count", "masked")}))
+                events.put(("done", directory))
+                return
             out = chat_mod.answer_question(
                 get_conn(), get_query_llm(), body.question,
                 project=body.project, category=body.category, status=body.status,

@@ -591,6 +591,14 @@ function createQuoteChat({
     if (current !== t) return;
     const data = t.meta,
       cites = data?.citations || [];
+    if (data?.kind === 'supplier_contacts' && !t.error) {
+      if (busy) return;
+      return renderDirectory(t, get, ask, value => {
+        draft(value);
+        input.focus();
+        if (value === '历史报价') input.setSelectionRange(0, 0);
+      });
+    }
     showSelection(data);
     const state =
       t.error || (busy ? (t.text ? '正在回答' : data ? '正在整理答案' : '正在检索') : '回答完成');
@@ -740,7 +748,7 @@ function createQuoteChat({
       excerpt.textContent = '原表暂不可用 · 记录摘要';
     }
   }
-  async function ask(text, filters = scope, display, subject) {
+  async function ask(text, filters = scope, display, subject, extra = {}) {
     if (busy) return;
     const q = text.trim();
     if (!q) {
@@ -766,7 +774,7 @@ function createQuoteChat({
     let frame;
     try {
       await streamChat(
-        { question, ...filters },
+        { question, original: q, ...filters, ...extra },
         {
           onMeta(data) {
             t.meta = data;
@@ -819,7 +827,10 @@ function createQuoteChat({
       return;
     }
     const q = input.value.trim();
-    if (current && /^(那|只看|再看|换成|改成|还有|这款|它|最低呢|成交价呢|价格区间呢)/.test(q)) {
+    if (current?.meta?.kind === 'supplier_contacts' && /^(那)?(他们|这家|它)?的?(邮箱|电话|联系人|联系方式)(呢|是多少)?[?？]?$/.test(q))
+      return ask(q, scope, null, null, { mode: 'directory', directory_company: current.company || '',
+        directory_version: current.meta.version || '' });
+    if (current && current.meta?.kind !== 'supplier_contacts' && !/邮箱|联系|电话/.test(q) && /^(那|只看|再看|换成|改成|还有|这款|它|最低呢|成交价呢|价格区间呢)/.test(q)) {
       draft('原问题「' + current.subject + '」，继续问：' + q);
       input.focus();
       return;
@@ -1016,4 +1027,88 @@ function createQuoteChat({
       masked = on;
     },
   };
+}
+
+// Contact fields are workbook text, never Markdown or HTML.
+function renderDirectory(t, get, ask, edit) {
+  const data = t.meta;
+  get('.qi-step').textContent = '供应商通讯录 · 全部项目';
+  get('.qi-question-text').textContent = t.draft;
+  const box = get('.qi-copy'), opts = get('.qi-options');
+  box.textContent = t.text || '正在查询…';
+  opts.replaceChildren();
+  const add = (parent, tag, text = '') => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    parent.append(el);
+    return el;
+  };
+  function action(parent, label, run) {
+    const b = add(parent, 'button', label);
+    b.type = 'button';
+    b.onclick = run;
+    return b;
+  }
+  function copy(parent, label, value) {
+    const b = action(parent, label, async () => {
+      try {
+        await navigator.clipboard.writeText(value);
+        b.textContent = '已复制';
+        setTimeout(() => b.textContent = label, 1500);
+      } catch {
+        const field = b.nextElementSibling?.matches('input') ? b.nextElementSibling : add(parent, 'input');
+        b.after(field);
+        field.readOnly = true;
+        field.value = value;
+        field.focus();
+        field.select();
+        b.textContent = '请手动复制';
+      }
+    });
+    b.setAttribute('aria-live', 'polite');
+  }
+  const page = n => ask(t.draft, t.filters, null, null,
+    { mode: 'directory', directory_page: n, directory_version: data.version || '' });
+  if (data.choose) {
+    action(opts, '看联系方式', () => page(0));
+    action(opts, '查历史报价', () => edit('历史报价'));
+  }
+  data.suppliers.forEach((supplier, i) => {
+    const card = add(box, 'details');
+    card.className = 'qi-contact';
+    card.open = !i && (data.company_count === 1 || /供应商|代理商|厂家/.test(t.draft));
+    add(card, 'summary', (supplier.company || '公司待核对') + '　' + supplier.contacts.length + ' 条');
+    if (data.company_count === 1 && data.suppliers.length === 1) t.company = supplier.company;
+    card.querySelector('summary').onclick = () => {
+      t.company = card.open ? '' : supplier.company;
+    };
+    const unique = new Map();
+    supplier.contacts.forEach(c => {
+      const person = add(card, 'section');
+      add(person, 'b', [c.name || '未登记姓名', c.phone].filter(Boolean).join('　'));
+      add(person, 'div', [c.brand, c.product, c.agent ? '代理' : ''].filter(Boolean).join(' · '));
+      c.emails.forEach(e => {
+        const line = add(person, 'div');
+        line.className = 'qi-email';
+        add(line, 'span', e.address);
+        if (e.copyable) {
+          unique.set(e.address.toLowerCase(), e.address);
+          copy(line, '复制', e.address);
+        } else add(line, 'small', '需核对');
+        if (e.shared) add(line, 'small', '其他公司也登记了此邮箱');
+      });
+      if (c.flags.length) add(person, 'div', c.flags.join(' · '));
+      if (c.remarks) {
+        const remarks = add(person, 'details');
+        add(remarks, 'summary', '查看备注');
+        add(remarks, 'div', c.remarks);
+      }
+      add(person, 'small', 'DB 第 ' + c.rows.join('、') + ' 行');
+    });
+    if (unique.size > 1 && supplier.company)
+      copy(card, '复制本公司 ' + unique.size + ' 个邮箱', [...unique.values()].join('; '));
+  });
+  if (data.page) action(opts, '上一页', () => page(data.page - 1));
+  if (data.more) action(opts, '下一页', () => page(data.page + 1));
+  action(opts, '修改问题', () => edit(t.draft));
 }
