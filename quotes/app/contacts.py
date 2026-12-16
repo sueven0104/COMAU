@@ -127,8 +127,9 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
             'SELECT 1 FROM supplier_contacts WHERE lower(company_name)=? OR lower(contact_name)=? LIMIT 1',
             (q, q)).fetchone():
         return None
+    masked = masking.is_enabled()
     result = dict(kind='supplier_contacts', answer='', matched_count=0, suppliers=[],
-                  masked=masking.is_enabled(), page=page)
+                  masked=masked, page=page)
     if not directory or (PRICE.search(q) and mode != 'directory'):
         result.update(answer='请选择查询内容。', choose=True)
         return result
@@ -154,8 +155,12 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
         current = row['content_hash']
         fields = [norm(row[k]) for k in ('company_name', 'contact_name', 'brand', 'product')]
         key = fields[0] or ('unknown', row['row_no'])
-        if company and key != norm(company):
-            continue
+        if company:
+            if masked:
+                if masking.company_ref(row['company_name']) != company:
+                    continue
+            elif key != norm(company):
+                continue
         if '代理' in q and row['agency_raw'] != '是':
             continue
         searchable = fields + [norm(row['phone'])] + [
@@ -176,12 +181,13 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
     if not total:
         result['answer'] = '未找到联系人，请换用公司全称、品牌或商品。' if current else '尚未导入供应商通讯录。'
         return result
-    if result['masked'] or masking.is_enabled():
-        result.update(masked=True, answer=f'匹配 {total} 条。已脱敏，请在数据管理中关闭脱敏后重新查询。')
-        return result
     start = page * PAGE
-    result.update(answer=f'找到 {count} 家公司，共 {total} 条记录。', version=current,
-                  more=start+PAGE < len(groups))
+    more = start+PAGE < len(groups)
+    if masked:
+        result.update(masked=True, more=more,
+                      answer=f'找到 {count} 家公司，共 {total} 条记录（已脱敏显示，关闭脱敏后可查看完整联系方式并复制）。')
+    else:
+        result.update(answer=f'找到 {count} 家公司，共 {total} 条记录。', version=current, more=more)
     for key in sorted(groups, key=lambda k: -scores[k])[start:start+PAGE]:
         people = {}
         for r in groups[key]:
@@ -192,7 +198,16 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
                     flags=json.loads(r['review_flags_json']), emails=json.loads(r['emails_json']), rows=[])
             people[identity]['rows'].append(r['row_no'])
         name = groups[key][0]['company_name']
-        result['suppliers'].append(dict(company=name if '@' not in name else '', contacts=list(people.values())))
+        contacts = list(people.values())
+        if masked:
+            contacts = [dict(c, name=masking.mask_supplier(c['name']), phone=masking.mask_phone(c['phone']),
+                             remarks='', emails=[dict(e, address=masking.mask_email(e['address']), copyable=False)
+                                                 for e in c['emails']]) for c in contacts]
+            company = masking.mask_supplier(name) if '@' not in name else ''
+            ref = masking.company_ref(name) if company else ''
+            result['suppliers'].append(dict(company=company, ref=ref, contacts=contacts))
+        else:
+            result['suppliers'].append(dict(company=name if '@' not in name else '', contacts=contacts))
     return result
 
 

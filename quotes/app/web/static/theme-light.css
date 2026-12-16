@@ -834,3 +834,16 @@ html[data-theme="light"] .qi-surface .qi-overview .qi-link {
     background: rgba(255, 255, 255, .74);
   }
 }
+
+/* 首页快捷搜供应商 */
+html[data-theme="light"] .qi-surface .qi-quick-title strong { color: #14192c; }
+html[data-theme="light"] .qi-surface .qi-quick button {
+  border-color: rgba(55, 75, 140, .18);
+  background: rgba(255, 255, 255, .74);
+  color: #2c3855;
+}
+html[data-theme="light"] .qi-surface .qi-quick button:hover {
+  border-color: rgba(79, 70, 229, .50);
+  background: rgba(79, 70, 229, .12);
+  color: #2e2994;
+}

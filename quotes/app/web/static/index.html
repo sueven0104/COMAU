@@ -85,7 +85,7 @@ try {
      <div class="qi-tech"><span><i data-lucide="sparkles"></i>AI 智能解析</span><span>RAG · 溯源可查 · 本地知识库</span></div>
      <div class="qi-art" aria-hidden="true"><canvas></canvas><div class="qi-gem"><span class="mark" aria-hidden="true"></span></div></div>
      <h2>今天想查什么？</h2>
-     <p>查报价、比成交价，或问「做滚床的供应商有哪些？」查联系人和邮箱。</p>
+     <p>查报价、比成交价，或直接输入公司、联系人、品牌、商品，也可点下方快捷词搜供应商。</p>
     </div>
     <div class="qiref-response"></div>
 
@@ -158,6 +158,12 @@ try {
      <span class="qi-yearly"><span>年度分布</span><span class="qi-mini"></span><i data-lucide="chevron-right"></i></span>
     </button>
     <section class="qi-suggest" aria-label="示例问题">
+     <div class="qi-quick" role="group" aria-label="快捷搜供应商">
+      <span class="qi-quick-title"><i data-lucide="users"></i><strong>快捷搜供应商</strong></span>
+      <button type="button" data-quick-supplier="做滚床的供应商有哪些？">做滚床的供应商有哪些？</button>
+      <button type="button" data-quick-supplier="滚床的联系人和邮箱">滚床的联系人和邮箱</button>
+      <button type="button" data-quick-supplier="涂胶代理商怎么联系？">涂胶代理商怎么联系？</button>
+     </div>
      <div class="qi-between qi-asktips">
       <button class="qi-tip" data-act="tips"><strong>三步问清楚</strong><span>选项目与品类</span><i data-lucide="chevron-right"></i><span>问价格</span><i data-lucide="chevron-right"></i><span>查来源</span></button>
       <button data-act="recent" class="qi-link" hidden>返回上次回答<i data-lucide="arrow-right"></i></button>
@@ -381,6 +387,7 @@ try {
       <p><strong>区分采购对象</strong>　问「机器人多少钱」默认查本体。调试费和整包价请分别问「机器人现场调试多少钱」「机器人含调试多少钱」。查服务时可取消品类限制。</p>
       <p><strong>筛选与排序</strong>　展开回答上方的同名栏目，查看检索条件、排序依据、排除原因和整包示例。最多取 24 条候选，回答最多引用 8 条。「仅统计已核对样本」表示价格只代表复核后保留的记录。</p>
       <p><strong>核对报价</strong>　点「只看成交价」可沿用项目和品类追问。点击可选金额或来源查看凭证。脱敏时金额已缩放，原件隐藏。</p>
+      <p><strong>查供应商联系人</strong>　首页「快捷搜供应商」提供示例快捷词，也可在对话输入框直接输入公司、联系人、品牌或商品查询通讯录，不受项目和品类筛选影响。开启脱敏时只显示脱敏后的联系方式，关闭脱敏后可查看并复制邮箱。</p>
     </section>
 
     <section class="guide">

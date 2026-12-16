@@ -837,6 +837,9 @@ function createQuoteChat({
     }
     ask(q, current ? {} : scope);
   }
+  function quickSupplier(text) {
+    ask(text, { ...scope }, null, null, { mode: 'directory' });
+  }
   input.addEventListener('input', () => {
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, 120) + 'px';
@@ -888,6 +891,7 @@ function createQuoteChat({
       const ex = examples[d.example];
       return ask(ex.q, ex.filters);
     }
+    if (d.quickSupplier != null) return quickSupplier(d.quickSupplier);
     if (d.follow != null) return follow(+d.follow);
     if (d.turn != null) {
       close();
@@ -1032,7 +1036,7 @@ function createQuoteChat({
 // Contact fields are workbook text, never Markdown or HTML.
 function renderDirectory(t, get, ask, edit) {
   const data = t.meta;
-  get('.qi-step').textContent = '供应商通讯录 · 全部项目';
+  get('.qi-step').textContent = '供应商通讯录 · 全部项目' + (data.masked ? ' · 已脱敏' : '');
   get('.qi-question-text').textContent = t.draft;
   const box = get('.qi-copy'), opts = get('.qi-options');
   box.textContent = t.text || '正在查询…';
@@ -1078,9 +1082,10 @@ function renderDirectory(t, get, ask, edit) {
     card.className = 'qi-contact';
     card.open = !i && (data.company_count === 1 || /供应商|代理商|厂家/.test(t.draft));
     add(card, 'summary', (supplier.company || '公司待核对') + '　' + supplier.contacts.length + ' 条');
-    if (data.company_count === 1 && data.suppliers.length === 1) t.company = supplier.company;
+    const companyId = supplier.ref || supplier.company || '';
+    if (data.company_count === 1 && data.suppliers.length === 1) t.company = companyId;
     card.querySelector('summary').onclick = () => {
-      t.company = card.open ? '' : supplier.company;
+      t.company = card.open ? '' : companyId;
     };
     const unique = new Map();
     supplier.contacts.forEach(c => {
@@ -1091,10 +1096,12 @@ function renderDirectory(t, get, ask, edit) {
         const line = add(person, 'div');
         line.className = 'qi-email';
         add(line, 'span', e.address);
-        if (e.copyable) {
-          unique.set(e.address.toLowerCase(), e.address);
-          copy(line, '复制', e.address);
-        } else add(line, 'small', '需核对');
+        if (!data.masked) {
+          if (e.copyable) {
+            unique.set(e.address.toLowerCase(), e.address);
+            copy(line, '复制', e.address);
+          } else add(line, 'small', '需核对');
+        }
         if (e.shared) add(line, 'small', '其他公司也登记了此邮箱');
       });
       if (c.flags.length) add(person, 'div', c.flags.join(' · '));
@@ -1105,7 +1112,7 @@ function renderDirectory(t, get, ask, edit) {
       }
       add(person, 'small', 'DB 第 ' + c.rows.join('、') + ' 行');
     });
-    if (unique.size > 1 && supplier.company)
+    if (!data.masked && unique.size > 1 && supplier.company)
       copy(card, '复制本公司 ' + unique.size + ' 个邮箱', [...unique.values()].join('; '));
   });
   if (data.page) action(opts, '上一页', () => page(data.page - 1));

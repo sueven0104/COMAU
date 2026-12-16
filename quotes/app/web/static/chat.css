@@ -774,3 +774,14 @@ body:has(.qi-dialog[open]){overflow:hidden}
 .qi-surface .qi-contact button{border:1px solid #91a3de80;border-radius:9px;background:#829afa24;padding:4px 12px;font-size:.9em;color:inherit;min-height:34px}
 .qi-surface .qi-contact button:hover{background:#829afa45}
 .qi-surface .qi-contact input{width:100%;padding:6px}
+
+/* 首页快捷搜供应商 */
+.qi-surface .qi-quick{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:6px;font-size:max(12px,.84em);color:var(--faint)}
+.qi-surface .qi-quick-title{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.qi-surface .qi-quick-title svg{color:#85dbe7}
+.qi-surface .qi-quick-title strong{color:var(--ink)}
+.qi-surface .qi-quick button{padding:3px 9px;border:1px solid #a6bdf42e;background:#b2c5ff08;color:#d5def2;border-radius:8px;font-size:inherit;line-height:1.45}
+.qi-surface .qi-quick button:hover{border-color:#a9b8ff75;background:var(--hot)}
+@container(max-width:690px){
+ .qi-surface .qi-quick{gap:5px;margin-bottom:4px}
+}

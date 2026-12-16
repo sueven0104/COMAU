@@ -34,7 +34,22 @@ def test_directory(tmp_path, monkeypatch):
         assert json.loads(stream.split('event: done\ndata: ')[1]) == result
         assert result['matched_count'] == 2
         if masked:
-            assert '@' not in stream and '示例公司' not in stream
+            assert result['masked'] is True
+            assert '示例公司' not in stream and '陈工' not in stream
+            assert 'a@example.com' not in stream and 'b@example.com' not in stream
+            card = result['suppliers'][0]
+            assert card['company'] == '示***' and card['ref']
+            people = card['contacts']
+            assert len(people) == 1
+            assert people[0]['name'] == '陈*'
+            assert people[0]['phone'] == '***'
+            assert [e['address'] for e in people[0]['emails']] == ['a*@e***.com', 'b*@e***.com']
+            assert all(not e['copyable'] for e in people[0]['emails'])
+            follow = client.post('/api/chat', json=dict(
+                question='他们的邮箱呢？', original='他们的邮箱呢？',
+                mode='directory', directory_company=card['ref'])).json()
+            assert follow['matched_count'] == 3
+            assert follow['suppliers'][0]['company'] == '示***'
         else:
             people = result['suppliers'][0]['contacts']
             assert len(people) == 1
@@ -47,3 +62,34 @@ def test_directory(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         contacts.load(conn, path, True)
     assert conn.execute('select count(*) from supplier_contacts').fetchone()[0] == 3
+
+
+def test_masked_pagination_and_remarks(tmp_path, monkeypatch):
+    conn = db.connect(':memory:')
+    path = tmp_path / 'contacts.xlsx'
+    book = openpyxl.Workbook()
+    s = book.active
+    s.title = 'DB'
+    s.append('姓名 邮箱 电话 公司名称 是否代理 品牌 商品 品牌商品 备注'.split())
+    for i in range(6):
+        s.append([f'联系人{i}', f'user{i}@example.com', f'1380013800{i}', f'示例公司{i}',
+                  None, '品牌', '滚床', None, f'备注内部{i}'])
+    book.save(path)
+    contacts.load(conn, path, True)
+    monkeypatch.setattr(masking, '_enabled', True)
+    first = contacts.lookup(conn, '做滚床的供应商有哪些？')
+    second = contacts.lookup(conn, '做滚床的供应商有哪些？', page=1)
+    assert first['more'] and not second['more']
+    assert len(first['suppliers']) == 5 and len(second['suppliers']) == 1
+    assert first['company_count'] == 6 and first['matched_count'] == 6
+    contact = first['suppliers'][0]['contacts'][0]
+    assert contact['remarks'] == ''
+    assert contact['phone'] == '138******00'
+    assert contact['emails'][0]['address'] == 'u***@e***.com'
+    dumped = json.dumps(first, ensure_ascii=False)
+    for raw in ('示例公司', '联系人0', 'user0@example.com', '13800138000', '备注内部'):
+        assert raw not in dumped
+    ref = first['suppliers'][0]['ref']
+    follow = contacts.lookup(conn, '他们的邮箱呢？', company=ref, mode='directory')
+    assert follow['matched_count'] == 1
+    assert follow['suppliers'][0]['company'] == '示***'

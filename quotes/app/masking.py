@@ -3,6 +3,7 @@
 默认开启（重启服务后随机系数重新抽取），可在「数据管理」页关闭。
 开启期间所有价格统一乘该系数，保证同一次演示内的数字自洽。
 """
+import hashlib
 import logging
 import random
 import re
@@ -57,6 +58,46 @@ def mask_supplier(name):
     if len(s) <= SUPPLIER_KEEP:
         return s + "*"
     return s[:SUPPLIER_KEEP] + "*" * min(len(s) - SUPPLIER_KEEP, 3)
+
+
+def mask_phone(value):
+    """保留前 3 位和后 2 位数字，中间打星号，分隔符保持原样。"""
+    if not _enabled or not value:
+        return value
+    s = str(value).strip()
+    digits = [i for i, ch in enumerate(s) if ch.isdigit()]
+    if len(digits) <= 5:
+        return "".join("*" if ch.isdigit() else ch for ch in s)
+    keep = set(digits[:3]) | set(digits[-2:])
+    return "".join(ch if i in keep or not ch.isdigit() else "*" for i, ch in enumerate(s))
+
+
+def mask_email(value):
+    """本地部分和域名各段保留首字符：chen@example.com → c***@e***.com。"""
+    if not _enabled or not value:
+        return value
+    s = str(value).strip()
+    if "@" not in s:
+        return mask_supplier(s)
+
+    def part(x):
+        if not x:
+            return x
+        return x[0] + "*" * min(max(len(x) - 1, 1), 3)
+
+    local, _, domain = s.rpartition("@")
+    labels = domain.split(".")
+    masked_domain = ".".join([part(l) for l in labels[:-1]] + [labels[-1]]) if len(labels) > 1 else part(domain)
+    return part(local) + "@" + masked_domain
+
+
+_ref_salt = secrets.token_hex(8)
+
+
+def company_ref(name):
+    """脱敏结果里引用一家公司的稳定短标识，进程内有效。"""
+    normalized = " ".join(str(name or "").casefold().split())
+    return hashlib.sha256((_ref_salt + normalized).encode()).hexdigest()[:10]
 
 
 def mask_basis(text):
