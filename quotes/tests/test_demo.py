@@ -31,7 +31,9 @@ def bundle(tmp_path_factory):
 
 @pytest.fixture
 def client(bundle, monkeypatch):
-    cfg = bundle.configure(dict(server.CFG, db_path_abs=Path("forbidden"), embed_model="other"))
+    cfg = bundle.configure(dict(
+        server.CFG, db_path_abs=Path("forbidden"),
+        embed_model="other", embed_base_url="http://localhost:1234/v1", embed_api_key="lm-studio"))
     monkeypatch.setattr(server, "CFG", cfg)
     monkeypatch.setattr(server, "MODE", "demo")
     monkeypatch.setattr(server, "DEMO", bundle)
@@ -55,7 +57,10 @@ def test_read_only_bundle_and_counts(bundle, client):
         assert conn.execute("SELECT COUNT(DISTINCT price_status) FROM quote_items").fetchone()[0] == 5
         assert conn.execute("SELECT COUNT(*) FROM sap_po_items WHERE abs(net_price*po_qty-order_value)>.001").fetchone()[0] == 0
     assert server.CFG["db_path_abs"] == bundle.database
-    assert not server.CFG["embed_model"]
+    assert server.CFG["embed_model"] == "other"
+    assert server.CFG["embed_base_url"] == "http://localhost:1234/v1"
+    assert server.CFG["embed_api_key"] == "lm-studio"
+    assert not server.CFG["query_model"]
     assert client.get("/api/environment").json()["mode"] == "demo"
     for path in ("/", "/static/index.html"):
         assert 'data-demo="true"' in client.get(path).text
@@ -223,3 +228,22 @@ def test_ports_cannot_cross_or_reset_running_service(monkeypatch):
     with pytest.raises(RuntimeError):
         launcher.launch("reset")
     assert opened == ["demo"]
+
+
+def test_demo_reseal_after_vector_prebuild(tmp_path, monkeypatch):
+    monkeypatch.setattr(demo, "HOME", tmp_path / "demo")
+    monkeypatch.setattr("app.ingestion.llm_client.LLMClient.__init__",
+                       lambda *a, **k: pytest.fail("生成路演数据不应初始化模型"))
+    sealed_orig = demo.rebuild()
+    conn = db.connect(sealed_orig.database)
+    try:
+        with conn:
+            conn.execute(
+                "INSERT INTO item_vectors(item_id, text, vector) VALUES(1, 't', '[1.0, 0.0]')")
+        conn.execute("PRAGMA journal_mode=DELETE")
+    finally:
+        conn.close()
+    resealed = demo.reseal(sealed_orig)
+    assert resealed.database == demo.current().database
+    with closing(resealed.connect()) as ro_conn:
+        assert ro_conn.execute("SELECT COUNT(*) FROM item_vectors").fetchone()[0] == 1

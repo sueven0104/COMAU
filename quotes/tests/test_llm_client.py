@@ -74,12 +74,18 @@ def test_chat_sends_configured_extra_body(monkeypatch):
 
 def test_embed_uses_dedicated_endpoint(monkeypatch):
     monkeypatch.setattr("openai.OpenAI", _FakeOpenAI)
+    monkeypatch.delenv("QUOTES_EMBED_TIMEOUT", raising=False)
     local = LLMClient(_cfg(embed_base_url="http://localhost:1234/v1", embed_api_key="lm-studio"))
     assert local.embed(["a", "b"]) == [[0.1, 0.2], [0.1, 0.2]]
     assert local.embed_client is not local.client
     assert local.embed_client.kw["base_url"] == "http://localhost:1234/v1"
     assert local.embed_client.kw["api_key"] == "lm-studio"
+    assert local.embed_client.kw["timeout"] == LLMClient.EMBED_TIMEOUT == 3
+    assert local.embed_client.kw["max_retries"] == 0
     assert local.embed_client.calls[-1] == {"model": "e", "input": ["a", "b"]}
+    monkeypatch.setenv("QUOTES_EMBED_TIMEOUT", "15")
+    custom_to = LLMClient(_cfg(embed_base_url="http://localhost:1234/v1"))
+    assert custom_to.embed_client.kw["timeout"] == 15
     cloud = LLMClient(_cfg())  # 未配置时 embedding 与对话共用同一客户端
     assert cloud.embed_client is cloud.client
     cloud.embed(["q"])

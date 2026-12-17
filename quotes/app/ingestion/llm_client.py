@@ -52,6 +52,7 @@ class LLMClient:
     # 条目多的分件输出可达数百条 JSON，生成时间会超此上限，可用环境变量
     # QUOTES_REQUEST_TIMEOUT 调大（如 900）适配慢服务端
     REQUEST_TIMEOUT = 360
+    EMBED_TIMEOUT = 3  # 独立本地向量端点不可用时快速失败跳过，避免阻塞查询
 
     def __init__(self, cfg: dict):
         if not cfg.get("api_key"):
@@ -63,9 +64,10 @@ class LLMClient:
         # embedding 可指向另一套端点（如本地向量模型）；索引构建与查询向量都走它，保证同一向量空间
         self.embed_client = self.client
         if cfg.get("embed_base_url"):
+            embed_timeout = int(os.environ.get("QUOTES_EMBED_TIMEOUT", self.EMBED_TIMEOUT))
             self.embed_client = OpenAI(base_url=cfg["embed_base_url"],
                                        api_key=cfg.get("embed_api_key") or cfg["api_key"],
-                                       timeout=timeout, max_retries=1)
+                                       timeout=embed_timeout, max_retries=0)
         self.text_model = cfg["text_model"]
         self.vision_model = cfg["vision_model"]
         self.embed_model = (cfg.get("embed_model") or "").strip()

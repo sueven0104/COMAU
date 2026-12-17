@@ -10,7 +10,7 @@ try:
 except ImportError:  # pragma: no cover - 极简环境兜底
     _np = None
 
-from .. import db
+from .. import db, demo
 from ..config import load_config
 from ..ingestion.llm_client import LLMClient
 from ..logsetup import setup_logging
@@ -52,7 +52,16 @@ def _cached_unit(item_id: int, raw_json: str):
     return vec
 
 
+def _is_readonly(conn) -> bool:
+    try:
+        return bool(conn.execute("PRAGMA query_only").fetchone()[0])
+    except Exception:
+        return False
+
+
 def ensure_vectors(conn, client, redact=None, scope=None) -> int:
+    if _is_readonly(conn):
+        return 0
     where, args = retriever._where(scope or retriever.QueryFilter())
     records = conn.execute(
         "SELECT v.id,v.category,v.product_name,v.spec,v.brand,iv.text AS indexed_text "
@@ -128,10 +137,15 @@ def semantic_search(conn, client, query: str, k=10, min_score=MIN_SCORE, scope=N
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="预建或更新历史报价语义向量索引")
     ap.add_argument("--db", default=None, help="数据库路径（默认取配置 db_path）")
+    ap.add_argument("--demo", action="store_true", help="预建当前路演模拟库（demo.db）向量并重新封签")
     args = ap.parse_args(argv)
+    if args.demo and args.db:
+        print("不能同时指定 --demo 与 --db。", flush=True)
+        return 2
     setup_logging()
     cfg = load_config()
-    db_path = args.db or cfg["db_path_abs"]
+    bundle = demo.current() if args.demo else None
+    db_path = bundle.database if bundle is not None else (args.db or cfg["db_path_abs"])
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     conn = db.connect(db_path)
     try:
@@ -141,9 +155,16 @@ def main(argv=None) -> int:
             return 1
         updated = ensure_vectors(conn, client)
         total = conn.execute("SELECT COUNT(*) FROM item_vectors").fetchone()[0]
-        print(f"语义向量预建完成：本次更新 {updated} 条，库内合计 {total} 条 -> {db_path}")
+        if bundle is not None:
+            # 切回 DELETE 日志模式以清理 -wal/-shm，保证路演只读不可变模式及哈希校验通过
+            conn.execute("PRAGMA journal_mode=DELETE")
     finally:
         conn.close()
+    if bundle is not None:
+        demo.reseal(bundle)
+        print(f"路演库语义向量预建并封签完成：本次更新 {updated} 条，库内合计 {total} 条 -> {db_path}")
+    else:
+        print(f"语义向量预建完成：本次更新 {updated} 条，库内合计 {total} 条 -> {db_path}")
     return 0
 
 

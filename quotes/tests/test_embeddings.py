@@ -55,3 +55,35 @@ def test_ensure_vectors_idempotent():
     embeddings.ensure_vectors(conn, FakeEmb())
     embeddings.ensure_vectors(conn, FakeEmb())   # 第二次应无新增
     assert calls == [2]                          # 只在首次 embed 了 2 条
+
+
+def test_readonly_semantic_search_uses_prebuilt_without_writing():
+    conn, ids = _seed_conn()
+    v_q, v0, v1 = [1.0, 0.0], [1.0, 0.0], [0.0, 1.0]
+    calls = []
+
+    class FakeEmb:
+        def embed(self, texts):
+            calls.append(list(texts))
+            if len(texts) == 1:
+                return [v_q]
+            return [v0, v1]
+
+    embeddings.ensure_vectors(conn, FakeEmb())
+    calls.clear()
+    conn.execute("PRAGMA query_only=ON")
+    hits = embeddings.semantic_search(
+        conn, FakeEmb(), "机器人七轴", k=2, redact=lambda s: s + " [脱敏]")
+    assert len(hits) == 1 and hits[0]["id"] == ids[0]
+    assert calls == [["机器人七轴"]]
+
+
+def test_readonly_semantic_search_empty_vectors_returns_empty():
+    conn, _ = _seed_conn()
+    conn.execute("PRAGMA query_only=ON")
+
+    class FakeEmb:
+        def embed(self, texts):
+            raise AssertionError("无预建向量时不应调用 embed")
+
+    assert embeddings.semantic_search(conn, FakeEmb(), "机器人七轴", k=5) == []

@@ -73,7 +73,7 @@ class Bundle:
         return self.checked(rel)
 
     def connect(self):
-        # 绝不调用正式库用的自动建表/迁移函数。向量兜底关闭，运行时不需要写库。
+        # 绝不调用正式库用的自动建表/迁移函数；语义兜底只读预建向量，运行时不写库。
         path = self.checked(DATABASE)
         conn = sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1",
                                uri=True, check_same_thread=False)
@@ -91,8 +91,7 @@ class Bundle:
         return dict(cfg, db_path_abs=self.database, data_root_abs=self.base / "raw_data",
                     sap_root_abs=self.base / "SAP", db_path=str(self.database),
                     data_root=str(self.base / "raw_data"), sap_root=str(self.base / "SAP"),
-                    query_model="", query_api_key="", query_base_url="",
-                    embed_model="", embed_base_url="", embed_api_key="")
+                    query_model="", query_api_key="", query_base_url="")
 
 
 def current():
@@ -124,3 +123,30 @@ def rebuild():
         tmp.write(f"{folder.name} {sha}\n")
     os.replace(tmp.name, pointer)
     return bundle
+
+
+def reseal(bundle=None):
+    """离线更新 demo.db（如预建 item_vectors）后重算清单哈希并原子更新 CURRENT。"""
+    pointer = _guard(_guard(HOME) / "CURRENT", file=True)
+    folder = (bundle.base if bundle is not None
+              else _guard(HOME / pointer.read_text(encoding="ascii").split()[0]))
+    manifest = _guard(folder / "manifest.json", file=True)
+    old_manifest = manifest.read_bytes()
+    data = json.loads(old_manifest.decode("utf-8"))
+    if data.get("format") != VERSION:
+        raise ValueError("路演数据版本不同，请重置路演数据")
+    for suffix in ("-wal", "-shm", "-journal"):
+        if (folder / (DATABASE + suffix)).exists():
+            raise ValueError(f"路演库存在未清理的伴随文件：{DATABASE}{suffix}")
+    data["files"][DATABASE] = digest(_guard(folder / DATABASE, file=True))
+    try:
+        manifest.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        sha = digest(manifest)
+        sealed = Bundle(folder, sha)
+    except Exception:
+        manifest.write_bytes(old_manifest)
+        raise
+    with tempfile.NamedTemporaryFile("w", dir=HOME, encoding="ascii", delete=False) as tmp:
+        tmp.write(f"{folder.name} {sha}\n")
+    os.replace(tmp.name, pointer)
+    return sealed
