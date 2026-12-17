@@ -209,7 +209,7 @@ function createQuoteChat({
     'Welding Gun': '焊枪',
     'Tool Changer': '换枪盘',
   };
-  const label = (c) => (Object.hasOwn(names, c) ? names[c] : c?.match(/^.+?\s+([一-龥].*)$/)?.[1] || c);
+  const label = (c) => meta.category_labels?.[c] ?? (Object.hasOwn(names, c) ? names[c] : c?.match(/^.+?\s+([一-龥].*)$/)?.[1] || c);
   const english = (c) => (c.endsWith(' ' + label(c)) ? c.slice(0, -label(c).length).trim() : c);
   const place = (s) => [s.project, label(s.category)].filter(Boolean).join(' ');
   const money = (n) => (n == null ? '—' : Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 6 }));
@@ -356,7 +356,7 @@ function createQuoteChat({
               '<span>' +
                 categoryText(name) +
                 '</span><span class="qi-track"><span style="width:' +
-                (cats[0].count ? (100 * count) / cats[0].count : 0) +
+                (cats[0].count ? (100 * count) / Math.max(...cats.map(c => c.count)) : 0) +
                 '%"></span></span><strong>' +
                 money(count) +
                 '</strong>',
@@ -378,7 +378,8 @@ function createQuoteChat({
         .join('') || '<span>Enter 发送 · Shift + Enter 换行</span>';
     updateCoverage();
     const defaults = scope.project ? [] : [terms[0], terms.find((t) => english(t) === 'Robot')];
-    examplePool = [...new Set([...defaults, ...catalog].filter(Boolean))];
+    const regular = catalog.filter(c => !['其他', 'Commercial 商务费用'].includes(c));
+    examplePool = [...new Set([...defaults, ...(regular.length ? regular : catalog)].filter(Boolean))];
     offset = 0;
     get('[data-act="rotate"]').hidden = !!scope.category || examplePool.length <= 3;
     showExamples();
@@ -572,6 +573,16 @@ function createQuoteChat({
     if (s.uncertain) pieces.push('待确认 ' + money(s.uncertain) + ' 条');
     if (s.review === '复核失败') pieces.push(s.review);
     const row = (key, value) => '<div><b>' + esc(key) + '</b><span>' + esc(value) + '</span></div>';
+    if (data.overview) {
+      el.innerHTML = '<summary>检索范围与比价规则</summary>' +
+        row('范围', s.criteria) + row('排序', s.order) +
+        row('明细', '保留全部 ' + money(data.matched_count) + ' 条来源记录，每页最多 ' + data.overview.page_size + ' 条。') +
+        row('统计', data.overview.action === '检索原始记录' ? '仅列候选记录，不参与价格推荐。' :
+          ['价格明细', '最新记录'].includes(data.overview.action) ? '保留查询范围内的全部原始记录，分别统计各价格类型。' :
+          '先对全部明细分组再分页。不同价格类型分别统计，单条成交仅代表该笔记录。');
+      el.hidden = false;
+      return;
+    }
     const reasons = Object.entries(s.reasons).map(([k, n]) => k + ' ' + money(n) + ' 条');
     const extra = (key, title) => s[key] ? row(title, '不参与本次比价 · ' +
       s.examples[key].join('、') + (s[key] > s.examples[key].length ? ' 等' : '')) : '';
@@ -618,7 +629,7 @@ function createQuoteChat({
       if (raw.slice(start).includes('|')) raw = raw.slice(0, start);
       raw = raw.replace(/\n?\|[^\n]+\|\s*$/, (line) => (/\|\s*:?-{2,}/.test(raw) ? line : ''));
     }
-    const note = '建议价为参考，需人工确认。';
+    const note = data?.overview ? '点击单价或来源可核对记录。' : '建议价为参考，需人工确认。';
     const next = document.createElement('div');
     next.innerHTML = renderAnswer(raw.trimEnd().replace(/建议价为参考，需人工确认。$/, ''), cites);
     linkPrices(next, cites, !busy);
@@ -647,17 +658,30 @@ function createQuoteChat({
         copy.querySelector('[data-src="' + i + '"]') ? '' : sourceButton(i, '来源 ' + (i + 1)),
       )
       .join('');
+    const overview = data?.overview;
+    let pager = '';
+    if (overview?.pages > 1) {
+      const {page, pages} = overview;
+      const nav = (i, title) => button('data-page="' + i + '"', title);
+      pager = (page > 0 ? nav(page - 1, '上一页') : '') +
+        '<select aria-label="跳转到明细页" class="qi-page">' +
+        Array.from({length: pages}, (_, i) =>
+          '<option value="' + i + '"' + (page === i ? ' selected' : '') + '>第 ' + (i + 1) + ' 页 / ' + pages + '</option>'
+        ).join('') + '</select>' +
+        (page + 1 < pages ? nav(page + 1, '下一页') : '');
+    }
     opts.innerHTML =
-      refs +
-      (t.error || empty
+      pager + refs +
+      (data?.selection?.raw_id ? button('data-act="raw"', '查看全部 ' + money(data.matched_count) + ' 条候选') : '') +
+      (t.error || empty || t.rawId
         ? button('data-act="edit"', icon('rotate-ccw') + '修改问题')
         : actions
             .map((a, i) =>
-              t.question.endsWith(a)
+              (overview ? a === overview.action + '？' : t.question.endsWith(a))
                 ? ''
                 : button(
                     'data-follow="' + i + '"',
-                    ['对比各家报价', '只看成交价', '看价格区间'][i] + icon('arrow-up-right'),
+                    ['对比各家报价', '看最低成交价', '看价格区间'][i] + icon('arrow-up-right'),
                   ),
             )
             .join(''));
@@ -759,6 +783,7 @@ function createQuoteChat({
     const question = [...missing, q].join(' ');
     const t = {
       question,
+      rawId: extra.raw_id,
       filters: { ...filters },
       display: display || question,
       subject: subject || question,
@@ -809,6 +834,36 @@ function createQuoteChat({
       }
     }
   }
+  async function changePage(page) {
+    const t = current;
+    if (busy || !t?.meta?.overview || t.paging) return;
+    t.paging = true;
+    const opts = get('.qi-options');
+    opts.querySelectorAll('button,select').forEach(el => el.disabled = true);
+    try {
+      const data = await api('/api/chat', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({question: t.question, original: t.draft, ...t.filters, page, raw_id: t.rawId}),
+      });
+      if (current !== t) return;
+      if (!data.overview || data.masked !== t.meta.masked) throw Error('查询范围已变化，请重新提问。');
+      t.meta = data;
+      t.text = data.answer;
+      show(t);
+      get('.qi-copy').scrollIntoView({block: 'start'});
+    } catch (error) {
+      if (current === t) {
+        opts.querySelectorAll('button,select').forEach(el => el.disabled = false);
+        opts.querySelector('select').value = t.meta.overview.page;
+        get('.qi-note').textContent = friendlyError(error.message);
+      }
+    } finally {
+      t.paging = false;
+    }
+  }
+  root.addEventListener('change', e => {
+    if (e.target.matches('.qi-page')) changePage(Number(e.target.value));
+  });
   function follow(i) {
     const t = current,
       filters = { ...scope };
@@ -816,10 +871,10 @@ function createQuoteChat({
     else delete filters.status;
     const topic = t.subject.replace(/(各家报价对比|最低成交价是多少|价格区间是多少)[？?]?$/, '').trim();
     const q =
-      topic === place(filters)
+      t.meta?.selection?.route === '首页范围精确匹配' || topic === place(filters)
         ? topic + ' ' + actions[i]
         : '原问题「' + t.subject + '」，保留查询对象和规格，改问：' + actions[i];
-    ask(q, filters, ['那各家报价呢？', '那只看成交价呢？', '那价格区间呢？'][i], t.subject);
+    ask(q, filters, ['那各家报价呢？', '那最低成交价呢？', '那价格区间呢？'][i], t.subject);
   }
   function submit() {
     if (busy) {
@@ -887,6 +942,7 @@ function createQuoteChat({
       return;
     }
     if (d.src != null) return proof(+d.src, b);
+    if (d.page != null) return changePage(Number(d.page));
     if (d.example != null) {
       const ex = examples[d.example];
       return ask(ex.q, ex.filters);
@@ -900,6 +956,9 @@ function createQuoteChat({
       return;
     }
     switch (d.act) {
+      case 'raw':
+        return ask(current.question, current.filters, '查看原始候选 · ' + current.question,
+          current.subject, {raw_id: current.meta.selection.raw_id});
       case 'send':
         submit();
         break;
@@ -942,7 +1001,7 @@ function createQuoteChat({
           cats.map(({ name, count }) => pick('category', name,
             '<span>' + categoryText(name) + '</span><strong>' + money(count) + ' 条</strong>')).join('') +
           '</div><p class="qi-note">按' + (scope.project ? '当前项目' : '全库') +
-          '记录数排序，未列出其他和商务费用。</p>',
+          '记录数排序，其他和商务费用列在最后。</p>',
         );
         break;
       }

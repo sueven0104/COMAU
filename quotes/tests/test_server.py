@@ -1,5 +1,6 @@
 import io
 import openpyxl
+import pytest
 from fastapi.testclient import TestClient
 from app import db
 from app.web import server
@@ -25,6 +26,7 @@ def _seed(conn):
     return fid
 
 def test_chat_endpoint(monkeypatch, tmp_path):
+    monkeypatch.setattr(server.masking, "_enabled", False)
     from app.ingestion.llm_client import FakeLLMClient
     tc, conn = _client(monkeypatch, tmp_path)
     _seed(conn)
@@ -35,6 +37,99 @@ def test_chat_endpoint(monkeypatch, tmp_path):
     assert r.status_code == 200
     body = r.json()
     assert "100" in body["answer"] and body["matched_count"] == 1
+
+
+@pytest.mark.parametrize("column,label,value", [
+    ("product_name", "品名", "样品抓手机加外包"),
+    ("product_name", "品名", "电话线接头"),
+    ("spec", "规格", "邮箱安装座"),
+    ("model", "型号", "手机ABC-001"),
+    ("brand", "品牌", "电话牌"),
+])
+@pytest.mark.parametrize("endpoint", ["/api/chat", "/api/chat/stream"])
+def test_contact_words_in_quote_fields_do_not_route_to_directory(monkeypatch, tmp_path, column, label, value, endpoint):
+    import json
+
+    tc, conn = _client(monkeypatch, tmp_path)
+    _seed(conn)
+    conn.execute(f"UPDATE quote_items SET {column}=?", (value,))
+    conn.commit()
+    monkeypatch.setattr(server.masking, "_enabled", False)
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("精确报价查询不应进入通讯录或调用模型")
+
+    monkeypatch.setattr(server.contacts, "lookup", unexpected)
+    monkeypatch.setattr(server, "get_query_llm", unexpected)
+    r = tc.post(endpoint, json={"question": f"查询{label} {value} 报价明细"})
+    assert r.status_code == 200
+    if endpoint.endswith("stream"):
+        done = next(b for b in r.text.strip().split("\n\n") if b.startswith("event: done"))
+        body = json.loads(done.split("data: ", 1)[1])
+    else:
+        body = r.json()
+    assert body["matched_count"] == 1
+    assert body["selection"]["route"] == "自由提问精确匹配"
+    assert len(body["citations"]) == 1
+
+
+@pytest.mark.parametrize("question", [
+    "样品抓手机加外包报价明细",
+    "查询品名「样品抓手机加外包」报价明细",
+    '查询品名"样品抓手机加外包"报价明细',
+    "查询品名“样品抓手机加外包”报价明细",
+])
+def test_quote_field_with_contact_word_unlabelled_or_quoted(monkeypatch, tmp_path, question):
+    tc, conn = _client(monkeypatch, tmp_path)
+    _seed(conn)
+    conn.execute("UPDATE quote_items SET product_name='样品抓手机加外包'")
+    conn.commit()
+    monkeypatch.setattr(server.masking, "_enabled", False)
+    response = tc.post("/api/chat", json={"question": question})
+    assert response.status_code == 200
+    assert response.json()["matched_count"] == 1
+    assert response.json()["selection"]["route"] == "自由提问精确匹配"
+
+
+@pytest.mark.parametrize("question,mode", [
+    ("盛允的联系电话是多少？", ""),
+    ("盛允的报价和联系人电话是什么？", ""),
+    ("查询品名 样品抓手机加外包 报价明细", "directory"),
+])
+@pytest.mark.parametrize("endpoint", ["/api/chat", "/api/chat/stream"])
+def test_contact_intent_and_explicit_directory_mode(monkeypatch, tmp_path, question, mode, endpoint):
+    import json
+
+    tc, conn = _client(monkeypatch, tmp_path)
+    _seed(conn)
+    conn.execute("UPDATE quote_items SET product_name='样品抓手机加外包'")
+    conn.commit()
+    calls = []
+
+    def lookup(conn, question, page, company, version, mode):
+        calls.append((page, company, version, mode))
+        return {"kind": "supplier_contacts", "matched_count": 0, "masked": False}
+
+    monkeypatch.setattr(server.contacts, "lookup", lookup)
+    response = tc.post(endpoint, json={"question": question, "mode": mode,
+        "directory_page": 2, "directory_company": "盛允", "directory_version": "v1"})
+    assert response.status_code == 200
+    if endpoint.endswith("stream"):
+        done = next(b for b in response.text.strip().split("\n\n") if b.startswith("event: done"))
+        body = json.loads(done.split("data: ", 1)[1])
+    else:
+        body = response.json()
+    assert body["kind"] == "supplier_contacts"
+    assert calls == [(2, "盛允", "v1", mode)]
+
+
+def test_mixed_price_and_contact_query_preserves_choice(monkeypatch, tmp_path):
+    tc, conn = _client(monkeypatch, tmp_path)
+    _seed(conn)
+    response = tc.post("/api/chat", json={"question": "盛允的报价和联系人电话是什么？"})
+    assert response.status_code == 200
+    assert response.json()["kind"] == "supplier_contacts"
+    assert response.json()["choose"] is True
 
 def test_query_llm_splits_chat_and_embed(monkeypatch):
     from app.ingestion.llm_client import SplitLLMClient
@@ -202,6 +297,8 @@ def test_price_preview(monkeypatch, tmp_path):
     assert tc.get('/api/preview/q:1').status_code == 403
     monkeypatch.setattr(server.masking, '_enabled', False)
     assert tc.get('/api/preview/q:1').json()['cell'] == 'B2'
+    conn.execute("UPDATE quote_items SET source_location='Sheet Sheet!R2'")
+    assert tc.get('/api/preview/q:1').json()['cell'] == 'B2'
     conn.execute('UPDATE quote_items SET unit_price=99')
     assert not tc.get('/api/preview/q:1').json().get('cell')
 
@@ -253,7 +350,28 @@ def test_meta_lists_all_searchable_categories(monkeypatch, tmp_path):
         {"category": name} for name in names + ["其他", "Commercial 商务费用"]
     ])
     stats = tc.get("/api/meta").json()["category_stats"]
-    assert {row["name"] for row in stats} == {"7-Axis", *names}
+    assert {row["name"] for row in stats[:-2]} == {"7-Axis", *names}
+    assert {row["name"] for row in stats[-2:]} == {"其他", "Commercial 商务费用"}
+
+
+def test_home_local_paging_and_stream(monkeypatch, tmp_path):
+    import json
+    tc, conn = _client(monkeypatch, tmp_path)
+    fid = _seed(conn)
+    db.insert_quote_items(conn, fid, "BAIC", [
+        {"category": "7-Axis", "supplier": "盛允", "product_name": "滑台",
+         "unit_price": 88, "price_status": "本次报价"} for _ in range(25)])
+    monkeypatch.setattr(server.masking, "_enabled", True)
+    monkeypatch.setattr(server, "get_query_llm", lambda: 1 / 0)
+    body = dict(question="BAIC 七轴 各家报价对比？", project="BAIC", category="7-Axis")
+    stream = tc.post("/api/chat/stream", json=body).text
+    assert "盛允" not in stream and "source_path" not in stream
+    meta, delta, done = [json.loads(b.split("data: ")[1]) for b in stream.strip().split("\n\n")]
+    assert meta["citations"] == done["citations"] and delta["text"] == done["answer"]
+    assert done["matched_count"] == 26 and done["overview"]["pages"] == 2
+    last = tc.post("/api/chat", json=dict(body, page=1)).json()
+    assert len(last["citations"]) == 2
+    assert len({r["key"] for r in done["citations"] + last["citations"]}) == 26
 
 
 def test_scope_coverage(monkeypatch, tmp_path):

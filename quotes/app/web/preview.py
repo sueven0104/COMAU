@@ -20,6 +20,9 @@ def excel_excerpt(path: Path, record):
     book = load_workbook(path, read_only=True, data_only=True, keep_links=False)
     try:
         if name:
+            # 部分历史定位写成 "Sheet Hoist!R27"，实际表名为 "Hoist"。
+            if name not in book.sheetnames:
+                name = name.removeprefix("Sheet ")
             if name not in book.sheetnames:
                 return {}
             sheet = book[name]

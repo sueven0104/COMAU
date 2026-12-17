@@ -98,6 +98,8 @@ def get_query_llm():
 
 class ChatIn(BaseModel):
     question: str
+    page: int = 0
+    raw_id: str = ""
     original: str = ''
     directory_page: int = 0
     directory_company: str = ''
@@ -108,7 +110,48 @@ class ChatIn(BaseModel):
     status: Literal["成交价"] | None = None
 
 
+_RECENT_SCOPES = OrderedDict()
+_SCOPE_LOCK = threading.Lock()
+
+
+def _save_scope(filters, masked):
+    # 只保留 SQL 查询条件，不缓存价格、答案或未经脱敏的结果集。
+    key = uuid4().hex
+    with _SCOPE_LOCK:
+        _RECENT_SCOPES[key] = (CFG["db_path_abs"], masked, filters)
+        if len(_RECENT_SCOPES) > 100:
+            _RECENT_SCOPES.popitem(last=False)
+    return key
+
+
+def _raw_scope(body):
+    if not body.raw_id:
+        return None
+    with _SCOPE_LOCK:
+        saved = _RECENT_SCOPES.get(body.raw_id)
+    if not saved or saved[:2] != (CFG["db_path_abs"], masking.is_enabled()):
+        raise HTTPException(409, "检索范围已过期或脱敏设置已变化，请重新提问。")
+    return saved[2]
+
+
 def _directory(body):
+    if body.raw_id:
+        return None
+    if not body.mode:
+        question = re.sub("「[^」]*」", "", body.question)
+        if not re.search("联系人|邮箱|邮件|电话|手机|联系方式|通讯录", question):
+            if re.search("报价|明细|成交|单价|物料号|物料编码|价格|多少钱", question):
+                return None
+            if "供应商" in question and ("项目" in question or body.project):
+                return None
+        elif not (body.directory_page or body.directory_company or body.directory_version):
+            # 通讯录词可能只是产品字段的一部分（如“抓手机加”）。只有整句能确定性
+            # 解析为报价查询时才跳过通讯录；混合意图仍由通讯录提示用户选择。
+            conn = get_conn()
+            cats, suppliers, projects = chat_mod._vocabulary(conn)
+            index = chat_mod.free.vocabulary(conn, cats, suppliers, projects)
+            if chat_mod.free.resolve(body.question, index, body.project, body.category, body.status):
+                return None
     return contacts.lookup(get_conn(), body.original.strip() or body.question,
                            max(0, body.directory_page), body.directory_company,
                            body.directory_version, body.mode)
@@ -152,6 +195,8 @@ def api_masking_state():
 @app.post("/api/masking")
 def api_masking_toggle(body: MaskIn):
     st = masking.set_enabled(body.enabled)
+    with _SCOPE_LOCK:
+        _RECENT_SCOPES.clear()
     logger.info("数据脱敏开关切换：%s", st)
     return st
 
@@ -166,11 +211,14 @@ def api_chat(body: ChatIn):
         if directory is not None:
             return directory
         out = _public_result(chat_mod.answer_question(
-            get_conn(), get_query_llm(), body.question, project=body.project,
-            category=body.category, status=body.status))
+            get_conn(), None, body.question, client_factory=get_query_llm, project=body.project,
+            category=body.category, status=body.status, page=body.page,
+            save_scope=_save_scope, raw_scope=_raw_scope(body)))
         logger.info("对话接口完成：耗时 %.1fs，命中 %d 条",
                     time.perf_counter() - t0, out["matched_count"])
         return out
+    except HTTPException:
+        raise
     except LLMError as exc:
         # 配置/鉴权类问题：直接告知原因，避免前端只看到 500
         logger.error("对话接口 LLM 错误：%s", exc)
@@ -198,8 +246,9 @@ def api_chat_stream(body: ChatIn):
                 events.put(("done", directory))
                 return
             out = chat_mod.answer_question(
-                get_conn(), get_query_llm(), body.question,
-                project=body.project, category=body.category, status=body.status,
+                get_conn(), None, body.question, client_factory=get_query_llm,
+                project=body.project, category=body.category, status=body.status, page=body.page,
+                save_scope=_save_scope, raw_scope=_raw_scope(body),
                 on_delta=lambda text: events.put(("delta", text)),
                 # 检索完成即推送命中数和溯源，前端可先渲染溯源按钮
                 on_meta=lambda meta: events.put(("meta", _public_result(meta))),
@@ -398,7 +447,7 @@ def api_meta():
             sap_total += 1
         if cat is not None:
             cats_set.add(cat)
-            if cat not in ("其他", "Commercial 商务费用"):
+            if cat:
                 cat_counts[cat] = cat_counts.get(cat, 0) + 1
         if sup is not None:
             sups_set.add(sup)
@@ -409,18 +458,23 @@ def api_meta():
                 if origin == "quote":
                     item["quotes"] += 1
                 item["total"] += 1
-                if cat and cat not in ("其他", "Commercial 商务费用"):
+                if cat:
                     item["categories"][cat] = item["categories"].get(cat, 0) + 1
+    def category_order(pair):
+        name, count = pair
+        return (name in ("其他", "Commercial 商务费用"), -count, name)
+
     for item in projects.values():
-        item["categories"] = dict(sorted(item["categories"].items(), key=lambda kv: (-kv[1], kv[0])))
+        item["categories"] = dict(sorted(item["categories"].items(), key=category_order))
     projs = sorted(projects, key=lambda p: (-projects[p]["quotes"], -projects[p]["total"], p))
     cat_stats = [{"name": k, "count": v}
-                 for k, v in sorted(cat_counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+                 for k, v in sorted(cat_counts.items(), key=category_order)]
     return {"project_categories": {p: list(projects[p]["categories"]) for p in projs},
             "project_category_counts": {p: projects[p]["categories"] for p in projs},
             "counts": {"quote": quote_total, "sap": sap_total},
             "categories": sorted(cats_set), "suppliers": sorted(sups_set), "projects": projs,
-            "category_stats": cat_stats}
+            "category_stats": cat_stats,
+            "category_labels": {c: chat_mod.home.label(c) for c in cats_set}}
 
 
 @app.get("/api/coverage")

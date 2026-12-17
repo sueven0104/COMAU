@@ -19,6 +19,11 @@ class QueryFilter:
     price_status: str = None
     keyword: str = None
     exact_project: bool = False
+    model: str = None
+    product_name: str = None
+    spec: str = None
+    brand: str = None
+    origin: str = None
 
 def filter_from_dict(d: dict) -> QueryFilter:
     def clean(v):
@@ -47,6 +52,11 @@ def filter_from_dict(d: dict) -> QueryFilter:
         date_to=clean(d.get("date_to")), price_status=clean(d.get("price_status")),
         keyword=clean(kw))
 
+def _sql_lower(value):
+    # SQLite 内置 LOWER 只转换 ASCII，不能把 Ö 等字母单方面转成小写。
+    return re.sub("[A-Z]", lambda m: m[0].lower(), value)
+
+
 def _where(f: QueryFilter):
     # 统一数据源已把报价与 SAP 采购行对齐，列名全限定避免歧义
     q, args = " WHERE 1=1", []
@@ -54,19 +64,29 @@ def _where(f: QueryFilter):
                       ("LOWER(v.supplier)", f.suppliers)):
         if vals:
             q += f" AND {col} IN ({','.join('?' * len(vals))})"
-            args += [v.lower() for v in vals]
+            args += [_sql_lower(v) for v in vals]
+    for field in ("model", "product_name", "spec", "brand", "origin"):
+        value = getattr(f, field)
+        if value:
+            q += f" AND LOWER(v.{field})=?"
+            args.append(_sql_lower(value))
     if f.projects and f.exact_project:
-        vals = [v.lower() for v in f.projects]
+        vals = [_sql_lower(v) for v in f.projects]
         q += f" AND LOWER(COALESCE(NULLIF(v.item_project,''),v.project_code)) IN ({','.join('?' * len(vals))})"
         args += vals
     elif f.projects:
         # 条目级真实项目优先，folder 级 project_code 兜底：两者任一命中即可
-        vals = [v.lower() for v in f.projects]
+        vals = [_sql_lower(v) for v in f.projects]
         q += (f" AND (LOWER(COALESCE(v.item_project,'')) IN ({','.join('?' * len(vals))})"
               f" OR LOWER(v.project_code) IN ({','.join('?' * len(vals))}))")
         args += vals + vals
     if f.price_status:
-        q += " AND v.price_status=?"; args.append(f.price_status)
+        if f.price_status == "未标注":
+            # 与结果显示一致：NULL 和空字符串也视为未标注。
+            q += " AND COALESCE(NULLIF(v.price_status,''),'未标注')=?"
+        else:
+            q += " AND v.price_status=?"
+        args.append(f.price_status)
     if f.date_from:
         q += " AND v.quote_date>=?"; args.append(f.date_from)
     if f.date_to:
@@ -78,9 +98,10 @@ def _where(f: QueryFilter):
         for t in terms:
             # model 承载 SAP 的 Material 物料号，是 SAP 侧最主要的查询入口；
             # 项目/WBS 代号存于 item_project/project_code，快捷问句与直接输入代号都靠这两列召回
-            conds.append("(v.product_name LIKE ? OR v.spec LIKE ? OR v.brand LIKE ? "
-                         "OR v.model LIKE ? OR v.item_project LIKE ? OR v.project_code LIKE ?)")
-            args += [f"%{t}%"] * 6
+            conds.append("(" + " OR ".join(f"v.{col} LIKE ? ESCAPE '!'"
+                         for col in ("product_name", "spec", "brand", "model", "item_project", "project_code")) + ")")
+            literal = t.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+            args += [f"%{literal}%"] * 6
         q += " AND (" + " OR ".join(conds) + ")"
     return q, args
 
@@ -88,7 +109,7 @@ def iter_search(conn, f: QueryFilter, limit=-1):
     q, args = _where(f)
     return conn.execute(
         "SELECT v.* FROM (" + db.ALL_ITEMS_SQL + ") v" + q +
-        " ORDER BY v.quote_date DESC LIMIT ?", (*args, limit))
+        " ORDER BY v.quote_date DESC, v.origin, v.id LIMIT ?", (*args, limit))
 
 
 def search(conn, f: QueryFilter, limit=200):

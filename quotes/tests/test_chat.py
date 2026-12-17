@@ -25,7 +25,8 @@ INTENT = {"categories": ["7-Axis"], "suppliers": None, "projects": None,
           "date_from": None, "date_to": None, "price_status": None,
           "keyword": None, "metrics": ["table"]}
 
-def test_answer_with_citation():
+def test_answer_with_citation(monkeypatch):
+    monkeypatch.setattr(chat.masking, "_enabled", False)
     conn = _seed()
     fake = FakeLLMClient(chat_responses=[INTENT, "七轴成交价 100 元/套 [来源:盛允.xlsx Tabelle1!R2]"])
     out = chat.answer_question(conn, fake, "七轴历史价格多少")
@@ -119,7 +120,7 @@ def test_relevance_filter_drops_unrelated():
         dict(INTENT, categories=["7-Axis", "Vision"]),
         {"irrelevant": [2]},
         "七轴成交价 100 元/套 [来源:盛允.xlsx Tabelle1!R2]"])
-    out = chat.answer_question(conn, fake, "七轴历史价格多少")
+    out = chat.answer_question(conn, fake, "结合供货条件分析七轴历史价格多少")
     axis_id = conn.execute(
         "SELECT id FROM quote_items WHERE product_name='机器人七轴'").fetchone()[0]
     assert out["matched_count"] == 2            # 库中命中数口径不变
@@ -224,7 +225,7 @@ def test_irrelevant_rows_do_not_affect_price_statistics(monkeypatch):
     client = StatsClient(chat_responses=[
         dict(INTENT, categories=["7-Axis", "Vision"], metrics=["min"]),
         {"irrelevant": [1]}])
-    result = chat.answer_question(conn, client, "七轴最低价")
+    result = chat.answer_question(conn, client, "结合供货条件分析七轴最低价")
     assert len(result["citations"]) == 1
 
 
@@ -332,6 +333,47 @@ def _scope_in(message):
                  if "范围：{" in line), {})
 
 
+@pytest.mark.parametrize("masked", [False, True])
+@pytest.mark.parametrize("shortcut", [False, True])
+def test_project_comparison_with_only_one_suppliers_deals(monkeypatch, masked, shortcut):
+    monkeypatch.setattr(chat.masking, "_enabled", masked)
+    project, category = "DEMO X03&X04", "Hoist 吊具"
+    conn = _seed()
+    conn.execute("UPDATE quote_items SET item_project=?, category=?, product_name='导轨'",
+                 (project, category))
+    db.insert_quote_items(conn, 1, "BAIC", [
+        dict(supplier="盛允", category=category, product_name=f"滑车{i}", unit_price=200+i,
+             currency="CNY", price_status="成交价", source_location=f"Sheet Hoist!R{i+3}")
+        for i in range(21)])
+    conn.execute("UPDATE quote_items SET item_project=?", (project,))
+    db.insert_quote_items(conn, 1, project, [
+        dict(supplier="乙", category=category, product_name="其他项目", price_status="本次报价")])
+    conn.execute("UPDATE quote_items SET item_project='DEMO X03' WHERE supplier='乙'")
+    meta, deltas = [], []
+    scope = dict(project=project, category=category) if shortcut else {}
+    out = chat.answer_question(conn, None, project + " 吊具 各家报价对比？",
+                               on_meta=meta.append, on_delta=deltas.append, **scope)
+    assert out["matched_count"] == len(out["citations"]) == 22
+    assert meta[0]["citations"] == out["citations"]
+    assert "".join(deltas) == out["answer"]
+    assert "1 家供应商" in out["answer"] and "22 条成交" in out["answer"]
+    assert "无法" in out["answer"] and "最低" not in out["answer"] and not out["groups"]
+    assert "导轨" in out["answer"] and "滑车20" in out["answer"]
+    assert ("盛允" in out["answer"]) == (not masked)
+    assert all(r["model_citation"] in out["answer"] for r in out["citations"])
+
+
+@pytest.mark.parametrize("suffix,status", [
+    ("M12 各家报价对比？", "成交价"), ("盛允含调试 各家报价对比？", "历史报价")])
+def test_comparison_keeps_specific_filters(suffix, status):
+    conn = _seed()
+    conn.execute("UPDATE quote_items SET category='Hoist 吊具', price_status=?", (status,))
+    client = ScopeClient([{"purchase_type": "设备本体"}, {"matched": [1]}, "正常复核"])
+    out = chat.answer_question(conn, client, "BAIC 吊具 " + suffix,
+                               project="BAIC", category="Hoist 吊具")
+    assert out["answer"] == "正常复核"
+
+
 @pytest.mark.parametrize("project,category,label,product", [
     ("LYRA", "Robot 机器人", "机器人", "工业机器人本体"),
     ("CEDAR2", "Sealing 涂胶", "涂胶", "双泵涂胶系统"),
@@ -345,7 +387,7 @@ def test_home_price_keeps_scope_separate_from_product(monkeypatch, project, cate
     conn.execute("UPDATE quote_items SET item_project=?, category=?, product_name=?",
                  (project, category, product))
     client = ScopeClient([{"purchase_type": "设备本体"}, {"matched": [1]}, "结果"])
-    result = chat.answer_question(conn, client, f"{project} {label} 价格",
+    result = chat.answer_question(conn, client, f"{project} {label} 价格是否适合作预算",
                                   project=project, category=category)
     assert [r["product_name"] for r in result["citations"]] == [product]
     assert result["selection"]["target"] == "设备本体"
@@ -366,7 +408,7 @@ def test_project_inferred_from_free_text_is_labelled_in_review(monkeypatch):
     monkeypatch.setattr(chat.masking, "_enabled", False)
     client = ScopeClient([dict(INTENT, projects=["BAIC"], purchase_type="设备本体"),
                           {"matched": [1]}, "结果"])
-    result = chat.answer_question(_seed(), client, "BAIC 七轴价格")
+    result = chat.answer_question(_seed(), client, "BAIC 七轴价格是否适合作预算")
     assert result["matched_count"] == 1
     assert _scope_in(client.requests[1]).get("项目代号") == ["BAIC"]
 
@@ -379,7 +421,7 @@ def test_selected_project_echo_cannot_broaden_model_search(monkeypatch, project)
     conn.execute("UPDATE quote_items SET model='RB210' WHERE product_name='工业机器人本体'")
     client = ScopeClient([{"keyword": f"{project} RB210", "purchase_type": "设备本体"},
                           {"matched": [1]}, "结果"])
-    result = chat.answer_question(conn, client, f"{project} 机器人 RB210 价格",
+    result = chat.answer_question(conn, client, f"{project} 机器人 RB210 价格是否适合作预算",
                                   project=project, category="Robot 机器人")
     assert result["matched_count"] == 1
     assert result["citations"][0]["product_name"] == "工业机器人本体"
@@ -389,7 +431,7 @@ def test_selected_project_echo_cannot_broaden_model_search(monkeypatch, project)
 def test_masked_unknown_project_stays_private_and_returns_no_quotes(monkeypatch):
     monkeypatch.setattr(chat.masking, "_enabled", True)
     client = ScopeClient([INTENT])
-    out = chat.answer_question(_seed(), client, "七轴价格", project="UNKNOWN-23", category="7-Axis")
+    out = chat.answer_question(_seed(), client, "七轴价格适合作预算吗", project="UNKNOWN-23", category="7-Axis")
     assert out["matched_count"] == 0 and not out["citations"]
     assert "UNKNOWN-23" not in client.requests[0]
 

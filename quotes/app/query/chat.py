@@ -10,7 +10,7 @@ from statistics import median
 
 from .. import db, masking
 from ..pricing import comparable, has_price as _has_price, is_summary as _is_summary
-from . import retriever, selection
+from . import free, home, retriever, selection
 from .embeddings import semantic_search
 
 log = logging.getLogger(__name__)
@@ -308,7 +308,7 @@ def _db_cache_key(conn):
 def _vocabulary(conn):
     """直接从底层表读取词表（跳过 ALL_ITEMS_SQL 净价校验子查询），按库版本号缓存。"""
     key = _db_cache_key(conn)
-    cached = _VOCAB_CACHE.get(key)
+    cached = _VOCAB_CACHE.get(key) if key[1] else None
     if cached is not None:
         return list(cached[0]), list(cached[1]), list(cached[2])
     # 词表顺序按出现频次降序，便于词表过大时优先保留高频项。
@@ -340,7 +340,8 @@ def _vocabulary(conn):
         GROUP BY proj ORDER BY COUNT(*) DESC, proj""")]
     if len(_VOCAB_CACHE) > 32:
         _VOCAB_CACHE.clear()
-    _VOCAB_CACHE[key] = (cats, sups, projs)
+    if key[1]:
+        _VOCAB_CACHE[key] = (cats, sups, projs)
     return list(cats), list(sups), list(projs)
 
 
@@ -495,8 +496,42 @@ def _comparison(rows):
     return list(groups.values())
 
 
+def _citations(shown, selected):
+    return [{"item_id": r["id"], "source_path": r.get("source_path"),
+             "key": r["uid"], "origin": r["origin"],
+             **{k: model_row.get(k) for k in ("product_name", "spec", "unit", "currency",
+                "tax_included", "price_status", "quote_date", "supplier", "unit_price")},
+             "source_location": r.get("source_location"),
+             "model_citation": _fmt_cite(model_row)}
+            for r, model_row in zip(shown, selected)]
+
+
+def _home_answer(conn, action, scope, privacy, page, cancel_event, route="首页范围精确匹配"):
+    audit = selection.Selection("不限", False, privacy, "")
+
+    def records():
+        for row in audit.apply(retriever.iter_search(conn, scope)):
+            _check_cancel(cancel_event)
+            yield row
+
+    prepared = home.prepare(records(), action)
+    answer, overview, groups, shown, selected = home.render(
+        prepared, action, scope, privacy, page)
+    _check_cancel(cancel_event)
+    audit.review = "完整保留原始明细"
+    order = ("日期从新到旧" if action == home.LATEST else
+             "同口径组优先，组内按单价升序，其余按价格类型" if action in home.ACTIONS else "按价格类型，有效单价优先")
+    info = audit.report(route, order,
+                        audit.raw, audit.raw, audit.raw, len(shown), 0)
+    info.update(criteria=audit.criteria(scope), candidate_limit=audit.raw, answer_limit=home.PAGE_SIZE)
+    return answer, dict(matched_count=audit.raw, citations=_citations(shown, selected),
+                        groups=groups, overview=overview, selection=info,
+                        masked=privacy is not None, sample_only=False)
+
+
 def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
-                    project=None, category=None, status=None, cancel_event=None) -> dict:
+                    project=None, category=None, status=None, cancel_event=None, page=0,
+                    client_factory=None, save_scope=None, raw_scope=None) -> dict:
     """回答问题。on_delta 流式回调答案增量；on_meta 在检索完成、生成开始前
     回调命中数与溯源信息，便于前端提前展示表格和溯源按钮。"""
     log.info("收到提问：%s", question)
@@ -507,6 +542,26 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
     if project and project not in projects:
         projects.append(project)
     privacy = masking.QueryNames(suppliers, projects) if masking.is_enabled() else None
+    route = "首页范围精确匹配"
+    shortcut = home.resolve(question, projects, cats, project, category, status)
+    if raw_scope is not None:
+        shortcut = (home.RAW, raw_scope)
+        route = "原始候选明细"
+    elif not shortcut:
+        index = free.vocabulary(conn, cats, suppliers, projects)
+        shortcut = free.resolve(question, index, project, category, status)
+        route = "自由提问精确匹配"
+    if shortcut:
+        answer, meta = _home_answer(conn, *shortcut, privacy, page, cancel_event, route)
+        if on_meta:
+            on_meta(meta)
+        if on_delta:
+            on_delta(answer)
+        return {"answer": answer, **meta}
+    if page:
+        raise ValueError("该问题无法重新定位明细，请重新查询")
+    if client is None and client_factory:
+        client = client_factory()
     # 首页把项目代号拼在问句前用于显示。只分离独立前缀，不截断相似项目名或物料号。
     if project:
         question = re.sub(rf"^{re.escape(project)}(?=\s|$)\s*", "", question,
@@ -543,6 +598,8 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
             f.suppliers = sorted(set(f.suppliers or []) | set(mentioned_suppliers))
         if mentioned_projects:
             f.projects = sorted(set(f.projects or []) | set(mentioned_projects))
+    initial_keyword = f.keyword
+    free.reinforce(f, raw_question, index, category, status)
     if project:
         f.projects = [project]
         f.exact_project = True
@@ -614,13 +671,17 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
     info = audit.report(route, " → ".join(order), eligible, len(candidates),
                         len(selected), min(len(selected), ANSWER_ROWS), omitted)
     info.update(criteria=audit.criteria(applied), candidate_limit=TABLE_ROWS, answer_limit=ANSWER_ROWS)
+    if initial_keyword and not f.keyword:
+        info["criteria"] += " · 已移除与查询范围重复的关键词"
+    if save_scope and count > len(shown[:ANSWER_ROWS]) and route != "历史报价语义检索":
+        info["raw_id"] = save_scope(applied, privacy is not None)
     if target != "不限":
         stats_txt = stats_txt.replace("设备单价", target + "单价")
     if not selected:
         result = {"matched_count": count, "citations": [], "groups": [], "selection": info,
                   "masked": privacy is not None, "sample_only": sample_only}
         answer = ("当前查询条件下没有找到对应的历史记录。" if not count else
-                  "没有可确认符合本次采购对象的明细，暂不推荐价格。")
+                  f"检索到 {count} 条原始记录，未确认符合本次采购对象的明细，暂不推荐价格。")
         if on_meta:
             on_meta(result)
         if on_delta:
@@ -640,13 +701,7 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
     more = f"，另有 {omitted} 条未列出" if omitted > 0 else ""
     data_block = (f"检索结果（表格列名与行序照抄，共 {len(shown)} 行{more}）：\n"
                   f"{header}\n{table}")
-    citations = [{"item_id": r["id"], "source_path": r.get("source_path"),
-                  "key": r["uid"], "origin": r["origin"],
-                  **{k: model_row.get(k) for k in ("product_name", "spec", "unit", "currency",
-                     "tax_included", "price_status", "quote_date", "supplier", "unit_price")},
-                  "source_location": r.get("source_location"),
-                  "model_citation": _fmt_cite(model_row)}
-                 for r, model_row in zip(shown, selected)]
+    citations = _citations(shown, selected)
     groups = _comparison(selected)
     result_meta = {"selection": info, "matched_count": count, "citations": citations, "groups": groups,
                    "masked": privacy is not None, "sample_only": sample_only}

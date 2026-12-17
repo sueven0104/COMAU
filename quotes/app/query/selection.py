@@ -104,6 +104,10 @@ class Selection:
                     parts.append(label + " " + "、".join(values))
         if filters.price_status:
             parts.append(filters.price_status)
+        for field, label in (("model", "型号/物料号"), ("product_name", "品名"),
+                             ("spec", "规格"), ("brand", "品牌"), ("origin", "来源")):
+            if getattr(filters, field):
+                parts.append(label + " " + getattr(filters, field))
         if filters.date_from or filters.date_to:
             parts.append(f"{filters.date_from or '不限'} 至 {filters.date_to or '不限'}")
         if filters.keyword:

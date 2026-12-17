@@ -307,6 +307,8 @@ body:has(.qi-dialog[open]){overflow:hidden}
 .qi-surface .qi-writing:after{content:"";display:inline-block;vertical-align:-.1em;height:1em;width:3px;border-radius:6px;margin-left:5px;background:#adbeff;box-shadow:0 0 10px #92a6ff}
 .qi-surface .qi-options{margin-top:.9em;gap:8px}
 .qi-surface .qi-options button{min-height:32px;padding:5px 12px}
+.qi-surface .qi-page{font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:20px;padding:5px 10px;max-width:100%}
+.qi-surface .qi-page option{color:#17284d;background:#fff}
 .qi-surface .qi-result .qi-note{line-height:1.5}
 .qi-surface .qi-proof{padding:.9em 1.05em}
 .qi-surface .qi-proof .qi-between:not(:first-child){margin-top:9px}

@@ -130,3 +130,17 @@ def test_packaged_bids_do_not_become_equipment_unit_prices():
     for name in ("安装和钢构打包价", "输送线改造打包", "整包价", "项目总报价"):
         assert not comparable({"product_name": name, "unit_price": 1200000})
     assert comparable({"product_name": "打包机", "unit_price": 12000})
+
+
+def test_unlabelled_status_includes_null_and_empty_statuses():
+    conn = _seed()
+    db.insert_quote_items(conn, 1, "BAIC", [
+        {"supplier": "丙", "category": "7-Axis", "price_status": None},
+        {"supplier": "丁", "category": "7-Axis", "price_status": ""},
+        {"supplier": "戊", "category": "7-Axis", "price_status": "未标注"},
+    ])
+    unlabelled = retriever.QueryFilter(categories=["7-Axis"], price_status="未标注")
+    assert {row["supplier"] for row in retriever.search(conn, unlabelled)} == {"丙", "丁", "戊"}
+    assert retriever.stats(conn, unlabelled)["count"] == 3
+    assert [row["supplier"] for row in retriever.search(conn, retriever.QueryFilter(price_status="成交价"))] == ["盛允"]
+    assert len(retriever.search(conn, retriever.QueryFilter())) == 5
