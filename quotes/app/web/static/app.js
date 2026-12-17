@@ -5,6 +5,7 @@
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const fmtInt = new Intl.NumberFormat('zh-CN');
   const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const demo = document.body.dataset.demo === 'true';
   if (!REDUCED) {
     let spotRaf = 0;
     window.addEventListener('pointermove', (e) => {
@@ -319,6 +320,44 @@
     $('#uploadBtn').disabled = false;
   }
 
+  async function loadDemoSamples() {
+    const panel = $('.demo-samples');
+    $('#dropzone p').textContent = '路演版仅接受上方三份模拟原表';
+    $('.upload-actions .hint').textContent = '使用模拟报价匹配，结果可导出为 Excel';
+    try {
+      const {samples} = await api('/api/environment');
+      samples.forEach((name, idx) => {
+        const path = '/api/demo/inquiry/' + (idx + 1);
+        const group = document.createElement('span');
+        const pick = document.createElement('button');
+        pick.type = 'button';
+        pick.textContent = name.replace(/^\d+-|\.xlsx$/g, '');
+        pick.onclick = async () => {
+          pick.disabled = true;
+          try {
+            const r = await fetch(path, {cache:'no-store'});
+            if (!r.ok) throw new Error();
+            const file = new File([await r.blob()], name);
+            if (!state.uploading) selectFile(file);
+          } catch {
+            toast('模拟清单读取失败，请重置路演数据', 'error');
+          } finally {
+            pick.disabled = false;
+          }
+        };
+        const down = document.createElement('a');
+        down.href = path;
+        down.download = name;
+        down.title = '下载 ' + name;
+        down.setAttribute('aria-label', down.title);
+        down.textContent = '↓';
+        group.append(pick, down);
+        $('#demoChoices').append(group);
+      });
+      panel.hidden = false;
+    } catch { toast('无法加载路演清单', 'error'); }
+  }
+
   function clearFile() {
     state.file = null;
     const input = $('#fileInput');
@@ -528,7 +567,7 @@
 
     const pill = $('#sysPill');
     pill.classList.toggle('off', !ok);
-    setText('sysText', ok ? '知识库在线' : '知识库异常');
+    setText('sysText', demo ? (ok ? '路演 · 模拟数据' : '模拟库异常') : (ok ? '知识库在线' : '知识库异常'));
     if (!ok) toast('知识库连接失败，请确认数据库与服务状态', 'error');
     renderData();
   }
@@ -736,6 +775,11 @@
   }
 
   function init() {
+    if (demo) {
+      $('.brand-text small').textContent = '模拟数据演示';
+      setText('sysText', '路演 · 模拟数据');
+      loadDemoSamples();
+    }
     applyTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark', false);
     installEvents();
     markSteps(0, 1);

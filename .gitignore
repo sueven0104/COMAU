@@ -4,6 +4,13 @@
 !/.gitattributes
 !/quotes/
 !/docs/
+!/demo/
+/demo/*
+!/demo/CURRENT
+!/demo/set-a10f7932cd1b/
+!/启动路演版.cmd
+!/启动正式版.cmd
+!/重置路演数据.cmd
 quotes/data/
 quotes/wheels/
 quotes/quotes.egg-info/

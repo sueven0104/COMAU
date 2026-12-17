@@ -130,6 +130,17 @@
   .status i{width:6px;height:6px;border-radius:50%;background:var(--violet-2);box-shadow:0 0 9px var(--violet-2);animation:blink 2.6s infinite}
   .status.off{border-color:rgba(255,111,145,.4);color:#ffb3c2}
   .status.off i{background:var(--rose);box-shadow:0 0 9px var(--rose)}
+  body[data-demo] #sysPill:not(.off){color:#ffcb86;background:#482d18;border-color:#946330}
+  body[data-demo] #sysPill:not(.off) i{background:#ffbb5c;box-shadow:none}
+  body[data-demo] .demo-samples + .panel-desc{display:none}
+  .demo-samples{margin:12px 0 16px;font-size:13px}
+  .demo-samples small{font-size:12px;color:var(--dim)}
+  #demoChoices{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+  #demoChoices span{display:inline-flex;border:1px solid var(--line-2);border-radius:12px}
+  #demoChoices button,#demoChoices a{cursor:pointer;background:transparent;color:inherit;
+    border:0;padding:7px 11px;font-size:13px;font-weight:600;text-decoration:none}
+  #demoChoices a{border-left:1px solid var(--line-2)}
+  #demoChoices button:hover,#demoChoices a:hover{color:var(--violet-2)}
 
   /* ---------------- 按钮 ---------------- */
   .btn{

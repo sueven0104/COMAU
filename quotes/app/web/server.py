@@ -1,7 +1,9 @@
 """本地 Web 服务：对话、清单上传匹配、草稿下载、数据管理。"""
 from collections import OrderedDict
+import hashlib
 import json
 import logging
+import os
 import queue
 import re
 from typing import Literal
@@ -14,11 +16,11 @@ from uuid import uuid4
 from zipfile import BadZipFile
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import db, masking, contacts
+from .. import db, masking, contacts, demo
 from ..config import load_config
 from ..ingestion.llm_client import LLMClient, LLMError, SplitLLMClient
 from ..logsetup import setup_logging
@@ -30,7 +32,16 @@ from ..export import draft as draft_mod
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="AI 报价查询系统")
+# 运行模式在启动进程时确定，网页和上传参数不能切换数据库。
+MODE = os.environ.get("QUOTEINTEL_WEB_MODE", "production")
+if MODE not in ("demo", "production"):
+    raise ValueError("未知运行模式")
+DEMO = demo.current() if MODE == "demo" else None
 CFG = load_config()
+if DEMO:
+    CFG = DEMO.configure(CFG)
+    os.environ.pop("QUOTES_LOG_FILE", None)
+    masking.set_enabled(False)  # 仅模拟数据，方便直接演示原件和通讯录。
 setup_logging()
 logger.info("服务初始化：db=%s text=%s vision=%s embed=%s query=%s",
             CFG["db_path_abs"], CFG["text_model"], CFG["vision_model"],
@@ -54,8 +65,11 @@ def get_conn():
                 conn.close()
             except Exception:
                 pass
-        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-        conn = db.connect(db_path)
+        if DEMO:
+            conn = DEMO.connect()
+        else:
+            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+            conn = db.connect(db_path)
         _DB_LOCAL.conn = conn
         _DB_LOCAL.path = db_path
         logger.info("数据库连接就绪：%s", db_path)
@@ -114,6 +128,22 @@ def _public_result(result):
 
 class MaskIn(BaseModel):
     enabled: bool
+
+@app.get("/api/environment")
+def environment():
+    return {"app": "QuoteIntel", "mode": MODE, "samples": demo.INQUIRIES if DEMO else ()}
+
+
+@app.get("/api/demo/inquiry/{number}")
+def demo_inquiry(number: int):
+    if not DEMO or not 1 <= number <= len(demo.INQUIRIES):
+        raise HTTPException(404, "没有该演示清单")
+    name = demo.INQUIRIES[number - 1]
+    try:
+        return FileResponse(DEMO.checked("inquiry/" + name), filename=name)
+    except (OSError, ValueError):
+        raise HTTPException(409, "清单已变更，请重置路演数据")
+
 
 @app.get("/api/masking")
 def api_masking_state():
@@ -223,6 +253,10 @@ def api_inquiry_upload(file: UploadFile = File(...)):
     if suffix != ".xlsx":
         logger.warning("清单上传被拒绝：%r 不是 .xlsx", file.filename)
         raise HTTPException(400, "只支持 .xlsx 询价清单")
+    if DEMO:
+        if hashlib.file_digest(file.file, "sha256").hexdigest() not in DEMO.samples:
+            raise HTTPException(400, "路演版仅接受内置的三份模拟清单，请在上传区选择样例")
+        file.file.seek(0)
     # FastAPI 在线程池内执行同步路由。直接使用 UploadFile 自带的可寻址文件。
     try:
         lines = inquiry_mod.parse_inquiry_xlsx(file.file)
@@ -265,7 +299,7 @@ def api_inquiry_draft(batch_id: str):
     out = BytesIO()
     draft_mod.export_draft(get_conn(), lines, masking.mask_matches(matches), out,
                            data_root=CFG["data_root_abs"])
-    filename = quote("报价建议草稿.xlsx")
+    filename = quote("模拟报价建议草稿.xlsx" if DEMO else "报价建议草稿.xlsx")
     return Response(out.getvalue(),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})
@@ -285,19 +319,25 @@ def api_preview(key: str):
         raise HTTPException(404, "记录不存在")
     try:
         rel = to_relative(record["source_path"], CFG["sap_root_abs"])
-        path = resolve_relative(rel, CFG["data_root_abs"], CFG["sap_root_abs"])
+        path = _source_file(rel)
         return excel_excerpt(path, record)
     except Exception:
         logger.info("原表无法定位，回退记录摘要")
         return {}
 
 
+def _source_file(path):
+    if DEMO:
+        return DEMO.source(path)
+    return resolve_relative(path, CFG["data_root_abs"], CFG["sap_root_abs"])
+
+
 @app.get("/api/source")
 def api_source(path: str):
     """按相对路径返回 raw_data 内的源文件，浏览器可直接预览 PDF/图片。"""
     try:
-        real = resolve_relative(path, CFG["data_root_abs"], CFG["sap_root_abs"])
-    except ValueError:
+        real = _source_file(path)
+    except (ValueError, OSError):
         logger.warning("源文件请求被拒绝（路径越界）：%r", path)
         raise HTTPException(400, "路径不合法")
     if not real.is_file():
@@ -428,11 +468,17 @@ class NoCacheStaticFiles(StaticFiles):
         return resp
 
 
-app.mount("/static", NoCacheStaticFiles(directory=Path(__file__).parent / "static"),
-          name="static")
-
+@app.get("/static/index.html", include_in_schema=False)
 @app.get("/")
 def index():
     # 前端更新后避免浏览器沿用旧页面缓存
-    return FileResponse(Path(__file__).parent / "static" / "index.html",
-                        headers={"Cache-Control": "no-store"})
+    path = Path(__file__).parent / "static" / "index.html"
+    headers = {"Cache-Control": "no-store"}
+    if DEMO:
+        html = path.read_text(encoding="utf-8").replace("<body>", '<body data-demo="true">', 1)
+        return HTMLResponse(html.replace("<title>", "<title>模拟路演 | ", 1), headers=headers)
+    return FileResponse(path, headers=headers)
+
+
+app.mount("/static", NoCacheStaticFiles(directory=Path(__file__).parent / "static"),
+          name="static")

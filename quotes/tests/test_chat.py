@@ -1,4 +1,7 @@
+import json
 import re
+
+import pytest
 
 from app import db
 from app.query import chat
@@ -305,6 +308,90 @@ def _robot_db(names):
              unit_price=i + 1, currency="CNY", tax_included=True, price_status="成交价")
         for i, name in enumerate(names)])
     return conn
+
+
+class ScopeClient(FakeLLMClient):
+    """记录外发的实际问题和候选，模型响应由每个场景指定。"""
+    has_embed = False
+
+    def __init__(self, responses):
+        super().__init__(responses)
+        self.requests = []
+
+    def chat_json(self, system, user):
+        self.requests.append(user)
+        return super().chat_json(system, user)
+
+    def chat(self, system, user):
+        self.requests.append(user)
+        return super().chat(system, user)
+
+
+def _scope_in(message):
+    return next((json.loads(line.split("范围：", 1)[1]) for line in message.splitlines()
+                 if "范围：{" in line), {})
+
+
+@pytest.mark.parametrize("project,category,label,product", [
+    ("LYRA", "Robot 机器人", "机器人", "工业机器人本体"),
+    ("CEDAR2", "Sealing 涂胶", "涂胶", "双泵涂胶系统"),
+    ("P.11+A", "Vision 视觉", "视觉", "双目定位系统"),
+    ("Robot-1", "7-Axis", "七轴", "七轴地轨"),
+])
+@pytest.mark.parametrize("masked", [False, True])
+def test_home_price_keeps_scope_separate_from_product(monkeypatch, project, category, label, product, masked):
+    monkeypatch.setattr(chat.masking, "_enabled", masked)
+    conn = _seed()
+    conn.execute("UPDATE quote_items SET item_project=?, category=?, product_name=?",
+                 (project, category, product))
+    client = ScopeClient([{"purchase_type": "设备本体"}, {"matched": [1]}, "结果"])
+    result = chat.answer_question(conn, client, f"{project} {label} 价格",
+                                  project=project, category=category)
+    assert [r["product_name"] for r in result["citations"]] == [product]
+    assert result["selection"]["target"] == "设备本体"
+    assert len(client.requests) == 3
+    for request in client.requests:
+        scope = _scope_in(request)
+        assert scope.get("品类") == [category]
+        assert label + " 价格" in request
+        assert f"{project} {label}" not in request
+        if masked:
+            assert project not in request and "盛允" not in request
+            assert re.fullmatch(r"项目【[a-f0-9]{12}】", scope["项目代号"][0])
+        else:
+            assert scope["项目代号"] == [project]
+
+
+def test_project_inferred_from_free_text_is_labelled_in_review(monkeypatch):
+    monkeypatch.setattr(chat.masking, "_enabled", False)
+    client = ScopeClient([dict(INTENT, projects=["BAIC"], purchase_type="设备本体"),
+                          {"matched": [1]}, "结果"])
+    result = chat.answer_question(_seed(), client, "BAIC 七轴价格")
+    assert result["matched_count"] == 1
+    assert _scope_in(client.requests[1]).get("项目代号") == ["BAIC"]
+
+
+@pytest.mark.parametrize("project", ["BAIC", "Line A+1"])
+def test_selected_project_echo_cannot_broaden_model_search(monkeypatch, project):
+    monkeypatch.setattr(chat.masking, "_enabled", False)
+    conn = _robot_db(["工业机器人本体", "协作机器人本体"])
+    conn.execute("UPDATE quote_items SET item_project=?", (project,))
+    conn.execute("UPDATE quote_items SET model='RB210' WHERE product_name='工业机器人本体'")
+    client = ScopeClient([{"keyword": f"{project} RB210", "purchase_type": "设备本体"},
+                          {"matched": [1]}, "结果"])
+    result = chat.answer_question(conn, client, f"{project} 机器人 RB210 价格",
+                                  project=project, category="Robot 机器人")
+    assert result["matched_count"] == 1
+    assert result["citations"][0]["product_name"] == "工业机器人本体"
+    assert "RB210" in client.requests[1]
+
+
+def test_masked_unknown_project_stays_private_and_returns_no_quotes(monkeypatch):
+    monkeypatch.setattr(chat.masking, "_enabled", True)
+    client = ScopeClient([INTENT])
+    out = chat.answer_question(_seed(), client, "七轴价格", project="UNKNOWN-23", category="7-Axis")
+    assert out["matched_count"] == 0 and not out["citations"]
+    assert "UNKNOWN-23" not in client.requests[0]
 
 
 def test_object_filter_before_ranking_and_minimum(monkeypatch):

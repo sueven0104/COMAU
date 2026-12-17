@@ -221,6 +221,11 @@ try {
     <div class="inquiry-grid" id="uploadStage">
       <div class="panel panel-pad">
         <div class="panel-head"><h3>上传询价清单</h3><span class="tag">.xlsx</span></div>
+        <div class="demo-samples" hidden>
+          <strong>路演清单</strong>
+          <div id="demoChoices"></div>
+          <small>点选样例后即可开始匹配。也可以下载原表，再拖入下方上传区。</small>
+        </div>
         <p class="panel-desc">拖拽文件或点击选择。系统会自动定位 Inquiry 工作表，并容错识别中英文表头。</p>
         <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="选择或拖拽询价清单">
           <input type="file" id="fileInput" accept=".xlsx" hidden>

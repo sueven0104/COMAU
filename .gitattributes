@@ -3,3 +3,5 @@
 *.cmd text eol=crlf working-tree-encoding=GBK
 # shell 脚本必须保持 LF，否则 macOS/Linux 上会报 bad interpreter
 *.sh text eol=lf
+# 路演包按原始字节校验哈希，跨平台检出不能转换换行
+demo/** -text whitespace=cr-at-eol
