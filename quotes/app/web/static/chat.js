@@ -882,10 +882,12 @@ function createQuoteChat({
       return;
     }
     const q = input.value.trim();
-    if (current?.meta?.kind === 'supplier_contacts' && /^(那)?(他们|这家|它)?的?(邮箱|电话|联系人|联系方式)(呢|是多少)?[?？]?$/.test(q))
+    const contactFollow = /^(那)?(他们|这家|那家|它|对方)?的?(邮箱|电子邮箱|邮件|电话|电话号码|手机|手机号|手机号码|座机|固话|微信|微信号|联系人|联系人员|联系方式|联系方法|联络人|联络人员|联络方式|对接人|负责人|业务员|销售)(呢|是多少|是谁|叫什么|在哪)?[?？]?$/;
+    const contactHint = /邮箱|邮件|联系|联络|电话|手机|座机|固话|微信|通讯录|对接人|负责人|业务员|销售|厂家|厂商|供应商|供货商|代理商|找谁买|能选哪/;
+    if (current?.meta?.kind === 'supplier_contacts' && contactFollow.test(q))
       return ask(q, scope, null, null, { mode: 'directory', directory_company: current.company || '',
         directory_version: current.meta.version || '' });
-    if (current && current.meta?.kind !== 'supplier_contacts' && !/邮箱|联系|电话/.test(q) && /^(那|只看|再看|换成|改成|还有|这款|它|最低呢|成交价呢|价格区间呢)/.test(q)) {
+    if (current && current.meta?.kind !== 'supplier_contacts' && !contactHint.test(q) && /^(那|只看|再看|换成|改成|还有|这款|它|最低呢|成交价呢|价格区间呢)/.test(q)) {
       draft('原问题「' + current.subject + '」，继续问：' + q);
       input.focus();
       return;
@@ -1146,7 +1148,7 @@ function renderDirectory(t, get, ask, edit) {
   data.suppliers.forEach((supplier, i) => {
     const card = add(box, 'details');
     card.className = 'qi-contact';
-    card.open = !i && (data.company_count === 1 || /供应商|代理商|厂家/.test(t.draft));
+    card.open = !i && (data.company_count === 1 || /供应商|供应厂家|供货商|代理商|总代|经销商|分销商|渠道商|贸易商|厂家|厂商|生产厂家|制造商|原厂|联系|联络|找谁买|选哪|哪几家|谁做|谁卖/.test(t.draft));
     const summary = add(card, 'summary', (supplier.company || '公司待核对') + '　' + supplier.contacts.length + ' 条');
     matchLabel(summary, supplier.match_kind);
     const first = supplier.contacts[0];

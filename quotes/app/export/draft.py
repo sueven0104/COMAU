@@ -50,10 +50,11 @@ def export_draft(conn, lines, matches, out_path, data_root=None):
                         except ValueError:
                             pass
             ws.append([
-                ln.row_index, ln.product, ln.spec, ln.brand, ln.qty, price,
+                f"{ln.sheet}!{ln.row_index}" if hasattr(ln, "sheet") else ln.row_index,
+                ln.product, ln.spec, ln.brand, ln.qty, price,
                 f"{interval[0]:g}~{interval[1]:g}" if interval else None,
                 m.tier, m.basis, m.explanation, "\n".join(traces),
-                "是" if m.tier in NEED_CONFIRM or len(m.currency_prices) > 1 else "",
+                "是" if hasattr(ln, "sheet") or m.tier in NEED_CONFIRM or len(m.currency_prices) > 1 else "",
                 currency])
             if link is not None and link.is_file():
                 cell = ws.cell(row=ws.max_row, column=TRACE_COL)
@@ -61,6 +62,9 @@ def export_draft(conn, lines, matches, out_path, data_root=None):
                 cell.font = Font(color="0563C1", underline="single")
     for col, width in zip("ABCDEFGHIJKLM", [6, 22, 28, 12, 8, 12, 22, 10, 40, 36, 42, 10, 13]):
         ws.column_dimensions[col].width = width
+    if lines and hasattr(lines[0], "sheet"):
+        ws.column_dimensions["A"].width = 22
+        ws.column_dimensions["B"].width = 45
     wb.save(out_path)
     n_confirm = sum(1 for m in matches if m.tier in NEED_CONFIRM)
     log.info("草稿导出 %s：共 %d 行，其中需人工确认 %d 行", out_path, len(lines), n_confirm)

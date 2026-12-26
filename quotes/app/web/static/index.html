@@ -18,6 +18,7 @@ try {
 <link rel="stylesheet" href="/static/app.css">
 <link rel="stylesheet" href="/static/chat.css">
 <link rel="stylesheet" href="/static/theme-light.css">
+<link rel="stylesheet" href="/static/cost.css">
 </head>
 <body>
 <div class="veil" aria-hidden="true"><div class="veil-grid"></div></div>
@@ -218,20 +219,30 @@ try {
       <div class="step" data-step="3"><i>03</i><div><b>导出草稿</b><small>下载建议价 Excel</small></div></div>
     </div>
 
+    <details id="planLibrary" class="panel" hidden>
+      <summary>报价方案库 · 同项目对比 <span></span></summary>
+      <select aria-label="方案所属项目"></select>
+      <p></p>
+      <div class="plan-table" hidden><table><thead><tr>
+        <th>基准</th><th>方案 / 保存时间</th><th>总成本</th><th>毛利率</th><th>主报价</th><th>较基准</th><th>FCA 预估价</th><th>FCA 投标价</th><th>操作</th>
+      </tr></thead><tbody></tbody></table></div>
+    </details>
     <div class="inquiry-grid" id="uploadStage">
       <div class="panel panel-pad">
-        <div class="panel-head"><h3>上传询价清单</h3><span class="tag">.xlsx</span></div>
+        <div class="panel-head"><h3>上传询价清单</h3><span class="tag">.xlsx / .xlsm</span></div>
         <div class="demo-samples" hidden>
-          <strong>路演清单</strong>
-          <div id="demoChoices"></div>
-          <small>点选样例后即可开始匹配。也可以下载原表，再拖入下方上传区。</small>
+          <strong>主机厂空表</strong>
+          <div id="formChoices" class="sample-list"></div>
+          <strong>基础匹配示例</strong>
+          <div id="demoChoices" class="sample-list"></div>
+          <small>点名称直接选择，点 ↓ 下载空表。主机厂样表支持按原格式回填人民币未税价。</small>
         </div>
         <p class="panel-desc">拖拽文件或点击选择。系统会自动定位 Inquiry 工作表，并容错识别中英文表头。</p>
         <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="选择或拖拽询价清单">
-          <input type="file" id="fileInput" accept=".xlsx" hidden>
+          <input type="file" id="fileInput" accept=".xlsx,.xlsm" hidden>
           <span class="dz-mark mark" aria-hidden="true"></span>
           <h4>拖拽文件到此处，或点击选择</h4>
-          <p>支持单个 .xlsx 文件 · 自动识别 Inquiry 工作表</p>
+          <p>支持 .xlsx / .xlsm · 自动识别设备、数量和单价列</p>
           <button type="button" class="btn btn-ghost sm" id="pickFile">选择清单文件</button>
           <div class="file-chip" id="fileChip" hidden></div>
         </div>
@@ -282,6 +293,7 @@ try {
     </div>
 
     <div id="resultStage" hidden>
+      <section class="panel panel-pad" id="costSummary" aria-label="Cost Summary" hidden></section>
       <div class="stat-strip" id="resultStats"></div>
 
       <div class="panel panel-pad">
@@ -295,6 +307,7 @@ try {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
               <input type="text" id="resultSearch" placeholder="搜索产品 / 依据 / 说明" aria-label="搜索结果">
             </div>
+            <button type="button" class="btn btn-primary" id="downloadFilled" hidden>下载回填原表</button>
             <a class="btn btn-primary" id="downloadDraft" href="#" download>
               下载草稿
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg>
@@ -302,6 +315,7 @@ try {
           </div>
         </div>
 
+        <p id="formStats" role="status" hidden></p>
         <div class="dist" id="distBar" aria-hidden="true"></div>
         <div class="filters" id="tierFilters"></div>
 
@@ -398,7 +412,7 @@ try {
     <section class="guide">
       <h4><button type="button" data-view="inquiry">清单匹配 · 获取建议价</button></h4>
       <ol>
-        <li>准备 .xlsx 文件，建议在前 10 行放置 <strong>Product、Qty、Description</strong> 三列表头。只有 Product 和 Qty 时，请将工作表命名为 Inquiry。</li>
+        <li>准备 .xlsx 或 .xlsm 文件，建议在前 10 行放置 <strong>Product、Qty、Description</strong> 三列表头。只有 Product 和 Qty 时，请将工作表命名为 Inquiry。</li>
         <li>上传清单，点「开始匹配」。系统逐行匹配历史报价，不含 SAP 采购订单。</li>
         <li>点结果行查看匹配说明。点「下载草稿」，优先复核标记为需人工确认的行。</li>
       </ol>

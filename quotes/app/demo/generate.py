@@ -1,20 +1,19 @@
 """生成固定业务场景。无生产库连接、外部模板、网络请求或 AI 提取步骤。"""
-from collections import defaultdict
 from datetime import date, timedelta
 from random import Random
 
 from .. import contacts, db
 from ..sap import importer
 from . import DATABASE, INQUIRIES, VERSION, digest
-from .catalog import COMPANIES, PRODUCTS, PROJECTS
+from .catalog import COMPANIES, INQUIRY_PRODUCTS, PRODUCTS, PROJECTS, VENDORS_PER_FAMILY
 from .sources import message, print_quote, sheet
 
-QUOTE_COLS = {"Project": 16, "Supplier": 26, "Category": 29, "Product": 29, "Description": 36,
+QUOTE_COLS = {"Project": 16, "Supplier": 26, "Category": 31, "Product": 46, "Description": 44,
               "Brand": 16, "Qty": 9, "Unit": 9, "Unit price": 16, "Currency": 13,
               "税别": 12, "价格状态": 14, "报价日期": 16, "交货条款": 30}
-INQUIRY_COLS = {"Product": 32, "Description": 44, "Brand": 17, "Qty": 10, "Category": 32}
+INQUIRY_COLS = {"Product": 46, "Description": 44, "Brand": 17, "Qty": 10, "Category": 32}
 PO_COLS = {"Purchase Order": 21, "PO Item": 12, "WBS Element": 22, "Material": 19,
-           "Material Description": 32, "Manufacturer Name": 26, "Manufacturer Part No.": 38,
+           "Material Description": 46, "Manufacturer Name": 26, "Manufacturer Part No.": 44,
            "Vendor Name": 24, "PO Vendor": 14, "PO Date": 15, "PO Quantity": 16,
            "Order Unit": 14, "PO Net Price": 18, "PO Currency": 17, "PO Order Value": 21,
            "Purchasing Group": 21, "Plant": 11, "PO Delivery Date": 20, "Qty Delivered": 17,
@@ -22,40 +21,52 @@ PO_COLS = {"Purchase Order": 21, "PO Item": 12, "WBS Element": 22, "Material": 1
 # 五组固定的询比价和对应净价，方便现场从原件复算。
 AXIS = [(128000, 119000), (125000, 115000), (118000, 108000),
         (110000, 102000), (105000, 98000)]
-STATUS = ("本次报价", "历史报价", "预估价", "成交价", "未标注")
 BRANDS = ("Nivaro", "Velora", "Axentra", "Rivono", "Weldora", "Cirvex", "Fixaro",
           "Orvena", "Bondix", "Optaryo")
+# 六组设备按年轮换项目。运动组从 FALCON 起排，AURORA 的七轴始终只保留年度比价样例。
+GROUPS = ((2,), (0, 1), (3, 4), (5, 6), (7, 8), (9,))
+FREQUENT = {"Robot 机器人", "7-Axis", "Tooling 工具刀具", "Tool Changer 换枪盘",
+            "Sealing 涂胶", "Vision 视觉", "Welding Gun 焊枪", "APC Conveyor",
+            "Hoist 吊具", "Dressing 管线包", "Roller bed 滚床", "Rivet"}
+# 通讯录按主营设备列关键词，避免将同类目的维保服务、备件误作设备供货范围。
+SPECIALTIES = (
+    "七轴设备、7-Axis、七轴滑台、机器人七轴（含底座）、转台、吊具、NC定位器",
+    "滚床、Roller bed、升降滚床、动力滚床、APC输送线、Skid、EMS",
+    "机器人本体、搬运机器人、点焊机器人、管线包、换枪盘、机器人底座",
+    "气动拉铆枪、电动拉铆枪、SPR枪、FSPR、FDS自流钻系统",
+    "电伺服焊枪、气伺服焊枪、修磨器、自动钢点焊机、自动MIG焊机",
+    "安全光栅、围栏、快速卷帘门、PLC控制柜、RIP 水气、信号电缆",
+    "夹紧缸、强力夹紧器、零点快换模块、车门抓手、八角管、碳纤维抓手组件",
+    "机器人调试、设备安装、包装运输费、钢平台、弧焊房、除尘设备",
+    "涂胶设备、55加仑涂胶机、5加仑涂胶机、自动涂胶系统、滚边头、拧紧工具、刀具",
+    "视觉系统、Vision System、抓件视觉引导、涂胶检测系统、激光器、检具、三维扫描仪",
+)
+
+
+def product(model):
+    return next(p for p in PRODUCTS if p.spec.split()[0] == model)
 
 
 def directory(folder, conn):
     rows = []
     for i, company in enumerate(COMPANIES):
-        family = i // 8
-        products = [p.name for p in PRODUCTS if p.family == family]
-        labels = products
+        family, local = divmod(i, VENDORS_PER_FAMILY)
+        labels = SPECIALTIES[family]
         if family == 3:
-            labels = [["铆接枪", "拉铆枪", "SPR", "铆接设备", "铆枪", "Rivet Gun", "铆钉枪", "铆接枪"][i % 8]]
-        if family == 0:
-            labels += ["七轴设备", "7-Axis"]
-        if family == 9:
-            labels += ["视觉系统", "Vision System"]
-        if family == 8:
-            labels += ["涂胶设备", "55加仑涂胶机", "5加仑涂胶机"]
-        if family == 1:
-            labels += ["滚床", "Roller bed"]
+            labels += "、" + ("铆接枪", "拉铆枪", "SPR", "铆接设备", "铆枪", "Rivet Gun")[local]
         # 同厂销售与售后，包含代理商、缺失、多个邮箱及历史离职记录。
-        for role in range(1 if i % 8 == 7 else 2):
+        for role in range(1 if local == VENDORS_PER_FAMILY - 1 else 2):
             email = f"sales{i+1:02d}@supplier{i+1:02d}.example" if not role else f"service{i+1:02d}@supplier{i+1:02d}.example"
-            if i == 24 and not role:
+            if family == 3 and local == 0 and not role:
                 email += "; team@riveting.example"
             remark = "售后支持" if role else "项目报价"
-            if (i, role) == (26, 1):
+            if (family, local, role) == (3, 2, 1):
                 remark = "已离职，请联系销售"
-            if (i, role) == (27, 1):
+            if (family, local, role) == (3, 3, 1):
                 email = ""
             rows.append([f"模拟{'顾问' if role else '销售'}{i+1:02d}", email,
                          f"000-555-{i+1:02d}{role:02d}", company, "是" if i % 3 == 2 else "否",
-                         BRANDS[family], "、".join(dict.fromkeys(labels)), remark])
+                         BRANDS[family], labels, remark])
     path = folder / "contacts" / "供应商通讯录-模拟.xlsx"
     sheet(path, "DB", dict(zip(contacts.FIELDS, (19, 62, 18, 24, 13, 16, 155, 30))), rows)
     contacts.load(conn, path, apply=True)
@@ -65,20 +76,21 @@ def inquiries(folder):
     def exact(p):
         return [p.name, p.spec, BRANDS[p.family], 2, p.category]
 
-    examples = [exact(PRODUCTS[0]), exact(PRODUCTS[9]),
-                ["涂胶设备", "SL55 55加仑 双泵", "新品牌", 4, "Sealing 涂胶"],
-                ["定制搬运平台及无人牵引小车", "重载低温室外导航防爆模块 9500mm", None, 2, "AGV"],
+    drill = product("FD6")
+    examples = [exact(product("AX6")), exact(product("PB4")),
+                [drill.name, drill.spec, "新品牌", 4, drill.category],
+                ["无人搬运车中央管控终端", "低温室外导航 防爆触摸屏 支持三十车混行", None, 2, "AGV"],
                 ["第三方安全认证", "海外现场验收", None, 1, "3rd Party Certification"]]
-    groups = [examples + [exact(p) for p in PRODUCTS if p.family in (2, 4, 5)],
-              [exact(p) for p in PRODUCTS if p.family in (3, 8)] + examples[2:3],
-              [exact(p) for p in PRODUCTS if p.family in (0, 1, 6, 9)] + examples[2:]]
+    groups = [examples + [exact(p) for p in INQUIRY_PRODUCTS if p.family in (2, 4, 5)],
+              [exact(p) for p in INQUIRY_PRODUCTS if p.family in (3, 8)] + examples[2:3],
+              [exact(p) for p in INQUIRY_PRODUCTS if p.family in (0, 1, 6, 9)] + examples[2:]]
     for name, rows in zip(INQUIRIES, groups):
         sheet(folder / "inquiry" / name, "Inquiry", INQUIRY_COLS, rows)
 
 
-def _quote(p, vendor, when, price, currency="CNY", status="本次报价", upgrade=False, tax=0):
+def _quote(p, vendor, when, price, currency="CNY", status="本次报价", tax=0):
     return dict(supplier=COMPANIES[vendor], category=p.category, product_name=p.name,
-                spec=p.spec + (" 加强型" if upgrade else ""), brand=BRANDS[p.family],
+                spec=p.spec, brand=BRANDS[p.family],
                 model=p.spec.split()[0], qty=2 + vendor % 5, unit=p.unit, unit_price=price,
                 currency=currency, tax_included=tax, price_status=status,
                 quote_date=when.isoformat() if when else None, terms="送货到厂，质保12个月")
@@ -99,78 +111,94 @@ def _po(i, project, item, vendor, when, net):
     return [f"D45{i+1:08d}", "00010", f"{project}-BIW-{1+i%8:02d}",
             "DM-" + item["model"], item["product_name"], item["brand"], item["spec"],
             item["supplier"], f"DV{vendor+1:04d}", when, qty, item["unit"], net,
-            item["currency"], round(net * qty, 2), f"D{vendor//8:02d}", "D001",
+            item["currency"], round(net * qty, 2), f"D{vendor//VENDORS_PER_FAMILY:02d}", "D001",
             when + timedelta(days=32), qty, 0, "Released"]
+
+
+def _history(p, index, year, when, rng):
+    """每个规格保留三年记录，高频品类保留五年。异常样本只放在较早的年份。"""
+    vendor = p.family * VENDORS_PER_FAMILY + (index + year) % VENDORS_PER_FAMILY
+    status = {2026: "成交价" if index % 2 else "本次报价", 2025: "本次报价"}.get(year, "历史报价")
+    currency, tax = "CNY", 0
+    if year == 2024 and (index % 7 == 0 or p.category == "FDS 自流钻"):
+        currency = "EUR"
+    elif year == 2023 and index % 4 == 0:
+        currency = "USD"
+    if year == 2022:
+        tax = (0, 1, None)[index % 3]
+        status = ("历史报价", "未标注", "预估价", "本次报价")[index % 4]
+    if p.category == "3rd Party Certification":
+        status = "预估价"  # 基础清单的无匹配样本
+    factor = 1 if year == 2026 else (1 + (2026-year) * .035) * rng.uniform(.98, 1.08)
+    price = round(p.price * factor * (1.13 if tax else 1)
+                  / {"CNY": 1, "EUR": 8, "USD": 7}[currency], 2)
+    if status == "未标注":
+        price = None
+    item = _quote(p, vendor, when, price, currency, status, tax)
+    net = None
+    if status in ("历史报价", "本次报价") and tax == 0:
+        net = round(price * rng.uniform(.87, .98), 2)
+    return item, vendor, net
+
+
+def _write_orders(folder, conn, year, orders, categories):
+    path = folder / "SAP" / f"DEMO-PO-{year}.xlsx"
+    sheet(path, "Orders", PO_COLS, orders, {"PO Net Price", "PO Order Value"})
+    importer.import_file(conn, path)
+    with conn:
+        rel = path.relative_to(folder).as_posix()
+        conn.execute("UPDATE sap_po_files SET path=? WHERE path=?", (rel, str(path.resolve())))
+        # 模拟订单有明确的报价来源，直接沿用品类，避免按短品名猜成“其他”。
+        conn.executemany("UPDATE sap_po_items SET category=? WHERE purchase_order=?",
+                         [(cat, row[0]) for row, cat in zip(orders, categories, strict=True)])
 
 
 def ledgers(folder, conn):
     rng = Random(260317)
-    orders = defaultdict(list)
-    for batch in range(100):
-        anchor = batch < 5
-        project = PROJECTS[0] if anchor else PROJECTS[1 + (batch-5) % (len(PROJECTS)-1)]
-        year = 2022 + batch % 5
-        when = date(year, 2 + batch % 8, 8 + batch % 16)
-        items, rows, eligible = [], [], []
-        # 97 份 50 行、3 份 49 行，另有 3 份单项函件。
-        for j in range(50 - int(batch >= 97)):
-            i = batch * 50 + j
-            p = PRODUCTS[i % len(PRODUCTS)]
-            if anchor and j == 0:
-                vendor = (0, 0, 1, 2, 1)[batch]
-                item = _quote(PRODUCTS[0], vendor, when, AXIS[batch][0], status="历史报价")
-            else:
-                if anchor and p.category == "7-Axis":
-                    p = PRODUCTS[9]
-                vendor = p.family * 8 + (i // len(PRODUCTS) + i) % 8
-                status = rng.choices(STATUS, weights=(40, 26, 10, 21, 3))[0]
-                if p.category == "3rd Party Certification":
-                    status = "预估价"  # 没有可直接采用的正式报价
-                upgrade = i % 4 == 2
-                currency = ("EUR" if i % 13 == 0 else "USD" if i % 29 == 0 else "CNY")
-                tax = 1 if i % 9 == 0 else None if i % 37 == 0 else 0
-                price = round(p.price * (1 + (2026-year) * 0.035) * rng.uniform(.94, 1.08)
-                              * (1.2 if upgrade else 1) * (1.13 if tax else 1)
-                              / {"CNY": 1, "EUR": 8, "USD": 7}[currency], 2)
-                if i % 223 == 0:
-                    price, status = None, "未标注"
-                item = _quote(p, vendor, when if i % 193 else None, price, currency, status, upgrade, tax)
-                if status in ("历史报价", "本次报价") and tax == 0 and item["quote_date"]:
-                    eligible.append((item, vendor))
-            item.update(source_location=f"Quotation!R{j+2}", item_project=project)
-            items.append(item)
-            rows.append([project, item["supplier"], item["category"], item["product_name"], item["spec"],
-                         item["brand"], item["qty"], item["unit"], item["unit_price"], item["currency"],
-                         {0: "未税", 1: "含税", None: "待确认"}[item["tax_included"]], item["price_status"],
-                         when if item["quote_date"] else None, item["terms"]])
-        dest = folder / "raw_data" / project
-        dest.mkdir(exist_ok=True)
-        path = dest / f"{project}-{year}-模拟询比价-{batch+1:03d}.xlsx"
-        sheet(path, "Quotation", QUOTE_COLS, rows, {"Unit price"})
-        _add_file(conn, folder, path, project, items)
-        for k in range(100):
-            if anchor and k == 0:
-                item, vendor, net = items[0], (0, 0, 1, 2, 1)[batch], AXIS[batch][1]
-            else:
-                item, vendor = eligible[k % len(eligible)]
-                net = round(item["unit_price"] * rng.uniform(.87, .98), 2)
-            orders[year].append(_po(batch*100+k, project, item, vendor,
-                                    when + timedelta(days=7 + k//2), net))
-    for year, rows in orders.items():
-        path = folder / "SAP" / f"DEMO-PO-{year}.xlsx"
-        sheet(path, "Orders", PO_COLS, rows, {"PO Net Price", "PO Order Value"})
-        importer.import_file(conn, path)
-        with conn:
-            conn.execute("UPDATE sap_po_files SET path=? WHERE path=?",
-                         (path.relative_to(folder).as_posix(), str(path.resolve())))
+    order_id = 0
+    for offset, (ask, deal) in enumerate(AXIS):
+        year = 2022 + offset
+        orders, categories = [], []
+        for project_index, project in enumerate(PROJECTS):
+            when = date(year, 2 + project_index, 8 + offset)
+            entries = []
+            if project == "AURORA":
+                vendor = (0, 0, 1, 2, 1)[offset]
+                anchor = _quote(product("AX6"), vendor, when, ask, status="历史报价")
+                entries.append((anchor, vendor, deal))
+            families = GROUPS[(project_index - offset) % len(GROUPS)]
+            for index, p in enumerate(PRODUCTS):
+                if p.family in families and (year >= 2024 or p.category in FREQUENT):
+                    entries.append(_history(p, index, year, when, rng))
+            if not entries:
+                continue
+            items, rows = [], []
+            for n, (item, vendor, net) in enumerate(entries, 2):
+                item.update(source_location=f"Quotation!R{n}", item_project=project)
+                items.append(item)
+                rows.append([project, item["supplier"], item["category"], item["product_name"], item["spec"],
+                             item["brand"], item["qty"], item["unit"], item["unit_price"], item["currency"],
+                             {0: "未税", 1: "含税", None: "待确认"}[item["tax_included"]], item["price_status"],
+                             when, item["terms"]])
+                if net is not None:
+                    orders.append(_po(order_id, project, item, vendor, when + timedelta(days=7), net))
+                    categories.append(item["category"])
+                    order_id += 1
+            dest = folder / "raw_data" / project
+            dest.mkdir(exist_ok=True)
+            path = dest / f"{project}-{year}-模拟询比价.xlsx"
+            sheet(path, "Quotation", QUOTE_COLS, rows, {"Unit price"})
+            _add_file(conn, folder, path, project, items)
+        _write_orders(folder, conn, year, orders, categories)
 
 
 def letters(folder, conn):
     for suffix, cat in ((".msg", "Rivet"), (".pdf", "Roller bed 滚床"), (".png", "Sealing 涂胶")):
         p = next(p for p in PRODUCTS if p.category == cat)
-        vendor = p.family * 8
+        vendor = p.family * VENDORS_PER_FAMILY
         when = date(2026, 11, 18)
         item = _quote(p, vendor, when, p.price)
+        item["item_project"] = "FALCON"
         subject = "模拟报价函 " + p.name
         path = folder / "raw_data" / "FALCON" / (subject + suffix)
         lines = [f"项目  FALCON     日期  {when}", "供方  " + item["supplier"],
@@ -201,12 +229,16 @@ def populate(folder):
         inquiries(folder)
         ledgers(folder, conn)
         letters(folder, conn)
-        for table, count in (("quote_items", 5000), ("sap_po_items", 10000), ("supplier_contacts", 150)):
-            if conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] != count:
-                raise ValueError(f"{table} 条目数异常")
-        cats = {r[0] for r in conn.execute("SELECT DISTINCT category FROM quote_items")}
-        if cats != {p.category for p in PRODUCTS} or conn.execute("PRAGMA foreign_key_check").fetchone():
-            raise ValueError("合成数据品类或来源关系不完整")
+        # 防止精简时遗漏主机厂空表的可用价格，或让 SAP 的品类与报价脱节。
+        quotes = set(map(tuple, conn.execute(
+            "SELECT category,product_name,spec FROM quote_items WHERE price_status IN ('本次报价','成交价') "
+            "AND unit_price>0 AND currency='CNY' AND tax_included=0")))
+        expected = {(p.category, p.name, p.spec) for p in PRODUCTS
+                    if p.category != "3rd Party Certification"}
+        orders = set(map(tuple, conn.execute(
+            "SELECT category,material_desc,manufacturer_part_no FROM sap_po_items")))
+        if quotes != expected or orders != expected or conn.execute("PRAGMA foreign_key_check").fetchone():
+            raise ValueError("模拟报价、采购明细或来源关系不完整")
         conn.execute("PRAGMA journal_mode=DELETE")
     finally:
         conn.close()

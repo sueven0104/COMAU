@@ -6,6 +6,23 @@
   const fmtInt = new Intl.NumberFormat('zh-CN');
   const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const demo = document.body.dataset.demo === 'true';
+  let library;
+  const libraryReady=demo && import('./plans.js').then(({plans})=>{
+    library=plans($('#planLibrary'),api,toast,data=>{
+      resetInquiry();
+      state.batch=data.batch_id;
+      state.form=data.form;
+      state.results=data.results;
+      $('#uploadStage').hidden=true;
+      $('#resultStage').hidden=false;
+      $('#resetInquiry').hidden=false;
+      markSteps(2,3);
+      renderResults();
+      loadCost(data);
+      $('#resultStage').scrollIntoView({block:'start'});
+    });
+    library.mask($('#maskToggle').checked);
+  });
   if (!REDUCED) {
     let spotRaf = 0;
     window.addEventListener('pointermove', (e) => {
@@ -286,6 +303,15 @@
   }
 
   function resetInquiry() {
+    library?.reset();
+    state.request = null;
+    state.uploading = false;
+    stopProcessing(false);
+    state.cost = state.form = null;
+    $('#costSummary').replaceChildren();
+    $('#costSummary').hidden = true;
+    $('#downloadFilled').disabled = false;
+    $('#downloadFilled').textContent = '下载回填原表';
     state.file = null;
     state.batch = null;
     state.results = [];
@@ -308,7 +334,7 @@
 
   function selectFile(file) {
     if (!file) return;
-    if (!/\.xlsx$/i.test(file.name)) { toast('仅支持 .xlsx 询价清单', 'error'); return; }
+    if (!/\.xls[xm]$/i.test(file.name)) { toast('仅支持 .xlsx 或 .xlsm 询价清单', 'error'); return; }
     if (file.size > 20 * 1024 * 1024) { toast('文件超过 20 MB，请拆分后再上传', 'error'); return; }
     state.file = file;
     const chip = $('#fileChip');
@@ -318,20 +344,26 @@
       '<span class="fc-size">' + (file.size / 1024).toFixed(0) + ' KB</span>' +
       '<button type="button" class="chip-x" id="clearFile" aria-label="移除文件">×</button>';
     $('#uploadBtn').disabled = false;
+    if (demo) $('#uploadBtn').scrollIntoView({block:'nearest', behavior:REDUCED ? 'auto' : 'smooth'});
   }
 
   async function loadDemoSamples() {
     const panel = $('.demo-samples');
-    $('#dropzone p').textContent = '路演版仅接受上方三份模拟原表';
-    $('.upload-actions .hint').textContent = '使用模拟报价匹配，结果可导出为 Excel';
+    $('#view-inquiry .view-head p').textContent = '主机厂空表匹配完成后可在线调整工时、质保和毛利率，实时试算项目报价并导出 Excel。基础清单支持多币种报价草稿。';
+    $('#stepper [data-step="3"] b').textContent = '试算与导出';
+    $('#stepper [data-step="3"] small').textContent = '调整参数，导出 Excel 或草稿';
+    $('#view-inquiry aside .panel-desc').textContent = '下表列出基础清单的常用表头。主机厂空表还支持设备描述、技术要求、Equipment 和 WBS 成本明细。';
+    $('#dropzone p').textContent = '仅接受上方未修改的模拟原表';
+    $('.upload-actions .hint').textContent = '系统从模拟库取价，必要时调用模型识别设备';
     try {
-      const {samples} = await api('/api/environment');
-      samples.forEach((name, idx) => {
-        const path = '/api/demo/inquiry/' + (idx + 1);
+      const {samples, forms = []} = await api('/api/environment');
+      function choice(name, idx, form) {
+        const path = (form ? '/api/demo/forms/' : '/api/demo/inquiry/') + (idx + 1);
         const group = document.createElement('span');
         const pick = document.createElement('button');
         pick.type = 'button';
-        pick.textContent = name.replace(/^\d+-|\.xlsx$/g, '');
+        pick.textContent = form ? name.split('_')[0] + '  ' + name.split('_')[2] : name.replace(/^\d+-|\.xlsx$/g, '');
+        pick.title = name;
         pick.onclick = async () => {
           pick.disabled = true;
           try {
@@ -340,7 +372,7 @@
             const file = new File([await r.blob()], name);
             if (!state.uploading) selectFile(file);
           } catch {
-            toast('模拟清单读取失败，请重置路演数据', 'error');
+            toast('模拟清单读取失败，请检查原表', 'error');
           } finally {
             pick.disabled = false;
           }
@@ -352,8 +384,10 @@
         down.setAttribute('aria-label', down.title);
         down.textContent = '↓';
         group.append(pick, down);
-        $('#demoChoices').append(group);
-      });
+        $(form ? '#formChoices' : '#demoChoices').append(group);
+      }
+      forms.forEach((name, i) => choice(name, i, true));
+      samples.forEach((name, i) => choice(name, i, false));
       panel.hidden = false;
     } catch { toast('无法加载路演清单', 'error'); }
   }
@@ -404,6 +438,7 @@
 
   async function doUpload() {
     if (!state.file || state.uploading) return;
+    const request = state.request = {};
     state.uploading = true;
     const fd = new FormData();
     fd.append('file', state.file);
@@ -415,7 +450,9 @@
     startProcessing();
     try {
       const data = await api('/api/inquiry/upload', {method:'POST', body: fd});
+      if (state.request !== request) return;
       state.batch = data.batch_id;
+      state.form = data.form;
       state.results = Array.isArray(data.results) ? data.results : [];
       state.tierFilter = '全部';
       state.resultQuery = '';
@@ -424,19 +461,91 @@
       $('#processingStage').hidden = true;
       $('#resultStage').hidden = false;
       renderResults();
+      if (state.form && !state.form.equipment) loadCost();
       toast('匹配完成，共 ' + fmtInt.format(data.count || state.results.length) + ' 行');
       setTimeout(() => {
         const el = $('#resultStage');
-        if (el) el.scrollIntoView({behavior: REDUCED ? 'auto' : 'smooth', block:'start'});
+        if (el && state.request === request) el.scrollIntoView({behavior: REDUCED ? 'auto' : 'smooth', block:'start'});
       }, 60);
     } catch (err) {
+      if (state.request !== request) return;
       stopProcessing(false);
       $('#processingStage').hidden = true;
       $('#uploadStage').hidden = false;
       markSteps(0, 1);
       toast('匹配失败：' + friendlyError(err.message || err), 'error');
     } finally {
-      state.uploading = false;
+      if (state.request === request) state.uploading = false;
+    }
+  }
+
+  async function loadCost(saved=null) {
+    const batch = state.batch, form = state.form;
+    const root = $('#costSummary'), button = $('#downloadFilled');
+    root.hidden = false;
+    const missing = state.results.filter(r => r.suggested_price == null).length;
+    if (missing) {
+      root.textContent = 'Cost Summary · 还有 ' + missing + ' 行设备待确认，暂不计算总价。可下载部分回填表核对。';
+      button.textContent = '下载部分回填表';
+      return;
+    }
+    button.disabled = true;
+    root.innerHTML = '<div class="cost-loading" role="status">正在按 V13 计算项目成本和未税报价…</div>';
+    try {
+      const [model, base] = await Promise.all([import('./cost.js'),
+        saved?.base || api('/api/inquiry/' + batch + '/cost?revision=' + encodeURIComponent(form.revision), {cache:'no-store'})]);
+      if (batch !== state.batch) return;
+      if (!base.ready) throw new Error('配套报价或成本参数不完整，暂不计算总价。');
+      state.cost = model.mountCost(root, base, form, button, downloadFilled,saved?.settings);
+      if(saved)root.querySelector('.cost-caption').prepend('历史匹配 · ');
+      if(!form.masked){
+        await libraryReady;
+        if(batch===state.batch)library.bind(root,batch,state.cost,saved?.plan,()=>batch===state.batch);
+      }
+    } catch (err) {
+      if (batch !== state.batch) return;
+      root.textContent = 'Cost Summary · ' + err.message + ' ';
+      const retry = document.createElement('button');
+      retry.className = 'btn btn-ghost sm';
+      retry.textContent = '重新计算';
+      retry.onclick = ()=>loadCost(saved);
+      root.append(retry);
+    }
+  }
+
+  async function downloadFilled() {
+    const button = $('#downloadFilled'), batch = state.batch, form = state.form, cost = state.cost;
+    if (!batch || !form || button.disabled) return;
+    const settings = cost?.settings();
+    if (cost && !settings) return;
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = '正在导出…';
+    cost?.exporting(true);
+    try {
+      const res = await fetch('/api/inquiry/' + batch + '/filled.xlsx', settings ?
+        {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(settings)} : {});
+      if (!res.ok) {
+        const detail = (await res.json()).detail;
+        throw new Error(typeof detail==='string' ? detail : '请检查工时和费率后再导出');
+      }
+      const file = await res.blob();
+      if (batch !== state.batch) return;
+      const link = document.createElement('a');
+      link.download = form.name.replace('空表', '已回填').replace('Blank', 'Filled');
+      link.href = URL.createObjectURL(file);
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      markSteps(3, 3);
+      toast(cost ? '已导出当前试算，Excel 金额核对一致' : '已导出部分回填表');
+    } catch (e) {
+      if (batch === state.batch) toast(e.message || '回填失败，请重新下载', 'error');
+    } finally {
+      if (batch === state.batch) {
+        button.disabled = false;
+        button.textContent = label;
+        cost?.exporting(false);
+      }
     }
   }
 
@@ -453,7 +562,8 @@
         const c = counts[t.name] || 0;
         const pct = total ? Math.round(c / total * 100) : 0;
         const cls = t.key === 'none' ? ' alert' : (t.key === 'exact' ? ' accent' : '');
-        return '<div class="stat-cell' + cls + '"><span>' + t.name + '</span><b>' + fmtInt.format(c) + '</b><small>' + pct + '% · ' + t.note + '</small></div>';
+        const note = state.form && !state.form.equipment && t.key === 'similar' ? '语义匹配' : t.note;
+        return '<div class="stat-cell' + cls + '"><span>' + t.name + '</span><b>' + fmtInt.format(c) + '</b><small>' + pct + '% · ' + note + '</small></div>';
       }).join('');
 
     $('#distBar').innerHTML = TIERS.filter((t) => counts[t.name]).map((t) =>
@@ -467,6 +577,25 @@
 
     setText('resultMeta', '共 ' + total + ' 行 · 批次 ' + String(state.batch || '').slice(0, 8).toUpperCase() + ' · 建议价需人工确认');
     $('#downloadDraft').href = '/api/inquiry/' + state.batch + '/draft.xlsx';
+    const f = state.form;
+    $('#resultTable th').textContent = f ? '回填格' : '行号';
+    $('#resultSearch').placeholder = f ? '搜索设备 / 规格 / 报价索引' : '搜索产品 / 依据 / 说明';
+    $('#formStats').hidden = $('#downloadFilled').hidden = !f;
+    $('#downloadDraft').classList.toggle('btn-primary', !f);
+    $('#downloadDraft').classList.toggle('btn-ghost', !!f);
+    if (f?.equipment) {
+      $('#downloadFilled').disabled = false;
+      setText('formStats', f.name + ' · 回填 ' + f.filled + ' / ' + total +
+        ' 行。按同币种历史中位价估算，未匹配留空。万元列自动换算，未注明币种和税别默认人民币未税，请核对规格。');
+    } else if (f) {
+      const usage = f.tokens == null ? '接口未返回用量' : fmtInt.format(f.tokens) + ' tokens';
+      const pending = total - f.rules - f.ai;
+      setText('formStats', f.name.split('_')[0] + '　规格核对 ' + f.rules + ' 行　AI 语义匹配 ' +
+        f.ai + ' / ' + f.requested + ' 行　' + usage + '　人民币未税，成交优先，同档取最近一笔。' +
+        (f.failed ? '模型调用失败，请重试。' : '') + (pending ? pending + ' 行待确认，单价留空。' : '') +
+        (rs[0]?.scale === 10000 ? '原表自动换算为万元。' : '') +
+        '回填 Excel 包含当前试算，草稿仅含设备匹配依据。');
+    }
     const search = $('#resultSearch');
     if (search && search.value !== state.resultQuery) search.value = state.resultQuery;
     paintResultRows();
@@ -477,7 +606,7 @@
     const list = state.results.map((r, i) => ({r, i})).filter(({r}) => {
       if (state.tierFilter !== '全部' && r.tier !== state.tierFilter) return false;
       if (!q) return true;
-      return [r.product, r.tier, r.basis, r.explanation].some((v) => String(v || '').toLowerCase().includes(q));
+      return [r.product, r.tier, r.basis, r.explanation, r.sheet, r.ref].some((v) => String(v || '').toLowerCase().includes(q));
     });
     const body = $('#resultBody');
     if (!list.length) {
@@ -487,18 +616,20 @@
     }
     body.innerHTML = list.map(({r, i}) => {
       const groups = r.currency_prices?.length ? r.currency_prices : [r];
+      const money = state.form ? v => v.toLocaleString('zh-CN', {minimumFractionDigits:2,maximumFractionDigits:2}) : num;
       const price = groups.map(g => g.suggested_price == null ? '—' :
-        num(g.suggested_price) + ' ' + esc(g.currency || '币种未标注')).join('<br>');
+        money(g.suggested_price) + ' ' + esc(g.currency || '币种未标注')).join('<br>');
       const range = groups.map(g => g.price_range ?
-        num(g.price_range[0]) + ' ~ ' + num(g.price_range[1]) + ' ' + esc(g.currency || '币种未标注') : '—').join('<br>');
+        money(g.price_range[0]) + ' ~ ' + money(g.price_range[1]) + ' ' + esc(g.currency || '币种未标注') : '—').join('<br>');
       const k = tierKey(r.tier);
       const warn = k === 'none' ? ' none' : (k === 'weak' ? ' weak' : '');
       const confirmText = r.tier === '精确匹配'
         ? '可直接引用，建议复核报价日期与商务条款'
         : (r.tier === '无匹配' ? '无历史依据，需发起新询价并人工确认' : '该行为参考估算，报价前必须人工确认');
       return '<tr class="res-row' + warn + '" data-row="' + i + '">' +
-          '<td class="mono dim">' + esc(r.row_index) + '</td>' +
-          '<td><div class="prod">' + esc(r.product || '—') + '</div></td>' +
+          '<td class="mono dim">' + esc(r.target || r.row_index) + '</td>' +
+          '<td><div class="prod">' + esc(r.product || '—') + '</div>' +
+          (r.sheet ? '<div class="form-match">' + esc([r.sheet, r.method, r.matched_name, r.ref].filter(Boolean).join(' / ')) + '</div>' : '') + '</td>' +
           '<td><span class="tier-badge ' + k + '">' + esc(r.tier) + '</span></td>' +
           '<td class="mono price">' + price + '</td>' +
           '<td class="mono range">' + range + '</td>' +
@@ -575,6 +706,7 @@
   /* ---------- 数据脱敏 ---------- */
   function applyMaskState(st) {
     const on = !!(st && st.enabled);
+    library?.mask(on);
     chatUI.mask(on);
     const box = $('#maskToggle');
     if (box) box.checked = on;
@@ -700,6 +832,7 @@
       state.resultQuery = e.target.value;
       paintResultRows();
     });
+    $('#downloadFilled').addEventListener('click', downloadFilled);
     $('#downloadDraft').addEventListener('click', () => {
       toast('正在生成报价建议草稿…');
       setTimeout(() => markSteps(3, 3), 700);
@@ -722,6 +855,7 @@
           body: JSON.stringify({enabled: on})
         });
         applyMaskState(st);
+        if (demo && (state.form || state.uploading)) resetInquiry();
         toast(on
           ? '数据脱敏已开启，价格按随机系数缩放，对话请求使用替代标识'
           : '数据脱敏已关闭');

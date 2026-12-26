@@ -36,6 +36,8 @@ class MatchResult:
 
     currency: str = None
     currency_prices: list[CurrencyPrice] = field(default_factory=list)
+    budget_label: str = ''
+    sample_count: int = 0
 
 
 def _aggregate_prices(rows):

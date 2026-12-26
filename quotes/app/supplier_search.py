@@ -27,6 +27,12 @@ for _category in SEED_CATEGORIES:
 _SUFFIX = r'(?:成套设备|系统|设备|装置)'
 _EN_SUFFIX = r'(?:systems?|equipment|machines?)'
 _EN_NAMES = '|'.join(re.escape(word) for word in _ALIASES if word.isascii())
+_ZH_NAMES = '|'.join(sorted((re.escape(word) for word in _ALIASES if not word.isascii()), key=len, reverse=True))
+_MODIFIER = (
+    r'半自动|全自动|自动|手动|手工|人工|气动|电动|液压|伺服|'
+    r'便携式?|固定式?|悬挂式?|分体式?|一体式?|高速|低速|中频|高频|直流|交流|在线|离线|干式|湿式|单边|双面'
+)
+_MODIFIER_SPLIT = re.compile(rf'(?<![非不无])({_MODIFIER})(?=(?:{_ZH_NAMES})(?:{_SUFFIX})?(?:\s|$))')
 _PHRASE = re.compile('(' + '|'.join(map(re.escape, _GUNS))
                      + rf'|(?<![a-z])(?:{_EN_NAMES}|[a-z]+) {_EN_SUFFIX}\b)')
 _NOT_EQUIPMENT = re.compile(r'配件|备件|管线包|维修|维保|保养|改造|调试|服务|spare parts?|repair|service')
@@ -71,10 +77,21 @@ def is_product_query(terms):
     return any(term in _GUNS or _equipment_core(term) for term in terms)
 
 
+def broad_category_term(terms):
+    for term in terms:
+        if term in _ALIASES:
+            return term
+        core = _equipment_core(term)
+        if core and core in _ALIASES:
+            return core
+    return ''
+
+
 def split_terms(query):
     # 保留连写的品牌、动力类型等限定词，也保留英文短语内的空格。
     query = re.sub(rf'(?<={_HAN})\s+(?={_SUFFIX}(?:\s|$))', '', query)
     query = re.sub(rf'(?<=[a-z])(?={_HAN}{{2,}}{_SUFFIX}(?:\s|$))', ' ', query)
+    query = _MODIFIER_SPLIT.sub(r' \1 ', query)
     parts = _PHRASE.split(query)
     return [term for i, part in enumerate(parts)
             for term in ([part] if i % 2 else part.split())]

@@ -582,3 +582,74 @@ def test_no_result_skips_semantic_when_embed_disabled():
     out = chat.answer_question(conn, fake, "机器人第七轴多少钱")
     assert out["matched_count"] == 0
     assert out["selection"]["route"] != "历史报价语义检索"
+
+
+def test_cross_category_fallback_finds_misclassified_compound_equipment(monkeypatch):
+    monkeypatch.setattr(chat.masking, "_enabled", False)
+    conn = _seed()
+    fid = conn.execute("SELECT id FROM source_files").fetchone()[0]
+    db.insert_quote_items(conn, fid, "BAIC", [
+        {"supplier": "SCA", "category": "Sealing 涂胶", "product_name": "自动涂胶系统",
+         "spec": "单泵", "unit_price": 200000.0, "currency": "CNY", "tax_included": False,
+         "price_status": "成交价", "quote_date": "2026-09-01", "source_location": "R3"},
+        {"supplier": "检具厂", "category": "Gauge 检具", "product_name": "焊缝检测装置",
+         "spec": "常规", "unit_price": 50000.0, "currency": "CNY", "tax_included": False,
+         "price_status": "成交价", "quote_date": "2026-10-01", "source_location": "R4"},
+        {"supplier": "ISV", "category": "Vision 视觉", "product_name": "涂胶检测系统",
+         "spec": "一拖一", "unit_price": 100000.0, "currency": "CNY", "tax_included": False,
+         "price_status": "成交价", "quote_date": "2026-08-01", "source_location": "R5"},
+        {"supplier": "爱特视", "category": "Vision 视觉", "product_name": "涂胶视觉检测设备",
+         "spec": "一拖一", "unit_price": 28500.0, "currency": "CNY", "tax_included": False,
+         "price_status": "本次报价", "quote_date": "2026-08-01", "source_location": "R6"},
+    ])
+    # 1) 模型把“涂胶检测”误判为 Sealing 涂胶 + keyword="涂胶 检测"（reinforce 剔除“涂胶”后仅剩“检测”）
+    fake = FakeLLMClient(chat_responses=[
+        dict(INTENT, categories=["Sealing 涂胶"], keyword="涂胶 检测", purchase_type="设备本体"),
+        {"matched": [1, 2], "excluded": [{"row": 3, "reason": "其他设备"}]},
+        "找到涂胶检测记录",
+    ])
+    out = chat.answer_question(conn, fake, "涂胶检测")
+    assert out["selection"]["route"] == "跨品类检索"
+    assert [c["product_name"] for c in out["citations"]] == ["涂胶检测系统", "涂胶视觉检测设备"]
+
+    # 2) 模型输出整词 keyword="涂胶检测" + 误判品类：直接跨品类命中，无需扩词
+    fake2 = FakeLLMClient(chat_responses=[
+        dict(INTENT, categories=["Sealing 涂胶"], keyword="涂胶检测", purchase_type="设备本体"),
+        {"matched": [1]},
+        "找到涂胶检测系统",
+    ])
+    out2 = chat.answer_question(conn, fake2, "涂胶检测")
+    assert out2["selection"]["route"] == "跨品类检索"
+    assert [c["product_name"] for c in out2["citations"]] == ["涂胶检测系统"]
+
+    # 3) 用户前端手动限定 Sealing 涂胶时，必须尊重手动品类筛选，不能跨品类越界
+    fake3 = FakeLLMClient(chat_responses=[
+        dict(INTENT, categories=["Sealing 涂胶"], keyword="涂胶检测", purchase_type="设备本体"),
+        {"terms": ["检测", "视觉检测"]},
+    ])
+    fake3.has_embed = False
+    out3 = chat.answer_question(conn, fake3, "涂胶检测", category="Sealing 涂胶")
+    assert out3["matched_count"] == 0 and not out3["citations"]
+
+
+def test_cross_category_keyword_expansion_when_exact_phrase_absent(monkeypatch):
+    monkeypatch.setattr(chat.masking, "_enabled", False)
+    conn = _seed()
+    fid = conn.execute("SELECT id FROM source_files").fetchone()[0]
+    db.insert_quote_items(conn, fid, "BAIC", [
+        {"supplier": "SCA", "category": "Sealing 涂胶", "product_name": "自动涂胶系统",
+         "spec": "单泵", "unit_price": 200000.0, "currency": "CNY", "tax_included": False,
+         "price_status": "成交价", "quote_date": "2026-09-01", "source_location": "R3"},
+        {"supplier": "爱特视", "category": "Vision 视觉", "product_name": "涂胶视觉检测设备",
+         "spec": "一拖一", "unit_price": 28500.0, "currency": "CNY", "tax_included": False,
+         "price_status": "本次报价", "quote_date": "2026-08-01", "source_location": "R6"},
+    ])
+    fake = FakeLLMClient(chat_responses=[
+        dict(INTENT, projects=["BAIC"], categories=["Sealing 涂胶"], keyword="涂胶检测"),
+        {"terms": ["涂胶", "检测", "视觉检测"]},
+        {"matched": [1], "excluded": [{"row": 2, "reason": "其他设备"}]},
+        "BAIC 涂胶视觉检测设备 28,500 CNY",
+    ])
+    out = chat.answer_question(conn, fake, "BAIC 涂胶检测")
+    assert out["selection"]["route"] == "关键词扩展"
+    assert [c["product_name"] for c in out["citations"]] == ["涂胶视觉检测设备"]

@@ -135,6 +135,24 @@ def test_code_digits_are_not_dates(conn, project):
         assert (f.date_from, f.date_to, f.price_status) == (start, end, None)
 
 
+def test_reinforce_does_not_lock_compound_noun_to_prefix_category(conn):
+    db.insert_quote_items(conn, 1, "BAIC", [
+        dict(supplier="SCA", category="Sealing 涂胶", product_name="自动涂胶系统", unit_price=100,
+             currency="CNY", item_project="BAIC", price_status="成交价"),
+        dict(supplier="ISV", category="Vision 视觉", product_name="涂胶检测系统", unit_price=50,
+             currency="CNY", item_project="BAIC", price_status="成交价"),
+    ])
+    index = free.vocabulary(conn, *chat._vocabulary(conn))
+    f = retriever.QueryFilter(categories=["Vision 视觉"], keyword="涂胶检测")
+    free.reinforce(f, "BAIC 涂胶检测多少钱", index, None, None)
+    assert f.categories == ["Vision 视觉"]
+    assert f.keyword == "涂胶检测"
+    f2 = retriever.QueryFilter(categories=None, keyword="涂胶检测")
+    free.reinforce(f2, "BAIC 涂胶检测多少钱", index, None, None)
+    assert f2.categories is None
+    assert f2.keyword == "涂胶检测"
+
+
 def test_paged_candidate_view_is_separate_and_masked(tmp_path, monkeypatch):
     tc, c = _client(monkeypatch, tmp_path)
     fid = server_seed(c)

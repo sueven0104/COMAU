@@ -319,3 +319,70 @@ def test_equipment_modifiers_and_accessory_categories(equipment_directory):
     assert contacts.lookup(conn, '滚床设备供应商')['history']['item_count'] == 1
     assert not contacts.lookup(conn, '拧紧系统供应商').get('history')
     assert '软件厂' not in {s['company'] for s in contacts.lookup(conn, '涂胶装置供应商')['history']['suppliers']}
+
+
+@pytest.mark.parametrize('question', [
+    '滚床找谁买？',
+    '滚床能选哪几家？',
+    '谁做滚床',
+    '哪家做滚床',
+    '滚床 厂家',
+    '滚床 生产厂家',
+    '滚床 厂商',
+    '滚床 供货商',
+    '滚床 制造商',
+    '滚床 联系方式',
+    '滚床 联系方法',
+    '滚床 联系人',
+    '滚床 联系人员',
+    '滚床 联络人',
+    '滚床 联络方式',
+    '滚床 电话号码',
+    '滚床 对接人',
+    '滚床 负责人',
+    '滚床 销售',
+    '滚床 业务员',
+    '滚床 座机',
+    '滚床 微信',
+    '帮我查下滚床的联络人',
+    '看看滚床的联系人',
+])
+def test_natural_language_contact_and_vendor_synonyms(equipment_directory, question):
+    result = contacts.lookup(equipment_directory, question)
+    assert result and result['kind'] == 'supplier_contacts'
+    assert [s['company'] for s in result['suppliers']] == ['己厂']
+
+
+@pytest.mark.parametrize('question', [
+    '视觉能选哪几家？',
+    '视觉 联络人',
+    '视觉 厂家',
+    '我想查一下甲厂的联络人',
+    '甲厂公司的联系方式',
+])
+def test_user_natural_queries_and_company_suffixes(equipment_directory, question):
+    result = contacts.lookup(equipment_directory, question)
+    assert result and result['matched_count'] >= 1
+
+
+def test_modifier_product_split_and_broad_hint(equipment_directory):
+    conn = equipment_directory
+    fid = conn.execute('SELECT id FROM source_files').fetchone()[0]
+    db.insert_quote_items(conn, fid, 'P', [
+        dict(supplier='焊枪甲厂', product_name='手动钢点焊枪', category='Welding Gun 焊枪'),
+        dict(supplier='焊枪乙厂', product_name='手动中频一体化焊枪', category='Welding Gun 焊枪'),
+    ])
+    result = contacts.lookup(conn, '手动焊枪有什么推荐厂家？')
+    assert result and result['kind'] == 'supplier_contacts'
+    assert {s['company'] for s in result['history']['suppliers']} == {'焊枪甲厂', '焊枪乙厂'}
+    assert '焊枪' in result['answer']
+
+
+def test_category_fallback_and_price_guards(equipment_directory):
+    for q in ('联系方式', '厂家', '联系人', '联络人', '找谁买', '能选哪几家'):
+        res = contacts.lookup(equipment_directory, q, category='Roller bed 滚床')
+        assert res and [s['company'] for s in res['suppliers']] == ['己厂']
+    for price_q in ('滚床各家厂家报价对比', '滚床哪家最便宜？', '滚床哪家最低？', '视觉预算大概多少'):
+        assert contacts.lookup(equipment_directory, price_q) is None
+    mixed = contacts.lookup(equipment_directory, '甲厂的报价和联络人是谁？')
+    assert mixed and mixed['choose'] is True

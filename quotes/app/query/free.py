@@ -313,7 +313,11 @@ def reinforce(f, question, index, category, status):
         if field == "model" and re.search(r"物料号|物料编码|型号", q) and q.count("型号") <= 1:
             f.model = value
         if field in explicit and value not in explicit[field]:
-            explicit[field].append(value)
+            tail = rest[end:]
+            # 品类词紧跟未知实词（如“涂胶检测”中的“涂胶”后接“检测”）属于复合设备名，不强行锁定为单一品类。
+            if (field != "categories" or not tail or _SEPARATORS.match(tail)
+                    or _FILL.match(tail) or _DATE.match(tail) or _STATUS.match(tail)):
+                explicit[field].append(value)
         rest = rest[end:]
     # 先屏蔽已识别的项目、型号等字面量，X2411 和含年份的物料号都不是日期条件。
     when = "".join(date_text)

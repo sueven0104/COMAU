@@ -101,7 +101,7 @@ class LLMClient:
             kw["stream"] = True
         return kw
 
-    def chat(self, system: str, user: str, images=None) -> str:
+    def chat(self, system: str, user: str, images=None, *, on_usage=None) -> str:
         content = [{"type": "text", "text": user}]
         for img in images or []:
             b64 = base64.b64encode(Path(img).read_bytes()).decode()
@@ -119,6 +119,8 @@ class LLMClient:
             log.error("LLM 调用失败 model=%s（耗时 %.1fs）：%s",
                       model, time.perf_counter() - t0, e)
             raise
+        if on_usage is not None:
+            on_usage(getattr(resp, "usage", None))
         out = resp.choices[0].message.content
         log.debug("LLM 响应 model=%s 输出 %d 字符 耗时 %.1fs",
                   model, len(out or ""), time.perf_counter() - t0)
@@ -148,9 +150,10 @@ class LLMClient:
         log.debug("LLM 流式响应 model=%s 输出 %d 字符 耗时 %.1fs",
                   self.text_model, total, time.perf_counter() - t0)
 
-    def chat_json(self, system: str, user: str, images=None) -> dict:
+    def chat_json(self, system: str, user: str, images=None, *, on_usage=None) -> dict:
         try:
-            return parse_json_loose(self.chat(system, user, images))
+            opts = {"on_usage": on_usage} if on_usage is not None else {}
+            return parse_json_loose(self.chat(system, user, images, **opts))
         except (json.JSONDecodeError, ValueError) as e:
             log.warning("LLM 返回内容无法解析为 JSON：%s", e)
             raise LLMError(f"LLM 返回内容无法解析为 JSON: {e}") from e

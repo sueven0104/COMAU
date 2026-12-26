@@ -47,6 +47,7 @@ purchase_type(采购对象类型，从以下值选择一个：{types})，
 查询范围中的字段已由用户选定。项目代号只表示所属项目，不能当作品名、型号、品牌或供应商。
 已选品类按完整品类检索，不要把项目代号或品类别名重复填入 keyword。保留用户另行指定的型号、物料号、规格等关键词。
 服务可能跨品类，查机器人调试等服务时保留设备名和服务关键词，不限定品类。
+跨工艺或带附加功能的复合设备（如"涂胶检测"属于视觉检测而非普通涂胶设备）归类不确定时，categories 置 null，把拆分后的关键词填入 keyword，避免限定错品类导致漏查。
 metrics(["count","min","max","median","table"]中若干)。
 price_status 仅在用户明确说出"成交价/本次报价/历史报价/预估价"等状态词时才设置，
 否则一律 null（不要自行猜测价格状态，否则会漏掉其他状态的数据）。
@@ -625,12 +626,33 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
     route = "结构化检索"
     rows = _query_rows(conn, f)
     rel_terms = [t for t in re.split(r"\s+", (f.keyword or "").strip()) if t]
+    dropped_categories = []
+    # 未手选品类且模型推测品类+关键词 0 命中时，先放开推测品类跨品类重查（如"涂胶检测"归在 Vision 视觉而非 Sealing 涂胶）
+    if not rows and not category and f.categories and f.keyword:
+        _check_cancel(cancel_event)
+        relaxed = replace(f, categories=None)
+        rows = _query_rows(conn, relaxed)
+        if rows:
+            route = "跨品类检索"
+            applied = relaxed
+            dropped_categories = list(f.categories)
     if not rows and f.keyword:  # 关键词兜底：复合词整词匹配不上（拆成分词重查）
         _check_cancel(cancel_event)
         route = "关键词扩展"
-        rows, kw_terms = _keyword_fallback(conn, client, question, f, privacy)
-        applied = replace(f, keyword=" ".join(kw_terms))
+        kw_filter = replace(f, categories=None) if (not category and f.categories) else f
+        if not category and f.categories:
+            dropped_categories = list(f.categories)
+        rows, kw_terms = _keyword_fallback(conn, client, question, kw_filter, privacy)
+        applied = replace(kw_filter, keyword=" ".join(kw_terms))
         rel_terms += [t for t in kw_terms if t not in rel_terms]
+    if dropped_categories:
+        q_low = raw_question.casefold()
+        for cat in dropped_categories:
+            short = home.label(cat)
+            for alias in (cat, short, cat.removesuffix(" " + short)):
+                alias = alias.strip()
+                if alias and alias.casefold() in q_low and alias not in rel_terms:
+                    rel_terms.append(alias)
     # 已经识别为库内标准品类时保留它；只有无法识别的品类才允许重新归类。
     known = [c for c in f.categories or [] if c.casefold() in known_categories]
     scope = replace(f, keyword=None, categories=[category] if category else known or None)
@@ -643,9 +665,10 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
         _check_cancel(cancel_event)
         try:
             query = privacy.embedding_text(question) if privacy else question
-            applied = scope
+            sem_scope = replace(scope, categories=None) if (not category and f.keyword) else scope
+            applied = sem_scope
             route = "历史报价语义检索"
-            rows = semantic_search(conn, client, query, scope=scope,
+            rows = semantic_search(conn, client, query, scope=sem_scope,
                                    redact=privacy.embedding_text if privacy else None)
         except Exception as e:
             log.warning("语义检索失败：%s", e)

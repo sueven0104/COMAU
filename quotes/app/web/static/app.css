@@ -135,12 +135,14 @@
   body[data-demo] .demo-samples + .panel-desc{display:none}
   .demo-samples{margin:12px 0 16px;font-size:13px}
   .demo-samples small{font-size:12px;color:var(--dim)}
-  #demoChoices{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
-  #demoChoices span{display:inline-flex;border:1px solid var(--line-2);border-radius:12px}
-  #demoChoices button,#demoChoices a{cursor:pointer;background:transparent;color:inherit;
+  .sample-list{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+  .sample-list span{display:inline-flex;border:1px solid var(--line-2);border-radius:12px}
+  .sample-list button,.sample-list a{cursor:pointer;background:transparent;color:inherit;
     border:0;padding:7px 11px;font-size:13px;font-weight:600;text-decoration:none}
-  #demoChoices a{border-left:1px solid var(--line-2)}
-  #demoChoices button:hover,#demoChoices a:hover{color:var(--violet-2)}
+  .sample-list a{border-left:1px solid var(--line-2)}
+  .sample-list button:hover,.sample-list a:hover{color:var(--violet-2)}
+  #formStats{font-size:13px;color:var(--text);background:rgba(125,140,225,.09);padding:11px 15px;border-radius:10px;margin-bottom:14px;line-height:1.6}
+  .form-match{font-size:11px;color:var(--dim);margin-top:4px}
 
   /* ---------------- 按钮 ---------------- */
   .btn{

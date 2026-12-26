@@ -14,7 +14,8 @@ def test_defaults_and_env_override(monkeypatch, tmp_path):
     assert cfg["base_url"] == "https://example.com/v1"
     assert cfg["text_model"] == "my-model"      # 环境变量覆盖默认
     assert cfg["db_path_abs"].name == "x.db"     # 相对 quotes 根解析
-    assert cfg["data_root_abs"].exists()
+    # 正式数据目录不进 Git，新检出的项目也应能验证默认路径。
+    assert cfg["data_root_abs"] == config.ROOT.parent / "raw_data"
 
 
 def test_dotenv_fills_only_missing_vars(monkeypatch, tmp_path):

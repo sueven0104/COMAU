@@ -1,12 +1,16 @@
 """本地 Web 服务：对话、清单上传匹配、草稿下载、数据管理。"""
 from collections import OrderedDict
+from contextlib import closing
+from dataclasses import asdict
+import gzip
 import hashlib
 import json
 import logging
 import os
 import queue
 import re
-from typing import Literal
+import subprocess
+from typing import Annotated, Literal
 from io import BytesIO
 from urllib.parse import quote
 import threading
@@ -18,7 +22,7 @@ from zipfile import BadZipFile
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from .. import db, masking, contacts, demo
 from ..config import load_config
@@ -47,9 +51,11 @@ logger.info("服务初始化：db=%s text=%s vision=%s embed=%s query=%s",
             CFG["db_path_abs"], CFG["text_model"], CFG["vision_model"],
             CFG["embed_model"] or "无", CFG["query_model"] or CFG["text_model"])
 
-# 内存态：batch_id -> (lines, matches)，最多保留最近 20 个批次防内存无限增长
+# 内存态：batch_id -> (lines, matches, form_key)，最多保留最近 20 个批次
 MAX_BATCHES = 20
 BATCHES: OrderedDict[str, tuple] = OrderedDict()
+FORM_META = {}
+_MASK_REVISION = uuid4().hex
 _CONN = None
 _DB_LOCAL = threading.local()
 
@@ -139,10 +145,10 @@ def _directory(body):
         return None
     if not body.mode:
         question = re.sub("「[^」]*」", "", body.question)
-        if not re.search("联系人|邮箱|邮件|电话|手机|联系方式|通讯录", question):
-            if re.search("报价|明细|成交|单价|物料号|物料编码|价格|多少钱", question):
+        if not contacts.CONTACT.search(question):
+            if contacts.PRICE.search(question):
                 return None
-            if "供应商" in question and ("项目" in question or body.project):
+            if contacts.VENDOR.search(question) and ("项目" in question or body.project):
                 return None
         elif not (body.directory_page or body.directory_company or body.directory_version):
             # 通讯录词可能只是产品字段的一部分（如“抓手机加”）。只有整句能确定性
@@ -152,9 +158,10 @@ def _directory(body):
             index = chat_mod.free.vocabulary(conn, cats, suppliers, projects)
             if chat_mod.free.resolve(body.question, index, body.project, body.category, body.status):
                 return None
+    kwargs = {"category": body.category} if body.category else {}
     return contacts.lookup(get_conn(), body.original.strip() or body.question,
                            max(0, body.directory_page), body.directory_company,
-                           body.directory_version, body.mode)
+                           body.directory_version, body.mode, **kwargs)
 
 
 def _public_result(result):
@@ -174,7 +181,31 @@ class MaskIn(BaseModel):
 
 @app.get("/api/environment")
 def environment():
-    return {"app": "QuoteIntel", "mode": MODE, "samples": demo.INQUIRIES if DEMO else ()}
+    info = {"app": "QuoteIntel", "mode": MODE, "samples": demo.INQUIRIES if DEMO else ()}
+    if DEMO:
+        from ..demo import rfq
+        info["forms"] = list(rfq.FORMS.values())
+    return info
+
+
+def _spreadsheet(data, name):
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
+                             "Cache-Control": "no-store"})
+
+
+@app.get("/api/demo/forms/{number}")
+def demo_form(number: int):
+    if not DEMO:
+        raise HTTPException(404)
+    from ..demo import rfq
+    if not 1 <= number <= len(rfq.FORMS):
+        raise HTTPException(404)
+    key = list(rfq.FORMS)[number - 1]
+    try:
+        return _spreadsheet(rfq.original(key), rfq.FORMS[key])
+    except (OSError, ValueError):
+        raise HTTPException(409, "路演空表缺失或已变更，请恢复原文件")
 
 
 @app.get("/api/demo/inquiry/{number}")
@@ -194,7 +225,9 @@ def api_masking_state():
 
 @app.post("/api/masking")
 def api_masking_toggle(body: MaskIn):
+    global _MASK_REVISION
     st = masking.set_enabled(body.enabled)
+    _MASK_REVISION = uuid4().hex
     with _SCOPE_LOCK:
         _RECENT_SCOPES.clear()
     logger.info("数据脱敏开关切换：%s", st)
@@ -299,16 +332,43 @@ def api_chat_stream(body: ChatIn):
 def api_inquiry_upload(file: UploadFile = File(...)):
     t0 = time.perf_counter()
     suffix = Path(file.filename or "").suffix.lower()
-    if suffix != ".xlsx":
-        logger.warning("清单上传被拒绝：%r 不是 .xlsx", file.filename)
-        raise HTTPException(400, "只支持 .xlsx 询价清单")
+    if suffix not in (".xlsx", ".xlsm"):
+        logger.warning("清单上传被拒绝：%r 不是 Excel 清单", file.filename)
+        raise HTTPException(400, "只支持 .xlsx 或 .xlsm 询价清单")
+    form = stats = None
     if DEMO:
-        if hashlib.file_digest(file.file, "sha256").hexdigest() not in DEMO.samples:
-            raise HTTPException(400, "路演版仅接受内置的三份模拟清单，请在上传区选择样例")
+        from ..demo import rfq, rfq_match
+        key = hashlib.file_digest(file.file, "sha256").hexdigest()
+        if key in rfq.FORMS:
+            form = key
+        elif key not in DEMO.samples:
+            raise HTTPException(400, "路演版仅接受内置的模拟原表，请选择样例或重新下载空表")
         file.file.seek(0)
     # FastAPI 在线程池内执行同步路由。直接使用 UploadFile 自带的可寻址文件。
     try:
-        lines = inquiry_mod.parse_inquiry_xlsx(file.file)
+        from ..matching import equipment
+        from zipfile import is_zipfile
+        file.file.seek(0)
+        source = None
+        if not DEMO and is_zipfile(file.file):
+            file.file.seek(0)
+            source = file.file.read()
+        lines = equipment.parse(source) if source else []
+        if lines:
+            matches = equipment.match(get_conn(), lines)
+            result = _register_batch(lines, matches, None, None)
+            batch = result["batch_id"]
+            name = Path(file.filename).stem + "_参考回填" + equipment.extension(source)
+            if lines[0].general:
+                name = Path(file.filename).stem + "_人民币未税参考" + equipment.extension(source)
+            FORM_META[batch] = dict(source=source, name=name, revision=_MASK_REVISION)
+            result["form"] = dict(equipment=True, name=name, revision=_MASK_REVISION,
+                                  filled=sum(m.suggested_price is not None for m in matches))
+            for row, line in zip(result["results"], lines):
+                row.update(sheet=line.sheet, target=line.target, scale=line.scale, method=" / ".join(filter(None, (line.currency, line.detail, line.code))))
+            return result
+        file.file.seek(0)
+        lines = rfq.parse(file.file) if form else inquiry_mod.parse_inquiry_xlsx(file.file)
     except (BadZipFile, OSError, KeyError, ValueError) as exc:
         logger.warning("无法读取询价清单 %r：%s", file.filename, exc)
         raise HTTPException(422, "无法读取 Excel 清单，请检查文件格式与内容") from exc
@@ -316,19 +376,31 @@ def api_inquiry_upload(file: UploadFile = File(...)):
         logger.warning("清单解析为空：%r（未识别到表头）", file.filename)
         raise HTTPException(422, "未识别到询价清单表头（需含 Product/Qty 等列）")
     try:
-        matches = matcher_mod.match_batch(get_conn(), get_query_llm(), lines)
+        if form:
+            matches, stats = rfq_match.match_forms(get_conn(), get_query_llm(), lines)
+        else:
+            matches = matcher_mod.match_batch(get_conn(), get_query_llm(), lines)
     except LLMError as exc:
         logger.error("清单匹配 LLM 错误：%s", exc)
         raise HTTPException(503, str(exc)) from exc
+    result = _register_batch(lines, matches, form, stats)
+    logger.info("清单上传完成：%r 共 %d 行，批次 %s…，耗时 %.1fs",
+                file.filename, len(lines), result["batch_id"][:8], time.perf_counter() - t0)
+    return result
+
+
+def _register_batch(lines, matches, form, stats, base=None):
+    from ..demo import rfq
     batch_id = uuid4().hex
-    BATCHES[batch_id] = (lines, matches)
+    if form:
+        FORM_META[batch_id] = dict(stats=stats, base=base)
+    BATCHES[batch_id] = (lines, matches, form)
     BATCHES.move_to_end(batch_id)
     while len(BATCHES) > MAX_BATCHES:
-        BATCHES.popitem(last=False)
-    logger.info("清单上传完成：%r 共 %d 行，批次 %s…，耗时 %.1fs",
-                file.filename, len(lines), batch_id[:8],
-                time.perf_counter() - t0)
-    return {"batch_id": batch_id,
+        old, _ = BATCHES.popitem(last=False)
+        FORM_META.pop(old, None)
+    revision = _MASK_REVISION
+    result = {"batch_id": batch_id,
             "count": len(lines),
             "results": [{"row_index": ln.row_index, "product": ln.product,
                          "tier": m.tier, "suggested_price": m.suggested_price,
@@ -338,13 +410,251 @@ def api_inquiry_upload(file: UploadFile = File(...)):
                          "basis": m.basis,
                          "explanation": m.explanation}
                         for ln, m in zip(lines, masking.mask_matches(matches))]}
+    if form:
+        result["form"] = dict(stats, name=rfq.FORMS[form], revision=revision, masked=masking.is_enabled())
+        for row, ln, m in zip(result["results"], lines, matches):
+            row.update(sheet=ln.sheet, target=ln.price_cell, scale=ln.scale,
+                       method=getattr(m, "method", ""), matched_name=getattr(m, "matched_name", ""))
+            if m.quote_item_ids and not masking.is_enabled():
+                row["ref"] = f"Q-{m.quote_item_ids[0]:04d}"
+        if revision != _MASK_REVISION:
+            raise HTTPException(409, "脱敏设置已变化，请重新匹配")
+    return result
+
+
+class CostSettings(BaseModel):
+    """高级参数仅接受数值，导出程序根据当前模板白名单校验单元格和输入范围。"""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    revision: str
+    hours: list[Annotated[float, Field(ge=0, le=1000000, multiple_of=0.01,
+                                      allow_inf_nan=False)]] = Field(min_length=42, max_length=42)
+    # Basis D41:D46 依次为质保、质量、通胀、风险、间接费和毛利，每基点为 0.01%。
+    basis_points: list[Annotated[int, Field(ge=0, lt=10000)]] = Field(min_length=6, max_length=6)
+    cost_cents: int = Field(gt=0)
+    price_cents: int = Field(gt=0)
+    advanced: dict[str, Annotated[float, Field(ge=0, le=1e8, allow_inf_nan=False)]] = Field(default_factory=dict, max_length=6500)
+    fca_cents: list[int] | None = Field(default=None, min_length=2, max_length=2)
+
+
+class SaveQuote(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    settings: CostSettings
+
+
+def _plan_scope():
+    if not DEMO:
+        raise HTTPException(404, "仅路演版支持报价方案")
+    if masking.is_enabled():
+        raise HTTPException(409, "展示脱敏期间暂停使用本机方案库")
+    return DEMO.base.name
+
+
+def _plan_db():
+    import sqlite3
+    directory = demo.HOME.parent / "outputs" / "路演报价方案"
+    directory.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(directory / "plans.sqlite3")
+    db.execute("""CREATE TABLE IF NOT EXISTS plans (
+        id TEXT PRIMARY KEY, scope TEXT, summary TEXT, snapshot BLOB)""")
+    return db
+
+
+@app.get("/api/demo/plans")
+def list_plans():
+    scope = _plan_scope()
+    with closing(_plan_db()) as db:
+        rows = [json.loads(r[0]) for r in db.execute(
+            "SELECT summary FROM plans WHERE scope=? ORDER BY rowid DESC", (scope,))]
+    _plan_scope()
+    return rows
+
+
+@app.post("/api/inquiry/{batch_id}/plans")
+def save_plan(batch_id: str, body: SaveQuote):
+    from ..demo import rfq
+    scope = _plan_scope()
+    name = body.name.strip()
+    if not name or not body.settings.fca_cents:
+        raise HTTPException(422, "请填写方案名称并确认 FCA 价格")
+    batch = BATCHES.get(batch_id)
+    meta = FORM_META.get(batch_id)
+    if not batch or not meta or not meta.get("base"):
+        raise HTTPException(409, "批次已过期，请重新载入")
+    _, matches, form = batch
+    settings = body.settings.model_dump()
+    # Saving uses the same independent workbook reconciliation as downloading.
+    _form_output(batch_id, revision=settings["revision"], settings=settings)
+    _plan_scope()
+    summary = dict(id=uuid4().hex, name=name, project=rfq.FORMS[form][:4],
+                   created=time.strftime("%Y-%m-%d %H:%M:%S"),
+                   cost=settings["cost_cents"], price=settings["price_cents"],
+                   margin=settings["basis_points"][5], fca=settings["fca_cents"])
+    snapshot = dict(form=form, matches=[asdict(m) for m in matches],
+                    stats=meta["stats"], base=meta["base"], settings=settings)
+    with closing(_plan_db()) as db, db:
+        db.execute("INSERT INTO plans VALUES (?,?,?,?)",
+                   (summary["id"], scope, json.dumps(summary), gzip.compress(json.dumps(snapshot).encode())))
+    return summary
+
+
+@app.post("/api/demo/plans/{plan_id}/open")
+def open_plan(plan_id: str):
+    from ..demo import rfq, rfq_match
+    scope = _plan_scope()
+    revision = _MASK_REVISION
+    with closing(_plan_db()) as db:
+        row = db.execute("SELECT summary,snapshot FROM plans WHERE scope=? AND id=?",
+                         (scope, plan_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "未找到当前模拟数据包的报价方案")
+    snap = json.loads(gzip.decompress(row[1]))
+    key = snap["form"]
+    if key not in rfq.FORMS:
+        raise HTTPException(409, "原空表版本已变更")
+    lines = rfq.parse(BytesIO(rfq.original(key)))
+    matches = [rfq_match.FormMatch(**m) for m in snap["matches"]]
+    if revision != _MASK_REVISION:
+        raise HTTPException(409, "展示设置已变化，请刷新页面")
+    data = _register_batch(lines, matches, key, snap["stats"], snap["base"])
+    data.update(plan=json.loads(row[0]), settings=snap["settings"], base=snap["base"])
+    return data
+
+
+@app.get("/api/demo/plans/{plan_id}/compare/{baseline}")
+def compare_plans(plan_id: str, baseline: str):
+    scope = _plan_scope()
+    with closing(_plan_db()) as db:
+        pair = []
+        for key in (baseline, plan_id):
+            row = db.execute("SELECT snapshot FROM plans WHERE scope=? AND id=?", (scope, key)).fetchone()
+            if not row:
+                raise HTTPException(404, "未找到方案，请刷新方案库")
+            pair.append(json.loads(gzip.decompress(row[0])))
+    a, b = pair
+    if a["form"] != b["form"]:
+        raise HTTPException(409, "请选择同一项目的两个方案")
+    first, second = a["settings"], b["settings"]
+    base = a["base"]
+    advanced = base["advanced"]
+    diff = []
+
+    def add(label, old, new, unit=""):
+        if old != new:
+            diff.append([label, str(old) + unit, str(new) + unit])
+
+    for i, rate in enumerate(base["rates"]):
+        add(rate["name"], first["basis_points"][i]/100, second["basis_points"][i]/100, "%")
+    for i, job in enumerate(base["jobs"]):
+        add(advanced["labels"][str(job["row"])] + " · 手动工时",
+            first["hours"][i], second["hours"][i], " h")
+    for old, new in zip(a["matches"], b["matches"], strict=True):
+        add(old["matched_name"] + " · 匹配原价", old["suggested_price"], new["suggested_price"], " 元")
+
+    labels = {s["key"]: s["title"] + " · 计入报价" for s in advanced["switches"]}
+    for table in advanced["tables"]:
+        for title, *cells in table["rows"]:
+            for col, cell in zip(table["columns"], cells):
+                prefix = " · ".join([table["title"], title, col])
+                if isinstance(cell, list):
+                    labels[cell[0]] = prefix + "占比"
+                    labels[cell[1]] = prefix + "工价"
+                elif cell:
+                    labels[cell] = prefix
+
+    def display(snap, key):
+        adv = snap["base"]["advanced"]
+        kind = adv["fields"][key]
+        percent = kind in ("share", "rate", "factor")
+        changes = snap["settings"]["advanced"]
+        if key in changes:
+            value = changes[key]
+        elif key in adv["graph"]["values"]:
+            scale = 100 if percent else 10000 if kind == "wan" else 1
+            value = adv["graph"]["values"][key] * scale
+        else:
+            return "公式联动"
+        if kind == "flag":
+            return "开启" if value else "关闭"
+        return f"{value:,.{4 if kind == 'fx' else 2}f}" + ("%" if percent else "")
+
+    for key in sorted(first["advanced"].keys() | second["advanced"].keys()):
+        add(labels.get(key, key), display(a, key), display(b, key))
+    _plan_scope()
+    return diff
+
+
+@app.delete("/api/demo/plans/{plan_id}")
+def delete_plan(plan_id: str):
+    scope = _plan_scope()
+    with closing(_plan_db()) as db, db:
+        db.execute("DELETE FROM plans WHERE id=? AND scope=?", (plan_id, scope))
+    return {"ok": True}
+
+
+@app.get("/api/inquiry/{batch_id}/cost")
+def api_cost_snapshot(batch_id: str, revision: str):
+    return _form_output(batch_id, preview=True, revision=revision)
+
+
+@app.post("/api/inquiry/{batch_id}/filled.xlsx")
+def api_export_estimate(batch_id: str, body: CostSettings):
+    return _form_output(batch_id, revision=body.revision, settings=body.model_dump())
+
+
+@app.get("/api/inquiry/{batch_id}/filled.xlsx")
+def api_inquiry_filled(batch_id: str):
+    meta = FORM_META.get(batch_id, {})
+    batch = BATCHES.get(batch_id)
+    if not DEMO and batch and "source" in meta:
+        from ..matching import equipment
+        if meta["revision"] != _MASK_REVISION:
+            raise HTTPException(409, "脱敏设置已变化，请重新匹配")
+        content = equipment.fill(meta["source"], batch[0], masking.mask_matches(batch[1]))
+        if meta["revision"] != _MASK_REVISION:
+            raise HTTPException(409, "脱敏设置已变化，请重新匹配")
+        mime = ("application/vnd.ms-excel.sheet.macroEnabled.12" if meta["name"].endswith(".xlsm")
+                else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        return Response(content, media_type=mime, headers={
+            "Content-Disposition": "attachment; filename*=UTF-8''" + quote(meta["name"])})
+    return _form_output(batch_id)
+
+
+def _form_output(batch_id, *, preview=False, revision=None, settings=None):
+    batch = BATCHES.get(batch_id)
+    if not DEMO or not batch or not batch[2]:
+        raise HTTPException(404, "本批次没有可回填的模拟空表，请重新上传")
+    from ..demo import rfq
+    lines, matches, key = batch
+    current = _MASK_REVISION
+    if revision is not None and revision != current:
+        raise HTTPException(409, "脱敏设置已变化，请重新匹配")
+    if (preview or settings) and any(m.suggested_price is None for m in matches):
+        raise HTTPException(409, "设备单价不完整，请先完成匹配")
+    name = rfq.FORMS[key].replace("空表", "已回填").replace("Blank", "Filled")
+    masked = masking.is_enabled()
+    try:
+        data = rfq.fill(key, lines, masking.mask_matches(matches), masked, conn=get_conn(),
+                        preview=preview, settings=settings)
+    except rfq.EstimateMismatch as exc:
+        raise HTTPException(409, "Excel 重算金额与网页不一致，请检查参数或重新匹配") from exc
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        logger.warning("原表导出失败：%s", type(exc).__name__)
+        raise HTTPException(503, "成本计算失败，请检查本机 Codex 表格运行环境。仍可下载草稿。") from exc
+    if current != _MASK_REVISION or masked != masking.is_enabled():
+        raise HTTPException(409, "脱敏设置已变化，请重新匹配")
+    if preview:
+        if batch_id in FORM_META and not masked:
+            FORM_META[batch_id]["base"] = data
+        return Response(json.dumps(data, ensure_ascii=False), media_type="application/json",
+                        headers={"Cache-Control": "no-store"})
+    return _spreadsheet(data, name)
 
 @app.get("/api/inquiry/{batch_id}/draft.xlsx")
 def api_inquiry_draft(batch_id: str):
     if batch_id not in BATCHES:
         logger.warning("草稿下载失败：批次 %s… 不存在或已过期", batch_id[:8])
         raise HTTPException(404, "批次不存在或已过期，请重新上传")
-    lines, matches = BATCHES[batch_id]
+    lines, matches, _ = BATCHES[batch_id]
     out = BytesIO()
     draft_mod.export_draft(get_conn(), lines, masking.mask_matches(matches), out,
                            data_root=CFG["data_root_abs"])

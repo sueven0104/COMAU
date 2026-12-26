@@ -111,24 +111,77 @@ def load(conn, path, apply=False):
     return result
 
 
-PRICE = re.compile('报价|价格|成交|比价|多少钱|最低价|最高价|单价|订单|均价|采购价|净价')
-CONTACT = re.compile(r'联系|邮箱|邮件|电话|手机|通讯录|供应商信息|供应商资料|哪家公司|代理商|e-?mail|@|1[3-9]\d{9}', re.I)
+PRICE = re.compile(
+    r'报价|价格|价钱|成交|比价|多少钱|最低价?|最高价?|最便宜|便宜|单价|订单|均价|采购价|净价|明细|预算|成本|费用|物料号|物料编码'
+)
+CONTACT = re.compile(
+    r'联系|联络|邮箱|邮件|电话|手机|座机|固话|分机|微信号?|通讯录|名片|'
+    r'对接人|负责人|业务员|销售(?:人员|代表|经理|电话|邮箱)?|售前|客户经理|'
+    r'(?:供应商|厂家|厂商)(?:信息|资料|名单|清单|通讯录|名录)|'
+    r'哪家公司|代理商|e-?mail|@|1[3-9]\d{9}',
+    re.I,
+)
+VENDOR = re.compile(
+    r'供应商|供应厂家|供货商|厂家|厂商|生产厂家|生产商|制造商|制造厂|原厂|品牌方|'
+    r'代理商|总代|经销商|分销商|渠道商|贸易商|'
+    r'(?:找谁|跟谁|向谁|从哪|哪里|去哪|在哪)(?:买|采购|订|问)|'
+    r'谁(?:在)?(?:卖|做|供应|供货|提供|生产|代理)|'
+    r'哪(?:家|几家)(?:在做|做|卖|供|供应|供货|提供|生产|代理)|'
+    r'(?:能|可以|可)?(?:选|找)哪(?:家|几家)|(?:能|可以)找谁|'
+    r'(?:还有|都有|有)哪(?:几)?家|推荐(?:的)?(?:哪(?:家|几家)|厂家|厂商|供应商|供货商)'
+)
 FILLER = re.compile(
-    r'请问|麻烦|帮我|给我|查一下|查询|搜索|搜一下|找一下|提供|推荐|告诉我|列出|查找|一下|'
-    r'还有哪些|还有哪几家|有哪些|有什么|有没有|哪些|哪家公司的?|哪几家|哪家|有几家|哪个公司|怎么|如何|是谁|是什么|是多少|'
-    r'联系方式|联系人|联系信息|联系|电子邮箱|邮件地址|邮箱地址|邮件|邮箱|电话|手机号码|手机号|手机|'
-    r'供应商|供应厂家|代理商|代理|通讯录|供应|公司名称|信息|资料|名单|清单|品牌|商品|厂家|他们|这家|那家|'
-    r'e-?mail|能做|[请查搜找做的和与呢吗谁是有那，、？?。！!]', re.I)
+    r'请问一下|请问|麻烦|帮我|帮忙|帮查|给我看|给我|我想|我要|想要|需要|想知道|知道|'
+    r'查一下|查一查|查查|查下|查询|搜索|搜一下|搜一搜|搜下|找一下|找一找|查找|看一下|看看|查看|问一下|问下|了解一下|了解下|提供|推荐|告诉我|发给我|发我|发一下|列出|一下|'
+    r'还有哪几家|还有哪些|还有哪家|都有哪几家|都有哪些|有哪几家|有哪些|有什么|有没有|哪家公司的?|哪几家|哪家|有几家|哪个公司|哪些|'
+    r'找谁买|跟谁买|向谁买|从哪买|哪里买|去哪买|在哪买|怎么买|如何买|能买|可以买|去买|'
+    r'找谁采购|去哪采购|哪里采购|怎么采购|如何采购|在哪采购|找谁联系|找谁联络|找谁|'
+    r'可以找谁|能找谁|能选|可选|可以选|选用|选择|能做|可以做|在做|在卖|谁做|谁卖|谁供应|谁供货|谁提供|谁生产|谁代理|'
+    r'怎么联系|怎么联络|怎么找|如何联系|如何联络|怎么|如何|是谁|是什么|是多少|叫什么|叫啥|在哪里|在哪|哪里|'
+    r'联系方式|联系方法|联系人员|联系人|联系信息|联系电话|联系邮箱|联系|'
+    r'联络方式|联络方法|联络人员|联络人|联络信息|联络电话|联络邮箱|联络|'
+    r'电子邮箱|邮件地址|邮箱地址|邮件|邮箱|电话号码|手机号码|手机号|电话|手机|座机|固话|分机|微信号|微信|通讯录|名片|'
+    r'对接人|负责人|业务员|销售人员|销售代表|销售经理|销售|售前|客户经理|'
+    r'供应厂家|供应商|供货商|生产厂家|生产商|制造商|制造厂|原厂|品牌方|厂家|厂商|代理商|总代|代理|经销商|分销商|渠道商|贸易商|供应|供货|'
+    r'公司名称|公司(?=\s*(?:的)?(?:联系|联络|邮箱|邮件|电话|手机|座机|固话|微信|对接人|负责人|业务员|销售|怎么|在哪|是谁|是多少|$))|'
+    r'信息|资料|名单|名录|清单|品牌|商品|他们|这家|那家|对方|'
+    r'e-?mail|[请查搜找做的和与呢吗谁是有那啊呀吧嘛，、？?。！!]',
+    re.I,
+)
+SUBJECT_PREFIX = re.compile(
+    r'^(?:请问一下|请问|麻烦|帮我|帮忙|帮查|我想|我要|给我|查询|查一下|查一查|查查|查下|查|搜一下|搜索|搜|找一下|找|看一下|看看|问一下|问下)+'
+)
+SUBJECT_SUFFIX = re.compile(
+    r'(?:的)?(?:供应商|厂家|厂商|供货商|代理商|公司)?(?:的)?'
+    r'(?:联系人|联系人员|联系方式|联系方法|联系信息|联系电话|联系邮箱|联络人|联络人员|联络方式|联络信息|联络电话|'
+    r'邮箱|电子邮箱|邮件|电话|电话号码|手机|手机号|手机号码|座机|固话|微信|微信号|对接人|负责人|业务员|销售|通讯录|'
+    r'供应商信息|供应商资料|厂家|厂商|供应商|供货商|代理商|怎么联系|怎么联络|找谁联系|找谁买)'
+    r'(?:是谁|是什么|是多少|叫什么|叫啥|在哪里|在哪|呢|吗|啊|呀)?[?？。！!]*$',
+    re.I,
+)
 PAGE = 5
 
 
-def lookup(conn, question, page=0, company='', version='', mode=''):
+def _category_fallback_terms(category):
+    if not category:
+        return []
+    text_val = norm(category)
+    if not text_val:
+        return []
+    # 品类形如 "Roller bed 滚床" 时优先取中文短名，否则取完整值。
+    _, _, tail = text_val.rpartition(' ')
+    if tail and re.fullmatch(r'[\u4e00-\u9fff]{2,}', tail):
+        return [tail]
+    return [text_val]
+
+
+def lookup(conn, question, page=0, company='', version='', mode='', category=''):
     q = norm(question)
     explicit = CONTACT.search(q)
     if PRICE.search(q) and not explicit and mode != 'directory':
         return None
     terms = supplier_search.split_terms(FILLER.sub(' ', PRICE.sub(' ', q)))
-    directory = (explicit or '供应商' in q or '厂家' in q or mode == 'directory'
+    directory = (explicit or VENDOR.search(q) or mode == 'directory'
                  or supplier_search.is_product_query(terms))
     if not directory and not conn.execute(
             'SELECT 1 FROM supplier_contacts WHERE lower(company_name)=? OR lower(contact_name)=? LIMIT 1',
@@ -141,8 +194,8 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
         result.update(answer='请选择查询内容。', choose=True)
         return result
     # 优先保留完整企业名，避免把“和”“有”等名称中的字当成停用词。
-    subject = re.sub(r'^(请问|帮我|查询|查一下|查)+', '', q)
-    subject = re.sub(r'的?(联系人|联系方式|邮箱|电话|供应商信息)[?？]?$', '', subject)
+    subject = SUBJECT_PREFIX.sub('', q)
+    subject = SUBJECT_SUFFIX.sub('', subject).strip()
     named = subject and conn.execute(
         'SELECT 1 FROM supplier_contacts WHERE lower(company_name)=? OR lower(contact_name)=? LIMIT 1',
         (subject, subject)).fetchone()
@@ -150,6 +203,8 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
         terms = [subject]
     if EMAIL.fullmatch(q):
         terms = [q]
+    if not terms and not company and category:
+        terms = _category_fallback_terms(category)
     if not terms and not company:
         result['answer'] = '请提供公司名称、联系人、品牌或商品。'
         return result
@@ -170,7 +225,7 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
                     continue
             elif key != norm(company):
                 continue
-        if '代理' in q and row['agency_raw'] != '是':
+        if ('代理' in q or '总代' in q) and row['agency_raw'] != '是':
             continue
         # 连写的品牌和商品也可以命中同一行。
         if equipment:
@@ -194,7 +249,7 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
     count = sum(isinstance(k, str) for k in groups)
     result.update(matched_count=total, company_count=count)
     history = None
-    if terms and not (company or named or '代理' in q or '@' in q or re.search(r'1[3-9]\d{9}', q)):
+    if terms and not (company or named or '代理' in q or '总代' in q or '@' in q or re.search(r'1[3-9]\d{9}', q)):
         history = supplier_search.from_quotes(conn, terms, masked, equipment)
     if not total:
         result['answer'] = '通讯录未找到匹配的联系人。' if current else '尚未导入供应商通讯录。'
@@ -204,6 +259,10 @@ def lookup(conn, question, page=0, company='', version='', mode=''):
     if history and history['company_count']:
         result['history'] = history
         result['answer'] += f"历史报价匹配 {history['company_count']} 家供应商，共 {history['item_count']} 条明细。"
+        if not total and len(terms) > 1:
+            core = supplier_search.broad_category_term(terms)
+            if core:
+                result['answer'] += f'如需查看大类通讯录联系人，可改搜「{core}」。'
     elif not total:
         result['answer'] += '请换用公司全称、品牌或商品。'
         return result

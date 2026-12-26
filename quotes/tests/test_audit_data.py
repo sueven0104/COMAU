@@ -43,7 +43,8 @@ def test_dry_run_backup_archive_and_second_run(tmp_path):
     folder = applied["folder"]
     with sqlite3.connect(folder / "before.db") as backup:
         assert db.count_items(backup) == 6
-    changes = [json.loads(line) for line in (folder / "changes.jsonl").read_text().splitlines()]
+    with (folder / "changes.jsonl").open(encoding="utf-8") as stream:
+        changes = [json.loads(line) for line in stream]
     assert any(c["before"].get("product_name") == "占位" and c["after"] is None for c in changes)
     with db.connect(path) as conn:
         assert db.count_items(conn) == 4

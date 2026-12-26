@@ -7,7 +7,7 @@
 !/demo/
 /demo/*
 !/demo/CURRENT
-!/demo/set-a10f7932cd1b/
+!/demo/set-3c07e84ed3cd/
 !/启动路演版.cmd
 !/启动正式版.cmd
 !/重置路演数据.cmd
@@ -16,9 +16,16 @@ quotes/wheels/
 quotes/quotes.egg-info/
 quotes/.venv/
 **/.DS_Store
-quotes/__pycache__/
 **/__pycache__/
 *.pyc
+.pytest_cache/
+node_modules/
+~$*
+*.tmp
+*.log
+*.db-wal
+*.db-shm
+*.db-journal
 .coverage
 .env
 !系统逻辑说明.md
