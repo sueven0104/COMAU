@@ -203,7 +203,7 @@ try {
       <div>
         <span class="eyebrow">inquiry workspace</span>
         <h1>询价清单<em>智能匹配</em></h1>
-        <p>上传新项目询价清单，系统逐行匹配历史报价，输出带依据、价格区间与人工确认标记的报价建议草稿。</p>
+        <p>上传清单，逐行核对建议价、价格区间和参考依据。普通清单可下载草稿，符合条件的设备表还可下载回填副本。</p>
       </div>
       <div class="view-head-actions">
         <button type="button" class="btn btn-ghost sm" id="resetInquiry" hidden>
@@ -237,7 +237,7 @@ try {
           <div id="demoChoices" class="sample-list"></div>
           <small>点名称直接选择，点 ↓ 下载空表。主机厂样表支持按原格式回填人民币未税价。</small>
         </div>
-        <p class="panel-desc">拖拽文件或点击选择。系统会自动定位 Inquiry 工作表，并容错识别中英文表头。</p>
+        <p class="panel-desc">拖拽文件或点击选择。优先识别可回填的设备表，其余清单优先读取名称含 Inquiry 的工作表。</p>
         <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="选择或拖拽询价清单">
           <input type="file" id="fileInput" accept=".xlsx,.xlsm" hidden>
           <span class="dz-mark mark" aria-hidden="true"></span>
@@ -251,32 +251,32 @@ try {
             开始匹配
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
           </button>
-          <span class="hint">匹配会调用云端模型，行数较多时需要等待数十秒</span>
+          <span class="hint">普通清单无法确定品类时，会请求配置的查询模型</span>
         </div>
       </div>
 
       <aside class="panel panel-pad">
         <div class="panel-head"><h3>格式要求与档位</h3><span class="tag">自动识别</span></div>
-        <p class="panel-desc">前 10 行中出现下列列名即可解析，支持中英文与常见拼写差异。</p>
+        <p class="panel-desc">普通清单在前 10 行放表头，表名含 Inquiry 时至少识别 2 个字段，其他表至少 3 个。每行填写产品或规格。</p>
         <table class="mini-table">
           <thead><tr><th>字段</th><th>可识别表头</th><th>要求</th></tr></thead>
           <tbody>
-            <tr><td>产品</td><td><code>Product</code> <code>Product Name</code> <code>名称</code></td><td><span class="req">必需</span></td></tr>
-            <tr><td>数量</td><td><code>Qty.</code> <code>Qty</code> <code>数量</code></td><td><span class="req">必需</span></td></tr>
+            <tr><td>产品</td><td><code>Product</code> <code>Product Name</code> <code>名称</code></td><td><span class="opt">建议</span></td></tr>
+            <tr><td>数量</td><td><code>Qty.</code> <code>Qty</code> <code>数量</code></td><td><span class="opt">建议</span></td></tr>
             <tr><td>规格</td><td><code>Descripton</code> <code>Description</code> <code>规格</code></td><td><span class="opt">建议</span></td></tr>
             <tr><td>品类</td><td><code>Category</code> <code>Commodity</code> <code>品类</code></td><td><span class="opt">建议</span></td></tr>
             <tr><td>品牌</td><td><code>Brand</code> <code>Vendor list</code> <code>品牌</code></td><td><span class="opt">可选</span></td></tr>
           </tbody>
         </table>
 
-        <div class="label"><b>匹配档位</b><span>由高到低</span></div>
+        <div class="label"><b>普通清单匹配档位</b><span>由高到低</span></div>
         <div class="tier-legend">
           <div><span class="tier-dot exact"></span><b>精确匹配</b><small>同品类同品牌规格相近，直接引用</small></div>
           <div><span class="tier-dot similar"></span><b>相似匹配</b><small>同品类，品牌或规格存在差异</small></div>
           <div><span class="tier-dot weak"></span><b>弱匹配</b><small>仅品类相同，参考价格区间</small></div>
           <div><span class="tier-dot none"></span><b>无匹配</b><small>无历史数据，建议发起新询价</small></div>
         </div>
-        <p class="notice"><b>建议价仅作参考</b>，最终报价必须由人工确认；无匹配行不会给出建议价。</p>
+        <p class="notice"><b>建议价仅作参考</b>，最终报价需人工确认。无匹配行的建议价留空。</p>
       </aside>
     </div>
 
@@ -360,7 +360,7 @@ try {
     <div class="stat-strip">
       <div class="stat-cell"><span>项目与 WBS 前缀</span><b id="dProjects">0</b><small>报价与 SAP 查询范围</small></div>
       <div class="stat-cell"><span>已入库文件</span><b id="dFiles">0</b><small>邮件 / 表格 / PDF / 图片</small></div>
-      <div class="stat-cell accent"><span>报价条目</span><b id="dItems">0</b><small>标准化报价明细</small></div>
+      <div class="stat-cell accent"><span>报价条目</span><b id="dItems">0</b><small>报价与 SAP 入库行数</small></div>
     </div>
 
     <div class="panel panel-pad">
@@ -404,24 +404,26 @@ try {
         <button type="button" data-q="工具刀具（Tooling）报过几次价？">工具刀具报过几次价？</button>
       </div>
       <p><strong>区分采购对象</strong>　问「机器人多少钱」默认查本体。调试费和整包价请分别问「机器人现场调试多少钱」「机器人含调试多少钱」。查服务时可取消品类限制。</p>
-      <p><strong>筛选与排序</strong>　展开回答上方的同名栏目，查看检索条件、排序依据、排除原因和整包示例。最多取 24 条候选，回答最多引用 8 条。「仅统计已核对样本」表示价格只代表复核后保留的记录。</p>
-      <p><strong>核对报价</strong>　点「只看成交价」可沿用项目和品类追问。点击可选金额或来源查看凭证。脱敏时金额已缩放，原件隐藏。</p>
-      <p><strong>查供应商</strong>　点击首页「快捷搜供应商」示例，或输入「做铆接枪的供应商有哪些？」。通讯录联系人与历史报价供应商分开展示，标注直接匹配和相关推荐，不受项目和品类筛选影响。也可按公司、联系人或品牌查通讯录。关闭脱敏后可查看完整联系方式并复制邮箱。</p>
+      <p><strong>精确查价</strong>　展开「检索范围与比价规则」核对条件。能完整识别的查询保留全部明细，每页最多 24 条。比价时先按规格、单位、币种、税别和价格类型等分组，再分页。</p>
+      <p><strong>模型回答</strong>　展开「筛选与排序」查看采购对象和排除原因。最多选 24 条候选，回答最多引用 8 条。「仅统计已核对样本」表示统计只覆盖复核保留项。「查看全部 N 条候选」列出筛选前的记录，仅供核对。</p>
+      <p><strong>核对报价</strong>　用「看最低成交价」沿用原条件追问。点单价或来源查看凭证。脱敏时金额按比例缩放，凭证只显示摘要。</p>
+      <p><strong>查供应商</strong>　用「快捷搜供应商」或输入公司、品牌和商品查联系人。通讯录覆盖所有项目。历史报价供应商另列为询价线索，供货范围需确认。关闭脱敏后重新查询，可复制通过检查的邮箱地址。</p>
     </section>
 
     <section class="guide">
       <h4><button type="button" data-view="inquiry">清单匹配 · 获取建议价</button></h4>
       <ol>
-        <li>准备 .xlsx 或 .xlsm 文件，建议在前 10 行放置 <strong>Product、Qty、Description</strong> 三列表头。只有 Product 和 Qty 时，请将工作表命名为 Inquiry。</li>
-        <li>上传清单，点「开始匹配」。系统逐行匹配历史报价，不含 SAP 采购订单。</li>
-        <li>点结果行查看匹配说明。点「下载草稿」，优先复核标记为需人工确认的行。</li>
+        <li>正式版可上传 .xlsx 或 .xlsm。普通清单建议在前 10 行放置 <strong>Product、Qty、Description</strong> 三列表头。只有 Product 和 Qty 时，请将工作表命名为 Inquiry。</li>
+        <li>设备表在可见工作表前 30 行放置名称、数量、单价表头。数量填正数，待填单价留空。系统优先处理符合条件的设备表。</li>
+        <li>点「开始匹配」，展开结果行核对依据。普通清单只查历史报价。Tesla 专用表的已复核候选可包含 SAP。点「下载草稿」检查人工确认标记。支持原表回填时可另存副本。</li>
       </ol>
+      <p><strong>路演版</strong>　仅接受内置的 3 份基础清单和 4 份主机厂空表原件。主机厂空表缺价时可部分回填，价格齐全后可试算工时与毛利率。关闭脱敏后可保存和比较同项目方案。</p>
     </section>
 
     <section class="guide">
       <h4><button type="button" data-view="data">数据管理 · 查入库文件</button></h4>
-      <p>按项目、文件名或邮件主题搜索报价文件。导入新文件后点「刷新数据」。点对话首页的统计栏，可按项目和品类查看年度记录分布。</p>
-      <p><strong>数据脱敏</strong>　开关在数据管理页右上角，切换会清空本页对话记录。分享前请检查文件列表和草稿中的来源路径。</p>
+      <p>按项目、文件名或邮件主题搜索报价与 SAP 文件。先完成导入，再点「刷新数据」。在对话首页点统计栏，可按项目和品类查看年度分布。</p>
+      <p><strong>数据脱敏</strong>　正式版默认开启，路演版默认关闭。开关影响同一服务的所有页面。切换后请重新查询和匹配。数据管理仍能打开原件，分享前请检查文件路径、邮件主题和导出内容。</p>
     </section>
 
     <details>
