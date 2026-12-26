@@ -1,5 +1,6 @@
-"""路演设备目录。只选用通用品名和品类，型号、品牌、供方和价格均为模拟数据。"""
+"""路演设备目录。沿用技术名称和规格，交易、供方和价格均为模拟数据。"""
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -176,6 +177,9 @@ def products(catalog):
 
 INQUIRY_PRODUCTS = tuple(products(_CATALOG))
 PRODUCTS = INQUIRY_PRODUCTS + tuple(products(_HISTORY))
+# 离线筛选的技术字段，格式同基础目录。末两列为虚构计价基数和单位。
+# 规格有客户、工位或商务信息时只留技术参数。空缺规格补充演示值。
+FREQUENT_PRODUCTS = tuple(products(Path(__file__).with_name("frequent.txt").read_text(encoding="utf-8")))
 PREFIXES = ("星岳", "蓝川", "远辰", "峻禾", "岚序", "云沐")
 VENDORS_PER_FAMILY = len(PREFIXES)
 COMPANIES = tuple(f"{prefix}{family}（模拟）" for family in FAMILIES

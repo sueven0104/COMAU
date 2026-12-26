@@ -12,7 +12,8 @@ import openpyxl
 import pytest
 
 from app import db, demo, launcher, masking
-from app.demo.catalog import PRODUCTS
+from app.demo.catalog import FREQUENT_PRODUCTS, PRODUCTS
+from app.query import embeddings, retriever
 from app.ingestion.llm_client import FakeLLMClient
 from app.ingestion.msg_parser import parse_msg
 from app.ingestion.pdf_parser import parse_pdf
@@ -65,7 +66,8 @@ def test_read_only_bundle_and_counts(bundle, client):
     for path in ("/", "/static/index.html"):
         assert 'data-demo="true"' in client.get(path).text
     meta = client.get("/api/meta").json()
-    assert meta["counts"] == {"quote": 563, "sap": 434}
+    assert meta["counts"] == {"quote": 1020, "sap": 937}
+    assert sum(meta["counts"].values()) <= 2000
     assert len(meta["suppliers"]) == 60 and all("（模拟）" in s for s in meta["suppliers"])
     assert len(meta["projects"]) == 6
     assert set(meta["categories"]) == {p.category for p in PRODUCTS}
@@ -94,12 +96,47 @@ def test_demo_names_and_order_provenance(bundle):
             AND s.net_price<q.unit_price AND q.price_status IN ('本次报价','历史报价')
         """).fetchall()
         assert all(q is not None for s, q in links)
+        assert set(map(tuple, links)) == set(map(tuple, conn.execute(
+            "SELECT sap_id,quote_id FROM demo_sap_quotes")))
         assert len(links) == len({s for s, q in links}) == len({q for s, q in links})
+
+
+def test_frequent_products_and_sap_vectors(bundle):
+    added = {(p.category, p.name, p.spec) for p in FREQUENT_PRODUCTS}
+    assert len(added) == len(FREQUENT_PRODUCTS) == 755
+    assert ("Robot 机器人", "机器人系统（工位均价）") in {(c, n) for c, n, _ in added}
+    assert {("7-Axis", "机器人七轴（含底座）", "9M"),
+            ("APC Conveyor", "APC输送线", "4m，8托盘，托物式"),
+            ("其他", "接近开关", "BES M12MI-PSC40B-S04G"),
+            ("其他", "直线导轨", "SHS25C2QZSSC1+340L")} <= added
+    # 用内存副本模拟只读预建索引。两表的自增编号不能直接互用。
+    with closing(bundle.connect()) as src, closing(sqlite3.connect(":memory:")) as conn:
+        src.backup(conn)
+        conn.row_factory = sqlite3.Row
+        assert len(conn.execute("SELECT DISTINCT category,product_name FROM quote_items").fetchall()) >= 600
+        sap, quote = conn.execute("""
+            SELECT s.id,l.quote_id FROM sap_po_items s JOIN demo_sap_quotes l ON l.sap_id=s.id
+            WHERE s.material_desc='接近开关' AND s.id<>l.quote_id LIMIT 1
+        """).fetchone()
+        conn.execute("INSERT INTO item_vectors(item_id,text,vector) VALUES(?,'test','[1,0]')", (quote,))
+        conn.execute("PRAGMA query_only=ON")
+
+        class LocalEmbedding:
+            def embed(self, texts):
+                assert texts == ["接近开关"]
+                return [[1, 0]]
+
+        for origin, uid in [(None, {f"s:{sap}", f"q:{quote}"}), ("sap", {f"s:{sap}"}),
+                            ("quote", {f"q:{quote}"})]:
+            hits = embeddings.semantic_search(conn, LocalEmbedding(), "接近开关",
+                                              scope=retriever.QueryFilter(origin=origin))
+            assert {r["uid"] for r in hits} == uid
+            assert all(r["product_name"] == "接近开关" and "vector" not in r for r in hits)
 
 
 def test_sources_and_restricted_paths(bundle, client, tmp_path):
     files = client.get("/api/files").json()["files"]
-    assert Counter(f["file_type"] for f in files) == {".xlsx":33, ".pdf":1, ".png":1, ".msg":1}
+    assert Counter(f["file_type"] for f in files) == {".xlsx":35, ".pdf":1, ".png":1, ".msg":1}
     for item in files:
         key = item["path"]
         result = client.get("/api/source", params={"path": key})
@@ -154,7 +191,7 @@ def test_source_rows_agree_with_every_spreadsheet(bundle):
                         price = r[8] if origin == "quote" else r[12]
                         if price is not None:
                             assert r.count(price) == 1
-        assert checked == {"quote": 560, "sap": 434}
+        assert checked == {"quote": 1017, "sap": 937}
 
 
 def test_demo_contacts_and_privacy(client):

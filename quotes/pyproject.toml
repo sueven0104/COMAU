@@ -19,5 +19,8 @@ dependencies = [
 [tool.setuptools.packages.find]
 include = ["app*"]
 
+[tool.setuptools.package-data]
+"app.demo" = ["frequent.txt", "forms/*.xlsx"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

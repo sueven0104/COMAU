@@ -5,7 +5,8 @@ from random import Random
 from .. import contacts, db
 from ..sap import importer
 from . import DATABASE, INQUIRIES, VERSION, digest
-from .catalog import COMPANIES, INQUIRY_PRODUCTS, PRODUCTS, PROJECTS, VENDORS_PER_FAMILY
+from .catalog import (COMPANIES, FREQUENT_PRODUCTS, INQUIRY_PRODUCTS, PRODUCTS, PROJECTS,
+                      VENDORS_PER_FAMILY)
 from .sources import message, print_quote, sheet
 
 QUOTE_COLS = {"Project": 16, "Supplier": 26, "Category": 31, "Product": 46, "Description": 44,
@@ -30,7 +31,7 @@ FREQUENT = {"Robot 机器人", "7-Axis", "Tooling 工具刀具", "Tool Changer �
             "Hoist 吊具", "Dressing 管线包", "Roller bed 滚床", "Rivet"}
 # 通讯录按主营设备列关键词，避免将同类目的维保服务、备件误作设备供货范围。
 SPECIALTIES = (
-    "七轴设备、7-Axis、七轴滑台、机器人七轴（含底座）、转台、吊具、NC定位器",
+    "七轴设备、7-Axis、七轴滑台、机器人七轴（含底座）、转台、吊具、NC定位器、直线导轨、滑块、拖链、减速电机",
     "滚床、Roller bed、升降滚床、动力滚床、APC输送线、Skid、EMS",
     "机器人本体、搬运机器人、点焊机器人、管线包、换枪盘、机器人底座",
     "气动拉铆枪、电动拉铆枪、SPR枪、FSPR、FDS自流钻系统",
@@ -39,7 +40,7 @@ SPECIALTIES = (
     "夹紧缸、强力夹紧器、零点快换模块、车门抓手、八角管、碳纤维抓手组件",
     "机器人调试、设备安装、包装运输费、钢平台、弧焊房、除尘设备",
     "涂胶设备、55加仑涂胶机、5加仑涂胶机、自动涂胶系统、滚边头、拧紧工具、刀具",
-    "视觉系统、Vision System、抓件视觉引导、涂胶检测系统、激光器、检具、三维扫描仪",
+    "视觉系统、Vision System、抓件视觉引导、涂胶检测系统、激光器、检具、三维扫描仪、传感器、接近开关、光电开关",
 )
 
 
@@ -103,7 +104,7 @@ def _add_file(conn, folder, path, project, items, subject=None, sender=None, bod
                email_date=items[0]["quote_date"] if subject else None, processed_at=db.now())
     with conn:
         key = db.upsert_source_file(conn, rec)
-        db.insert_quote_items(conn, key, project, items)
+        return db.insert_quote_items(conn, key, project, items)
 
 
 def _po(i, project, item, vendor, when, net):
@@ -115,8 +116,14 @@ def _po(i, project, item, vendor, when, net):
             when + timedelta(days=32), qty, 0, "Released"]
 
 
+def _keep_year(p, index, year):
+    """保留清单用价、对应的采购和少量多币种、税别与异常样例。"""
+    return (year == 2026 or (year == 2025 and index % 2 == 1)
+            or (year == 2024 and (index % 7 == 0 or p.category == "FDS 自流钻"))
+            or (year < 2024 and index < 20 and p.category in FREQUENT))
+
+
 def _history(p, index, year, when, rng):
-    """每个规格保留三年记录，高频品类保留五年。异常样本只放在较早的年份。"""
     vendor = p.family * VENDORS_PER_FAMILY + (index + year) % VENDORS_PER_FAMILY
     status = {2026: "成交价" if index % 2 else "本次报价", 2025: "本次报价"}.get(year, "历史报价")
     currency, tax = "CNY", 0
@@ -141,24 +148,47 @@ def _history(p, index, year, when, rng):
     return item, vendor, net
 
 
-def _write_orders(folder, conn, year, orders, categories):
+def _frequent_entries():
+    """按设备组分配到已有项目，各规格只模拟一次询价和采购。"""
+    rng = Random(260926)
+    batches = {}
+    for i, p in enumerate(FREQUENT_PRODUCTS):
+        offset = rng.randrange(len(AXIS))
+        group = next(j for j, families in enumerate(GROUPS) if p.family in families)
+        project = (group + offset) % len(PROJECTS)
+        vendor = p.family * VENDORS_PER_FAMILY + rng.randrange(VENDORS_PER_FAMILY)
+        price = round(p.price * rng.uniform(.78, 1.24), 2)
+        net = round(price * rng.uniform(.86, .97), 2)
+        batches.setdefault((offset, project), []).append((i, p, vendor, price, net))
+    return batches
+
+
+def _write_orders(folder, conn, year, orders, quote_ids):
     path = folder / "SAP" / f"DEMO-PO-{year}.xlsx"
     sheet(path, "Orders", PO_COLS, orders, {"PO Net Price", "PO Order Value"})
     importer.import_file(conn, path)
     with conn:
         rel = path.relative_to(folder).as_posix()
         conn.execute("UPDATE sap_po_files SET path=? WHERE path=?", (rel, str(path.resolve())))
-        # 模拟订单有明确的报价来源，直接沿用品类，避免按短品名猜成“其他”。
-        conn.executemany("UPDATE sap_po_items SET category=? WHERE purchase_order=?",
-                         [(cat, row[0]) for row, cat in zip(orders, categories, strict=True)])
+        # 以生成时的来源编号配对，避免把同名不同规格的采购挂到另一条报价上。
+        conn.executemany("""
+            INSERT INTO demo_sap_quotes(sap_id,quote_id)
+            SELECT id,? FROM sap_po_items WHERE purchase_order=?
+        """, [(qid, row[0]) for row, qid in zip(orders, quote_ids, strict=True)])
+        conn.execute("""
+            UPDATE sap_po_items SET category=q.category
+            FROM demo_sap_quotes link JOIN quote_items q ON q.id=link.quote_id
+            WHERE sap_po_items.id=link.sap_id
+        """)
 
 
 def ledgers(folder, conn):
     rng = Random(260317)
+    batches = _frequent_entries()
     order_id = 0
     for offset, (ask, deal) in enumerate(AXIS):
         year = 2022 + offset
-        orders, categories = [], []
+        orders, quote_ids = [], []
         for project_index, project in enumerate(PROJECTS):
             when = date(year, 2 + project_index, 8 + offset)
             entries = []
@@ -168,8 +198,13 @@ def ledgers(folder, conn):
                 entries.append((anchor, vendor, deal))
             families = GROUPS[(project_index - offset) % len(GROUPS)]
             for index, p in enumerate(PRODUCTS):
-                if p.family in families and (year >= 2024 or p.category in FREQUENT):
+                if p.family in families and _keep_year(p, index, year):
                     entries.append(_history(p, index, year, when, rng))
+            for i, p, vendor, price, net in batches.get((offset, project_index), ()):
+                item = _quote(p, vendor, when, price)
+                # 独立的模拟品牌与料号，技术规格保存在 spec 中。
+                item.update(brand=BRANDS[p.family] + " Pro", model=f"HF{i+1:04d}")
+                entries.append((item, vendor, net))
             if not entries:
                 continue
             items, rows = [], []
@@ -182,14 +217,14 @@ def ledgers(folder, conn):
                              when, item["terms"]])
                 if net is not None:
                     orders.append(_po(order_id, project, item, vendor, when + timedelta(days=7), net))
-                    categories.append(item["category"])
                     order_id += 1
             dest = folder / "raw_data" / project
             dest.mkdir(exist_ok=True)
             path = dest / f"{project}-{year}-模拟询比价.xlsx"
             sheet(path, "Quotation", QUOTE_COLS, rows, {"Unit price"})
-            _add_file(conn, folder, path, project, items)
-        _write_orders(folder, conn, year, orders, categories)
+            ids = _add_file(conn, folder, path, project, items)
+            quote_ids.extend(qid for qid, (_, _, net) in zip(ids, entries, strict=True) if net is not None)
+        _write_orders(folder, conn, year, orders, quote_ids)
 
 
 def letters(folder, conn):
@@ -222,6 +257,9 @@ def populate(folder):
     conn = db.connect(folder / DATABASE)
     try:
         conn.execute("CREATE TABLE demo_identity(version TEXT NOT NULL)")
+        conn.execute("""CREATE TABLE demo_sap_quotes(
+            sap_id INTEGER PRIMARY KEY REFERENCES sap_po_items(id),
+            quote_id INTEGER NOT NULL UNIQUE REFERENCES quote_items(id))""")
         with conn:
             conn.execute("INSERT INTO demo_identity VALUES (?)", (VERSION,))
             conn.executemany("INSERT INTO suppliers(name) VALUES (?)", [(c,) for c in COMPANIES])
@@ -233,11 +271,22 @@ def populate(folder):
         quotes = set(map(tuple, conn.execute(
             "SELECT category,product_name,spec FROM quote_items WHERE price_status IN ('本次报价','成交价') "
             "AND unit_price>0 AND currency='CNY' AND tax_included=0")))
-        expected = {(p.category, p.name, p.spec) for p in PRODUCTS
+        expected = {(p.category, p.name, p.spec) for p in PRODUCTS + FREQUENT_PRODUCTS
                     if p.category != "3rd Party Certification"}
         orders = set(map(tuple, conn.execute(
             "SELECT category,material_desc,manufacturer_part_no FROM sap_po_items")))
-        if quotes != expected or orders != expected or conn.execute("PRAGMA foreign_key_check").fetchone():
+        counts = conn.execute("""SELECT (SELECT COUNT(*) FROM quote_items),
+            (SELECT COUNT(*) FROM sap_po_items), (SELECT COUNT(*) FROM demo_sap_quotes)""").fetchone()
+        if counts[0] + counts[1] > 2000:
+            raise ValueError("模拟报价及 SAP 采购合计超过 2000 条")
+        mismatch = conn.execute("""
+            SELECT 1 FROM demo_sap_quotes l
+            JOIN sap_po_items s ON s.id=l.sap_id JOIN quote_items q ON q.id=l.quote_id
+            WHERE (s.category,s.material_desc,s.manufacturer_part_no,s.manufacturer)
+               IS NOT (q.category,q.product_name,q.spec,q.brand) LIMIT 1
+        """).fetchone()
+        if (mismatch or counts[1] != counts[2] or quotes != expected or orders != expected
+                or conn.execute("PRAGMA foreign_key_check").fetchone()):
             raise ValueError("模拟报价、采购明细或来源关系不完整")
         conn.execute("PRAGMA journal_mode=DELETE")
     finally:

@@ -99,7 +99,7 @@ def _score_rows(qv, rows):
         q = _np.asarray(qv, dtype=_np.float32)
         qnorm = float(_np.linalg.norm(q)) or 1.0
         q = q / qnorm
-        vecs = [_cached_unit(r["id"], r["vector"]) for r in rows]
+        vecs = [_cached_unit(r["vector_id"], r["vector"]) for r in rows]
         # 维度一致时走整块矩阵乘法；若库内残留不同维度向量则安全退回逐条计算
         if vecs and all(v.shape == q.shape for v in vecs):
             mat = _np.vstack(vecs)
@@ -107,7 +107,7 @@ def _score_rows(qv, rows):
         return [float(_np.dot(q, v)) if v.shape == q.shape else 0.0 for v in vecs]
     qnorm = math.sqrt(sum(x * x for x in qv)) or 1.0
     q = [x / qnorm for x in qv]
-    return [sum(x * y for x, y in zip(q, _cached_unit(r["id"], r["vector"]))) for r in rows]
+    return [sum(x * y for x, y in zip(q, _cached_unit(r["vector_id"], r["vector"]))) for r in rows]
 
 
 def semantic_search(conn, client, query: str, k=10, min_score=MIN_SCORE, scope=None, redact=None):
@@ -115,10 +115,17 @@ def semantic_search(conn, client, query: str, k=10, min_score=MIN_SCORE, scope=N
         return []
     ensure_vectors(conn, client, redact, scope)
     where, args = retriever._where(scope or retriever.QueryFilter())
+    # 只有新版只读路演库记录了逐单配对。两端的品类、品名、规格、品牌一致，
+    # 共享报价向量，仍按各自的来源、项目、日期、价格和凭证返回结果。
+    join = "JOIN item_vectors iv ON v.origin='quote' AND iv.item_id=v.id "
+    if _is_readonly(conn) and conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='demo_sap_quotes'").fetchone():
+        join = ("LEFT JOIN demo_sap_quotes link ON v.origin='sap' AND link.sap_id=v.id "
+                "JOIN item_vectors iv ON iv.item_id=CASE WHEN v.origin='quote' THEN v.id "
+                "ELSE link.quote_id END ")
     rows = conn.execute(
-        "SELECT v.*, iv.vector FROM (" + db.ALL_ITEMS_SQL + ") v "
-        "JOIN item_vectors iv ON iv.item_id=v.id " + where + " AND v.origin='quote'",
-        args).fetchall()
+        "SELECT v.*,iv.item_id AS vector_id,iv.vector FROM (" + db.ALL_ITEMS_SQL + ") v "
+        + join + where, args).fetchall()
     if not rows:
         return []
     qv = client.embed([query])[0]
@@ -131,7 +138,8 @@ def semantic_search(conn, client, query: str, k=10, min_score=MIN_SCORE, scope=N
         log.debug("语义检索 %r：候选 %d 条，top1 相似度 %.3f（门槛 %.2f）",
                   query, len(rows), scored[0]["score"], min_score)
     log.info("语义检索命中 %d 条（候选 %d，低于门槛已过滤）", len(top), len(rows))
-    return [dict(s["row"]) for s in top]
+    return [{key: r[key] for key in r.keys() if key not in ("vector", "vector_id")}
+            for r in (s["row"] for s in top)]
 
 
 def main(argv=None) -> int:

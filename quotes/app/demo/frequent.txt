@@ -1,0 +1,755 @@
+2|Robot 机器人|机器人本体|R-2000iC/210F，210kg|210000|台
+2|Robot 机器人|机器人系统（含选配）|Spot welding，本体电缆 14m，示教器电缆 10m，焊接功能|250000|台
+0|7-Axis|机器人七轴（含底座）|9M|162000|台
+2|Tool Changer 换枪盘|换枪盘|T-搬运|31700|套
+2|Robot 机器人|机器人系统|搬运，210kg，工作半径 2.7m|241000|台
+0|7-Axis|机器人带外部行走轴|配套 M-900iB/280L，Handling，有效长度9.5m|197000|套
+0|7-Axis|七轴滑台|行程1.5m，总长3m；含MG360电机及拖链内线缆，含安装落位|120000|套
+1|APC Conveyor|APC输送线|4m，8托盘，托物式|93000|套
+9|Vision 视觉|抓件视觉引导|侧围，双相机引导|85000|套
+8|Sealing 涂胶|自动涂胶系统|自动 30L 双泵单枪 80cc 全程加热|96000|套
+0|Shuttle/Turntable 转台|Shuttle|8工位 5m节距 300kg负载|168000|套
+0|Shuttle/Turntable 转台|转台|ZPGI1400B|87000|套
+1|APC Conveyor|APC设备|地面卧式，3.5M，7托盘，横梁用|84000|套
+0|Shuttle/Turntable 转台|转台/转毂|四面转毂，适配4车型抱具|165000|套
+9|Vision 视觉|取件引导系统|2测头|69500|套
+5|Roller door|Roller door|激光 RP3000 3.5m*2.5m|32800|套
+4|Tip Dresser 修磨器|固定修磨器|Vass6|14500|台
+6|Pneumatic_Clamp|夹紧缸|82M-4E030063L8|1850|个
+9|Vision 视觉|涂胶检测系统|一拖一|82500|套
+2|Robot 机器人|机器人本体（标配）|基础型，工作半径 2.0-2.7 m，载荷 150-200 kg，机器人涂装/铆接/弧焊/激光焊等功能|202000|台
+4|Timer|自动钢点焊机|VASS 5 光纤|67200|台
+8|Tooling 工具刀具|扳手披头|六角 6mm，长50mm|55|件
+8|Sealing 涂胶|备件维保|7m手动加热胶管|2880|项
+4|Tip Dresser 修磨器|修磨换帽一体机|电机驱动，修磨器刀片双刃，带吹屑、废料收集功能|32800|台
+0|Hoist 吊具|组合式起重机|铝合金轨道，负载500kg，长20米，宽8米，含隔离变压器，2根主梁|71000|套
+4|Welding Gun 焊枪|气伺服焊枪|C8000|48900|个
+4|Welding Gun 焊枪|电伺服焊枪|X100|72500|个
+2|Robot 机器人|裸机器人|KR120 R2700-2|195000|台
+8|Sealing 涂胶|55加仑手动涂胶系统|全程加热(压盘/柱塞/胶管/胶枪), 单泵单枪-6m|64500|套
+8|Sealing 涂胶|55加仑自动涂胶系统（喷涂胶）|单泵双枪，容量 >= (200cc+200cc)，200cc+200cc，全程加热，12m|117000|套
+8|Sealing 涂胶|55加仑自动涂胶系统（线状轨迹胶）|双泵双枪，容量 >= (200cc+200cc)，200cc+200cc，全程加热，12m|109000|套
+8|Sealing 涂胶|5加仑手动涂胶系统|全程加热(压盘/柱塞/胶管/胶枪), 单泵单枪-6m|36900|套
+8|Sealing 涂胶|5加仑自动涂胶系统（喷涂胶）|双泵单枪，300cc > 容量 >= 200cc，200cc，全程加热，12m|84200|套
+8|Sealing 涂胶|5加仑自动涂胶系统（线状轨迹胶）|双泵双枪，容量 >= (200cc+200cc)，200cc+200cc，全程加热，12m|80900|套
+0|Shuttle/Turntable 转台|Turntable 转台|900B 转台 5.5t|98000|台
+0|Shuttle/Turntable 转台|转毂|CR700K TH +Lenze电机; 不含维修插销|129000|套
+5|Fence|围栏|铝型材45*45mm厚2mm，PC板 厚5mm，高2200|630|米
+0|Hoist 吊具|夹具|左右门板及总成，吸盘+夹持|22800|套
+2|Robot 机器人|KUKA 机器人|KR270R3100-2K|237000|套
+4|Tip Dresser 修磨器|摆臂修磨器|Vass6|21100|台
+8|Tooling 工具刀具|直柄麻花钻|4.2MM; ZBMHZ-4.2|78|件
+9|Vision 视觉|抓件视觉（新增）|侧围，双相机|86200|套
+9|Vision 视觉|抓件视觉（调试）|侧围，单工位标定|8500|次
+0|Hoist 吊具|高博智能提升装置|300kg|34200|套
+0|NC Locator|NC定位系统|一拖二（一控制柜两单元）/ 200<=X<=800, 200<=Y<=300, 100<=Z<=500 / 200Kgs <= 负载 < 300Kg|55300|套
+5|RIP/HIP 单元|RIP 水气|水气一体，带断水模块|5800|套
+2|Robot 机器人|机器人本体（含焊枪驱动和点焊软件）|基础型，工作半径 2.0-2.7 m，载荷 150-200 kg，基础具备点焊功能|275000|台
+8|Sealing 涂胶|自动胶管|DN16-DN20 PTFE加热柔性胶管(1m)|2180|米
+4|Welding Gun 焊枪|焊枪|含枪衣不含电机编码器|59000|个
+5|Cable 线缆|焊枪编码器及信号电缆|配套 R-2000iC/165F，7m|3230|套
+5|RIP/HIP 单元|HIP 气|纯气，DN25|6850|套
+5|RIP/HIP 单元|HIP 水气|水气双路，DN50|6850|套
+2|Robot 机器人|机器人线缆|15m机器人线缆|18500|根
+2|Robot 机器人|示教器线缆|15m示教器线缆|18500|根
+8|Tooling 工具刀具|Robot Dressing 管线包|焊接|3850|套
+5|Cable 线缆|坦克链内本体及行走轴电机电源电缆及编码器电缆|14m (15m)|3230|项
+6|Pneumatic_Clamp|勾销缸|AKQFBXE50X197RAL|1780|个
+5|RIP/HIP 单元|RIP 气|单路气源，DN25|6850|套
+5|RIP/HIP 单元|断水模块|带抽水缸，24V|1500|套
+2|Robot 机器人|七轴固定焊接带换枪机器人|R2000iC 210F 七轴 固定焊接带换枪|347000|台
+2|Robot 机器人|焊接机器人|M-900iB/330L 焊接+ATC 含七轴电机 7+14m线缆|323000|台
+1|Roller bed 滚床|无动力单滚|单滚，钢轮，侧向导向|7300|套
+8|Sealing 涂胶|Sealing-Auto 自动涂胶|自动 55加仑单泵单枪 100cc定量机 12m胶管|108000|套
+8|Tightening 拧紧工具|批头|PH2 50mm|39|件
+8|Tooling 工具刀具|拉铆枪|T3-250005535A|7180|套
+4|Arc Welding|清枪剪丝机|清枪剪丝|15600|台
+5|Cable 线缆|控制柜至本体及编码器延长电缆(含地线)|7m延长至20m (22m)|3230|项
+5|Cable 线缆|控制柜至行走轴电机电源及编码器电缆|30m|3230|项
+5|Cable 线缆|机器人本体电缆及示教器线缆选项|控制柜至本体电机电源电缆及编码器电缆（含地线）, 7m延长至14m (15m)|3230|套
+5|Cable 线缆|行走轴单元选项|坦克链内本体及行走轴电机电源电缆及编码器电缆（高柔含地线）, 7m|20200|套
+2|Cobot|FANUC 协作机器人|10iA|112000|台
+2|Dressing 管线包|搬运管线包|搬运|14100|套
+9|Gauge 检具|四门检具|左右前后门，四套|54000|套
+5|RIP/HIP 单元|RIP 纯气|单路，带过滤器|6850|套
+2|Robot 机器人|传感器线缆|15m传感器线缆|196|根
+1|Roller bed 滚床|高速固定辊床|双滚，含变频器|63500|套
+7|Room 房体|激光房|含维修门|165000|套
+2|Tool Changer 换枪盘|安全开关|M18，PNP|710|件
+2|Tool Changer 换枪盘|换枪盘(R侧)|R 300kg负载 焊接|7800|套
+2|Tool Changer 换枪盘|换枪盘(T侧)|T 300kg负载 焊接|7800|套
+8|Tooling 工具刀具|机用丝锥|M5|115|件
+9|Vision 视觉|在线测量（调试）|单车型，传感器标定|9400|次
+9|Vision 视觉|滚边视觉（新增）|双相机，车门滚边|86000|套
+9|Vision 视觉|滚边视觉（调试）|单工位标定|7900|次
+4|Arc Welding|人工CO2焊机|YD-350FR2NE|13600|台
+4|Arc Welding|自动CMT焊机|TPS320i 自动空冷|92000|台
+5|Cable 线缆|坦克链内焊枪电机电源电缆及编码器电缆|7m|3230|套
+5|Cable 线缆|控制柜至1轴焊枪马达电缆 或固定焊枪|7m延长至14m (15m)|3230|项
+2|Dressing 管线包|Vass5 光纤 气伺服焊枪管线包|Vass5 光纤 气伺服焊枪|14100|套
+1|EMS|C型支撑件|铝轨，C型|850|台
+1|EMS|弯轨|铝合金，90°|5300|台
+1|EMS|滑触线及辅件|四极，含集电器|2290|台
+1|EMS|道岔|气动，双向|13700|台
+7|Exhaust 除尘|Exhausting 除尘|除尘设备（弧焊）6工位|80942|套
+0|Hoist 吊具|上下件升降机|双柱，负载500kg|98000|台
+0|Hoist 吊具|维修升降机|双柱，检修平台|85000|台
+0|Hoist 吊具|铝型材附件|45系列，连接件|130|件
+0|Hoist 吊具|高博环链电动葫芦|250kg|13700|套
+6|Pneumatic_Clamp|手动缸|Manual Clamp V2 63.1 ZL A40 T12 90|1210|个
+2|Robot 机器人|搬运机器人|R2000iC 210F 搬运|194000|台
+2|Robot 机器人|重载机器人-下探型|工作半径 2.6-2.9m, 载重 270≤300kg, 基础具备点焊功能|321000|台
+2|Robot 机器人|重载机器人-加长型|工作半径 3-3.2m, 载重 280≤360kg, 基础具备点焊功能|344000|台
+1|Roller bed 滚床|Conveyor-Roller Bed For Skid 雪橇滚床|高速升降滚床|63000|台
+1|Roller bed 滚床|动力双滚|双滚，含电机|28900|套
+8|Sealing 涂胶|55加仑自动涂胶系统 (线状挤胶涂胶/普通涂胶应用)|双泵单枪/50cc(100cc)+/50cc(100cc)/全程加热/12m|128000|套
+8|Sealing 涂胶|5加仑自动涂胶系统 (线状挤胶涂胶/普通涂胶应用)|双泵单枪/50cc(100cc)+/50cc(100cc)/全程加热/12m|79400|套
+8|Sealing 涂胶|人工涂胶设备|人工 20L单泵单枪 全程加热 9m胶管|31000|套
+8|Tightening 拧紧工具|自动拧紧枪|自动 6-55Nm, 双传感器 不带数据上传|21800|把
+4|Tip Dresser 修磨器|摆臂式修磨器|双刃 / 单修磨/气动|18200|套
+2|Tool Changer 换枪盘|人工焊枪换枪盘|铝点焊-焊钳侧（手动）|19800|套
+8|Tooling 工具刀具|FDS返修扳手|扭矩可调，手动|2630|套
+8|Tooling 工具刀具|板牙|M10; 2LXC4|79|件
+8|Tooling 工具刀具|直柄手用铰刀|6MM/H7; 331-5060直槽铰刀 6.0x93x26x5.6mm|110|件
+4|Welding Gun 焊枪|电极杆|铜合金，直杆|65|件
+4|Arc Welding|Welding Package CMT|CMT|89000|套
+4|Arc Welding|Welding Package Pulse|脉冲|69500|套
+4|Arc Welding|Welding Package Standard|直流|47900|套
+5|Cable 线缆|焊枪电机及电缆选配|控制柜至1轴型枪马达线缆（或固定焊枪）, 7m延长至14m (15m)|3230|套
+2|Dressing 管线包|钢点焊管线包|钢点焊|14100|套
+7|Exhaust 除尘|激光房除尘系统|Vario 4eco，风量15000m³/h，过滤面积348m²。变频电机，功率18.5kw|80942|套
+7|Exhaust 除尘|高负压湿式单机|湿式过滤，单工位|36000|台
+8|Hemming 滚边|Hemming Head滚边头|带有压力检测|66826|套
+0|Hoist 吊具|夹具1|上下梁，气动夹持式|89000|套
+0|Hoist 吊具|夹具2|上下面板，海绵吸盘式|89000|套
+0|Hoist 吊具|导轨|直线导轨，25mm|1080|套
+9|Laser 激光|水冷机|水冷，双回路|28500|台
+0|NC Locator|3轴NC定位器|一拖四 每套3轴|71000|单元
+6|Pneumatic_Clamp|单杆双作用|CP96SB125-125|650|件
+3|Punch|侧围单孔冲孔机构|固定安装 0.7mm板厚，10mm孔径 3.5kN压力|36800|套
+5|RIP/HIP 单元|RIP（水气）|钢点焊，断水模块、带抽水缸|6850|套
+3|Rivet|气动拉铆枪|A0803N，气动（连接自动收缩卷管器），拉M6螺母，带自动回枪功能，拉力可调，力矩最大约25000N，含快速接头|7400|把
+2|Robot 机器人|搬运+点焊机器人|KR420 R3080 搬运+点焊|338000|台
+2|Robot 机器人|点焊机器人|KR210 R2700-2 点焊|255000|台
+2|Robot 机器人|重载机器人-基础型|工作半径 2.6-2.9m, 载重 360≤400kg, 基础具备搬运功能|341000|台
+1|Roller bed 滚床|动力单滚|单滚，带驱动|18700|套
+1|Roller bed 滚床|升降滚床|含变频器 Vass5|63500|套
+1|Roller bed 滚床|固定滚床|含变频器 Vass5|63500|套
+1|Roller bed 滚床|过渡滚床-双滚带动力|负载＜900kg，2组滚轮及皮带，不含变频器、传感器线缆、电机线缆、阀岛或者单体阀、IO模块、RFID等电器元器件的采购及安装，不含现场电气调试|63500|台
+1|Roller bed 滚床|高速升降滚床 gate工位|双柱升降，变频|63500|套
+8|Sealing 涂胶|55加仑+5加仑双组份自动涂胶系统|A、B组份均单泵/55加仑单泵+5加仑单泵 2k/50cc(100cc)+/50cc(100cc) 2k/全程加热|155000|套
+7|Steel structure|钢结构|平台，含护栏|13200|吨
+8|Tightening 拧紧工具|数据采集系统|5个点位的数据采集|12900|把
+4|Tip Dresser 修磨器|人工修磨器|气动，双刃|1800|台
+4|Tip Dresser 修磨器|修磨器刀头|双刃，铜电极帽|167|个
+2|Tool Changer 换枪盘|固定端|机器人侧，300kg|7800|套
+2|Tool Changer 换枪盘|气电快插-从动端|工具侧，气电接口|7800|套
+2|Tool Changer 换枪盘|移动端|工具侧，300kg|7800|套
+8|Tooling 工具刀具|FDS扭矩扳手|数显，6-55Nm|2970|套
+8|Tooling 工具刀具|塞尺|32件套 09407|126|件
+8|Tooling 工具刀具|扭力扳手|40-200N.m 1/2"; 96312|1270|套
+8|Tooling 工具刀具|电动扳手|电动，6-55Nm|2900|套
+8|Tooling 工具刀具|螺栓扭矩检测扳手|CEM50N3X12D-G|3560|套
+9|Vision 视觉|Pallet在线测量系统|6个传感器固定式|168000|套
+9|Vision 视觉|Vision Sealing Check 涂胶视觉|新涂胶设备 一拖一|168000|套
+9|Vision 视觉|涂胶检测调试服务|新增一个车型调试|7200|项
+9|其他|诊断站|触控，24V|18800|台
+9|其他|钢结构底部照明|LED，24V|1550|套
+1|APC Conveyor|2021 FRAME UNIT L=3000|L=3000mm|7800|套
+1|APC Conveyor|2021 FRAME UNIT L=4000|L=4000mm|7800|套
+1|APC Conveyor|2021 FRAME UNIT L=5000|L=5000mm|7800|套
+1|APC Conveyor|ADDITIONAL PROXIMITY|M12，PNP|230|台
+1|APC Conveyor|CARRIER COMPLETE|托盘输送，载具总成|7800|台
+1|APC Conveyor|CROSSBAR FOR 1200mm WIDE PALLET|1200mm|1020|根
+1|APC Conveyor|CROSSBAR FOR 550mm WIDE PALLET|550mm|650|根
+1|APC Conveyor|DRIVING UNIT WITH ROTATION CONTROL X SEW|含旋转监测|7800|台
+1|APC Conveyor|GEAR MOTOR FOR APC2.0_SEW|APC 2.0|6800|台
+1|APC Conveyor|LEG HEIGHT 800mm|H=800mm|980|根
+1|APC Conveyor|LEG HEIGHT 900mm|H=900mm|1190|根
+1|APC Conveyor|PALLET STOP UNIT TYPE B MY2022|TYPE B，气动|7800|台
+1|APC Conveyor|PALLET STOP UNIT TYPE C MY2022|TYPE C，气动|7800|台
+1|APC Conveyor|PNEUMATIC ACTUATOR FOR STOP UNIT MY2022|气动，托盘挡停|7800|台
+1|APC Conveyor|PUSHBUTTON SUPPORT|按钮安装支架|158|台
+1|APC Conveyor|SPACER UNIT PITCH 500|P=500mm|7800|台
+1|APC Conveyor|SPACER UNIT PITCH 650|P=650mm|7800|台
+4|Arc Welding|Pressure regulator Ar/CO2 Standard 200/32L G5/8in|气表|650|个
+4|Arc Welding|喷嘴|焊枪枪颈易耗品|58|个
+4|Arc Welding|国产清枪器|Braze+设备专用|15000|套
+4|Arc Welding|导电嘴座|焊枪枪颈易耗品|97|个
+4|Arc Welding|桶丝硅青铜CuSi3|1.60X100KG|9200|桶
+4|Arc Welding|自动MIG焊机|YD-350GS6HPS|47800|台
+4|Arplas|Arplas铝焊枪|机器人持枪，铝点焊|131000|套
+4|Arplas|Arplas铝焊枪电极抛光机|铝电极，双面抛光|37200|套
+4|Arplas|Dimple枪|冲凸，固定式|65500|套
+5|Cable 线缆|32 A Plug with cable, 5 pin 4 mm², 5 m cable YCW 4x4mm²|电源线|530|根
+5|Cable 线缆|GroundCable 95mm² 10m CL/BY cable lug / BY male|地线|1150|根
+5|Cable 线缆|HP 95i CON R /G/10m Interconnecting hosepack|中线缆|1600|根
+6|Carbon fiber|Angles 50*120*135|50x120x135 角铝|155|件
+6|Carbon fiber|T_CONNECTOR_5MM|T型连接器 (5mm)|120|件
+2|Cobot|JAKA C12 涂胶协作机器人|12kg负载，1.3m半径|98000|台
+2|Cobot|UR 协作机器人|12kg负载|115000|台
+8|Deburring|打磨设备|机器人打磨，带刀库|53500|套
+2|Dressing 管线包|Dimple 冲凸枪|机器人持枪|56000|套
+2|Dressing 管线包|FDS管线包（炮筒式）|双轨滑台，24V，气管，BUS，接地线，EtherCAT,SP+SC|14100|套
+2|Dressing 管线包|SPR管线包（炮筒式）|SP+SC，信号反馈线，气管，BUS，24V|14100|套
+2|Dressing 管线包|伺服点焊|伺服，水冷|14100|套
+2|Dressing 管线包|伺服点焊+搬运管线包（炮筒式）|伺服点焊+搬运，24V|14100|套
+2|Dressing 管线包|伺服点焊管线包（炮筒式）|伺服点焊，焊接线，焊枪反馈线，进水管（绿），回水管（红）|14100|套
+2|Dressing 管线包|在线测量管线包|在线测量|14100|套
+2|Dressing 管线包|搬运+视觉引导管线包|搬运+视觉引导|14100|套
+2|Dressing 管线包|搬运管线包+固定焊接(含地线等)|标配含安装|14100|套
+2|Dressing 管线包|搬运管线包（炮筒式）|PROFINET，24V，气管（蓝）|14100|套
+2|Dressing 管线包|机器人涂装、螺母柱、煤气、弧焊等辅管线包|标配含安装|14100|套
+2|Dressing 管线包|涂胶+视觉管线包（炮筒式）|双轨滑台，两根NW68波纹管|14100|套
+2|Dressing 管线包|激光焊/打磨管线包（炮筒式）|双轨滑台，两根NW68波纹管|14100|套
+2|Dressing 管线包|铝点焊|铝点焊，水冷|14100|套
+7|Exhaust 除尘|干式除尘器|激光房除尘，干式过滤|79500|套
+7|Exhaust 除尘|管道安装支架|镀锌，吊装|420|套
+7|Exhaust 除尘|管道（含三通、直接、弯头、烟囱及开洞）|镀锌，含三通及弯头|960|套
+7|Exhaust 除尘|除尘钢构|除尘管道支撑|80942|套
+3|FDS 自流钻|拧紧刀头杆组件|备件|2300|套
+3|FDS 自流钻|输钉头总成左右防撞侧板套装|备件|2700|套
+3|Feeder|Anti-kink spring Ø21,2x500|弹簧|138|根
+3|Feeder|Feeder roll U 0,9-1.0|送丝轮|95|个
+3|Feeder|OPT(i) QC WF R QuickConnect D10 wire feed hose|快插|270|个
+3|Feeder|OPT/i QC WF R QuickConnect D10 wire feed hose|快插|260|个
+3|Feeder|WF Mounting Wall|送丝机背架/支架|1750|套
+3|Feeder|Wire buffer set CMT TPS/i|缓冲器|5310|套
+3|Feeder|Wire feed hose ID5,7/QD10mm 1m black, coil length = 100m|送丝管外径|4350|米
+5|Fence|围栏/房体|铝型材，PC板|650|项
+5|Fence|门|安全门，带门锁|4200|套
+9|Gauge 检具|在线测量系统|单工位，6测头|41046|套
+8|Grinding|侧围激光钎焊打磨设备|含刀库，9种变体|17500|套
+8|Grinding|顶盖钎焊打磨设备|顶盖，不含料库|17500|套
+8|Hemming 滚边|主线轮罩滚头|带压力反馈|66826|台
+0|Hoist 吊具|侧围加强板吊具|气动平衡吊 轨道10m*2+5m|89000|套
+0|Hoist 吊具|升降机（两柱）|负载＜900kg，提升行程＜5000mm，升降电机一备一用（伺服带编码器），升降&水平读写头各1套，升降安全插销1套，活动端挡2套，6组滚轮及皮带，不含变频器/线缆/阀岛/IO/RFID等电气件采购安装及调试|107000|台
+0|Hoist 吊具|车门内板吊具|气动平衡吊68kg 轨道5m*2+3m|89000|套
+0|Hoist 吊具|轨道滑车|铝轨，四轮|850|件
+9|Laser 激光|30m光纤|30m，600μm|16800|台
+9|Laser 激光|手持激光焊设备|用于激光焊返修|112000|台
+9|Laser 激光|激光功率计|自动|35500|台
+9|Laser 激光|激光头 钎焊 ALO4 DFDW2W-1.0|ALO4 DFDW2W-1.0|168000|台
+9|Laser 激光|激光源 6KW 双通道 600μm 30m光纤*2，含清洁套装|6kW，双通道，600μm|335000|台
+9|Laser 激光|送丝机|推拉丝，带焊丝末端检测|30000|台
+1|MFG_Skid Pallet|Skid检具|滑橇定位检测|13442|套
+1|MFG_料箱|顶盖料车|顶盖板件专用|1200|个
+9|Marking 打码|划刻打码|IPC-SQHKB1555MAR|32500|套
+9|Marking 打码|返修打刻机|GF7-Q12525MAD|32500|套
+0|NC|NC定位器|一拖二 行程600/200/200 含电气|35200|套
+6|Pneumatic_Clamp|U型摇臂|8JG-169-2-01|640|件
+6|Pneumatic_Clamp|U型摇臂左|8UL404-15-117|695|件
+6|Pneumatic_Clamp|伸缩销|86P40-202C8004|1200|个
+6|Pneumatic_Clamp|双导杆缸|SZKD 40 A13 T12 40|1650|个
+6|Pneumatic_Clamp|翻转缸|Swivel Unit KS 80.6 A03 LH T12 90|1850|个
+5|RIP/HIP 单元|HIP 水气 DN50|DN50|6850|套
+5|RIP/HIP 单元|RIP（纯气）|抓件，只含气元件|6850|套
+5|RIP/HIP 单元|双联过滤器 DN50|DN50|6850|套
+3|RSR SPRP 一体铆焊|RSR SPRP 一体铆焊系统|焊枪 送钉 不含焊机；一体铆焊，送钉到枪头|226000|套
+3|Rivet|气动抽芯拉铆枪|Taurus 1|6900|把
+3|Rivet|气动拉铆螺母枪|FIREFOX2 含M6枪头|8400|把
+2|Robot 机器人|机器人系统（工位均价）|含选配，按工位机器人台数均摊|254000|台
+2|Robot 机器人|七轴动力电缆|25m|18500|套
+2|Robot 机器人|七轴搬运机器人|R2000iC 210F 七轴搬运|332000|台
+2|Robot 机器人|外部轴驱动|外部轴驱动 焊接/七轴都一样|16000|套
+2|Robot 机器人|搬运+固定涂胶机器人|KR240 R2900-2 搬运+固定涂胶|273000|台
+2|Robot 机器人|电子压力机|电子压力机|89300|台
+1|Roller bed 滚床|1m长动力过渡滚床|Vass5|14000|套
+1|Roller bed 滚床|2m长动力过渡滚床|Vass5|18900|套
+1|Roller bed 滚床|Pop-UP 升降滚床|顶升式，含变频器|63500|套
+1|Roller bed 滚床|动力三滚|三滚，带电机|63500|套
+1|Roller bed 滚床|无动力滚床|纯人工手动推，高度约500mm，钢轮+防护罩，两侧带导向轮，带花纹板防护，负载2t|15900|套
+1|Roller bed 滚床|横移滚床|双轨横移|63500|套
+1|Roller bed 滚床|滚床移行机|S=15000|89800|套
+1|Roller bed 滚床|过渡滚床-单滚无动力|负载＜900kg，2组滚轮及皮带，不含变频器、传感器线缆、电机线缆、阀岛或者单体阀、IO模块、RFID等电器元器件的采购及安装，不含现场电气调试|63500|台
+1|Roller bed 滚床|高速升降滚床-双柱式|双柱式，带变频器|63500|套
+1|Roller bed 滚床|高速升降滚床——皮带式|皮带式，工位间距6000mm，升降行程＜500mm|63500|台
+7|Room 房体|弧焊房|7*5*4.5m，不含卷帘门或滑移门|76500|套
+7|Room 房体|打磨房|含卷帘门和维修门|76500|套
+7|Room 房体|激光房主体|50铝型材，16400mm*9500mm*5000mm，门区三个工位连体房，不含激光源房，不含卷帘门和门锁|76500|套
+3|SPR|SPR枪|机器人持枪 弹夹式 单钉单枪 295mm喉深|165000|套
+3|SPR|铆钉|铝板用，自冲铆钉|1|件
+5|Safety|人机交互安全模块(含相关安全控制软件)|标配|5150|套
+8|Sealing 涂胶|Sealing-Manual 手动涂胶|人工 5加仑单泵单枪 6m胶管|31500|套
+8|Sealing 涂胶|供胶泵密封组套|55加仑，泵体密封件|950|套
+8|Sealing 涂胶|加热胶枪（带万向活节）|加热，万向活节|4400|套
+8|Sealing 涂胶|半自动涂胶系统|半自动200L单泵 涂胶 配协作机器人 12m胶管|97000|套
+8|Sealing 涂胶|胶嘴|线状挤胶|120|件
+8|Sealing 涂胶|非加热胶枪（带万向活节）|常温，万向活节|1750|套
+4|Stud|三轴支架（KUKA机器人需要配）|三轴安装|950|件
+4|Stud|群控软件|最多支持60套设备|125400|套
+8|Tightening 拧紧工具|弯头扭力电枪|20NM +/- 2NM|9800|把
+0|7-Axis|机器人七轴（含底座）|4M|162000|台
+2|Tool Changer 换枪盘|换枪盘|R-搬运|31700|套
+4|Tip Dresser 修磨器|固定修磨器|Vass5|14500|台
+0|7-Axis|七轴滑台|行程6m，总长8m|120000|套
+0|7-Axis|机器人七轴（含底座）|含七轴底座,10M|162000|台
+0|7-Axis|机器人七轴（含底座）|含七轴底座,14M|162000|台
+0|7-Axis|机器人七轴（含底座）|含七轴底座,13M|162000|台
+0|7-Axis|机器人七轴（含底座）|10M|162000|台
+0|7-Axis|机器人七轴（含底座）|8M|162000|台
+0|7-Axis|机器人七轴（含底座）|11M|162000|台
+0|7-Axis|机器人七轴（含底座）|MB030, 新增, 5M,4M|162000|台
+0|7-Axis|机器人七轴（含底座）|MB030, 新增, 双托盘,8M,9M|162000|台
+0|7-Axis|机器人七轴（含底座）|MB140, 新增, 双托盘，8M|162000|台
+0|7-Axis|机器人七轴（含底座）|MB150, 新增, 4M|162000|台
+0|Shuttle/Turntable 转台|Shuttle|4工位 5.5m节距 300kg负载|168000|套
+9|Vision 视觉|涂胶检测系统|一拖二|82500|套
+0|Hoist 吊具|组合式起重机|铝合金轨道，负载500kg，长10米，宽8米，含隔离变压器，1根主梁|71000|套
+4|Welding Gun 焊枪|气伺服焊枪|X100|48900|个
+4|Welding Gun 焊枪|电伺服焊枪|X120|72500|个
+0|Hoist 吊具|夹具|门板装配兼容吊具，吸盘+夹持|22800|套
+2|Tool Changer 换枪盘|换枪盘|负载≥600kg，机器人侧，抓手+Arplas|31700|套
+0|Shuttle/Turntable 转台|Shuttle|5工位 3m节距 150kg负载|168000|套
+0|Hoist 吊具|组合式起重机|铝合金轨道弯轨，负载500kg，长13+14米，含隔离变压器，1根主梁|71000|套
+4|Welding Gun 焊枪|气伺服焊枪|X120|48900|个
+4|Welding Gun 焊枪|电伺服焊枪|C5000|72500|个
+0|Hoist 吊具|夹具|门板装车，吸盘+夹持+翻转|22800|套
+2|Tool Changer 换枪盘|换枪盘|负载≥300kg，机器人侧，点焊+点焊|31700|套
+0|Shuttle/Turntable 转台|Shuttle|9工位 6.5m节距 280kg负载|168000|套
+0|Hoist 吊具|组合式起重机|铝合金轨道弯轨，负载500kg，长9米，宽5.5米，含隔离变压器，1根主梁|71000|套
+4|Welding Gun 焊枪|电伺服焊枪|C8000|72500|个
+2|Tool Changer 换枪盘|换枪盘|负载≥300kg，机器人侧，点焊+抓手|31700|套
+0|Shuttle/Turntable 转台|Shuttle|3工位 6.5m节距 280kg负载|168000|套
+2|Tool Changer 换枪盘|换枪盘|负载≥300kg，机器人侧，抓手+抓手|31700|套
+0|Shuttle/Turntable 转台|Shuttle|6工位 6.5m节距 280kg负载|168000|套
+2|Tool Changer 换枪盘|换枪盘|负载≥300kg，机器人侧，视觉抓手+视觉抓手|31700|套
+2|Tool Changer 换枪盘|换枪盘|负载≥300kg，工具侧，点焊|31700|套
+2|Tool Changer 换枪盘|换枪盘|负载≥300kg，工具侧，抓手|31700|套
+2|Tool Changer 换枪盘|换枪盘|负载≥300kg，工具侧，视觉抓手|31700|套
+2|Tool Changer 换枪盘|换枪盘|负载≥600kg，机器人侧，点焊+点焊|31700|套
+2|Tool Changer 换枪盘|换枪盘|负载≥600kg，机器人侧，点焊+抓手|31700|套
+2|Tool Changer 换枪盘|换枪盘|负载≥600kg，机器人侧，点焊+SPR|31700|套
+1|APC Conveyor|APC输送线|4m，7托盘，托物式|93000|套
+9|Vision 视觉|取件引导系统|4测头|69500|套
+5|Roller door|Roller door|激光 RP3000 4m*2.5m|32800|套
+6|Pneumatic_Clamp|夹紧缸|82M-3E230080L8|1850|个
+4|Timer|自动钢点焊机|VASS 6 铜缆|67200|台
+4|Tip Dresser 修磨器|修磨换帽一体机|钢|32800|台
+5|Fence|围栏|钢 40*60mm 厚1.5mm，钢网直径3mm间距40*40mm，高2200|630|米
+8|Sealing 涂胶|自动胶管|DN25 PTFE加热柔性胶管(1m)|2180|米
+5|Cable 线缆|坦克链内本体及行走轴电机电源电缆及编码器电缆|20m (22m)|3230|项
+5|Cable 线缆|控制柜至本体及编码器延长电缆(含地线)|7m延长至30m|3230|项
+1|APC Conveyor|APC输送线|10m，8托盘，托物式|93000|套
+9|Vision 视觉|取件引导系统|3测头|69500|套
+5|Roller door|Roller door|激光 RP3000 4.6m*2.5m|32800|套
+4|Tip Dresser 修磨器|固定修磨器|带吹屑、废料收集功能，双刃刀片|14500|台
+4|Timer|自动钢点焊机|SMF6-600RC09698，含群控软件|67200|台
+1|APC Conveyor|APC输送线|5m，9托盘，托物式|93000|套
+9|Vision 视觉|取件引导系统|2测头，含软件工控机，调试1车型|69500|套
+5|Roller door|Roller door|激光 RP2000 3.6m*4.2m|32800|套
+4|Timer|自动钢点焊机|SMF2-40R7411|67200|台
+4|Welding Gun 焊枪|气伺服焊枪|C50|48900|个
+9|Vision 视觉|取件引导系统|3测头，含软件工控机，调试3车型|69500|套
+5|Roller door|Roller door|RP 2000 1.6m*2.5m|32800|套
+5|Roller door|Roller door|RP 2000 4.3m*2.5m|32800|套
+0|Shuttle/Turntable 转台|Shuttle|7工位 6m节距 350kg负载|168000|套
+0|7-Axis|七轴滑台|行程2.5m，总长4m|120000|套
+0|Shuttle/Turntable 转台|转台|EDH960|87000|套
+2|Robot 机器人|机器人本体（标配）|基础型，工作半径 2.6-2.9 m，载荷 210-240 kg，机器人涂装/铆接/弧焊/激光焊等功能|202000|台
+2|Robot 机器人|裸机器人|KR210 R2700-2 QUANTEC 系列|195000|台
+8|Sealing 涂胶|55加仑手动涂胶系统|全程加热(压盘/柱塞/胶管/胶枪), 单泵双枪-6m+12m|64500|套
+8|Sealing 涂胶|55加仑自动涂胶系统（喷涂胶）|单泵单枪，200cc > 容量，50cc, 100cc，全程加热，12m|117000|套
+8|Sealing 涂胶|55加仑自动涂胶系统（线状轨迹胶）|单泵单枪，200cc > 容量，50cc, 100cc，全程加热，12m|109000|套
+8|Sealing 涂胶|5加仑手动涂胶系统|全程加热(压盘/柱塞/胶管/胶枪), 单泵双枪-6m+12m|36900|套
+8|Sealing 涂胶|5加仑自动涂胶系统（喷涂胶）|双泵单枪，容量 > 300cc，300cc，全程加热，12m|84200|套
+8|Sealing 涂胶|5加仑自动涂胶系统（线状轨迹胶）|单泵单枪，200cc > 容量，50cc, 100cc，全程加热，12m|80900|套
+0|Shuttle/Turntable 转台|转毂|ZPGI1200U|129000|套
+2|Robot 机器人|KUKA 机器人|KR340R3330|237000|套
+4|Tip Dresser 修磨器|摆臂修磨器|电机驱动，双刃刀片|21100|台
+8|Tooling 工具刀具|直柄麻花钻|5.2MM; ZBMHZ-5.2|78|件
+0|NC Locator|NC定位系统|一拖四（一控制柜四单元）/ 200<=X<=800, 200<=Y<=300, 100<=Z<=500 / 200Kgs <= 负载 < 300Kg|55300|套
+9|其他|传感器|CSG01-LM-D12-S|285|件
+9|其他|接近开关|BES M12MI-PSC40B-S04G|285|件
+0|其他|拖链|2600.05.063.0×15P+26001.05.12.C+30×35.1|825|件
+0|其他|直线导轨|SHS25C2QZSSC1+340L|825|件
+6|其他|MOUNT SUPPORT|CSG01-LM-D12-L|190|件
+9|其他|SENSORE INDUTTIVO M12x1/PNP-(NA)/24VDC|BES M12MI-PSC40B-S04G|285|件
+8|Tooling 工具刀具|套筒|60512008|95|件
+9|其他|PROX SWITCH MOUNTING SLEEVE|BES-12.0-KH-2L|285|件
+9|其他|INDUCTIVE DETECTOR|BES M12ME-PSC40B-S04G-003|285|件
+0|其他|导轨|SHS30 C 2 QZ SS C1+840L H -Ⅱ(G1=G2=20)|825|件
+6|其他|保护罩|BES 12,0-KH-2L|190|件
+9|其他|INDUCTIVE SENSOR|IFS240|285|件
+0|其他|减速电机|WAF30DRN63M4|5100|件
+9|其他|INDUCTIVE SENSOR 4MM - M12x1 L 60|IFS240|285|件
+6|其他|SUPPORT DE FIXATION|BES 12.0-KH-2S|190|件
+6|其他|DET IND-3 FIL-PNP-NO-PRISE M12 BROCH134|BES M08MH1-PSC20B-S04G|190|件
+8|Tooling 工具刀具|延长杆|64522075|95|件
+5|Cable 线缆|Cable Carrier|ZF1800.025.038.BK X15P+1800.025|610|件
+9|其他|SWITCH MOUNTING BRACKET|CSG01-LM-D12-B|285|件
+6|其他|衬套|JSM-2532-25|190|件
+0|其他|缓冲器|MC150M|825|件
+6|其他|RACCORDO DIRITTO PER COMBINAZIONE GUARNI|GE22LREDOMDCF|190|件
+9|其他|安全开关|IME2S18-05B4DC0|285|件
+5|其他|Tube fitting|GE18LREDCF|72|件
+9|其他|SENSOR|BES 516-325-E5-C-S4|285|件
+6|其他|2 RANGES BALL CARRIAGE|R1622 213 20|190|件
+0|其他|导轨/滑块|SHS25V2QZSSC1+460L|825|件
+0|其他|滑块|SHS25C1QZSSC1|825|件
+0|其他|DECELERATORE AUTOCOMPENSANTE|MC 225MH|825|件
+0|其他|减速机|JRST75-50 V5-D|5100|件
+0|其他|伺服电缸|RCS4-SA7C-WA-200-4-700-T2-X15-B|5100|件
+0|其他|SHOCK ABSORBERS|DTK1007-B|825|件
+0|其他|Shock Absorber|MC225M|825|件
+5|Cable 线缆|电缆|GT2-71P|610|件
+5|其他|光栅|C4C-EA18010A10000|4300|件
+0|其他|减震器|MA 225M-NB|825|件
+9|其他|光电开关|LR-X250C|285|件
+0|其他|SHOCK ABSORBER|MC225MH2|825|件
+9|其他|光电传感器|LR-ZB250CP|285|件
+9|其他|Sensor|BES M18MI-PSC50B-S04G|285|件
+6|其他|BOCCOLA|JSM-2532-35|190|件
+2|其他|RACER7-1.4 REL.2.1 CONFIG|RACER7-1.4 REL.2.1|56000|件
+5|其他|PLC控制装置|RCON-SC-1|610|件
+0|其他|螺旋伞齿轮|Z19-KGEAP21B-2.5-2424-25-R|825|件
+0|其他|联轴器|CSN01-55-25-25|825|件
+0|其他|滚珠丝杠|DIK4010-8QZRRG0+1075LC5-H1K_674KH100|5100|件
+5|Cable 线缆|EXTENSION CABLE|EVC019|610|件
+8|其他|螺栓|HAS-U 5.8 M24X300|95|件
+9|其他|INDUCTIVE DETECTOR DIVERSE|BES 516-325-G-E5-C-S4|285|件
+8|其他|O型圈|69742020|95|件
+6|其他|安装支架|45-353-026|190|件
+9|其他|探针|GKS-854-306-400-A-30-02|285|件
+9|其他|接近传感器|BES M12EI-PSC40B-S04G|285|件
+6|其他|ACTUATOR|CES-A-BPA 098775|190|件
+6|其他|TAPPO IN ACCIAIO T.E.I.|VSTI1/2EDCF|190|件
+6|其他|分气块|3033 1/2|190|件
+6|其他|固定环|CSK01-D25-D37-L22|190|件
+5|Cable 线缆|安全光幕电缆|F39-JG15A-L|610|件
+0|其他|DECELERATORE|MC 150 MH2|825|件
+6|其他|螺杆|HAS-U 5.8 M16X190|190|件
+0|其他|DECELERATORE ACE TIPO MC150MH|MC150MH|825|件
+9|其他|Sensors|CSG01-LM-D12-L|285|件
+5|其他|安全门锁|111346_C|4300|件
+6|其他|灯|WLB92X1100PBQ|190|件
+0|其他|电机|WAF37DRN71MS4BE03HR/TF|5100|件
+6|其他|SLEEVE QUICK MTG  SLEEVE|E11114|190|件
+6|其他|BLOCK|AI-X800-Y750-Z200-008|190|件
+0|其他|导轨滑块|SHS20V2QZSSC1+400LH(G1=G2=20MM)|825|件
+9|其他|Photoelectric sensor.|O5H500|285|件
+6|其他|润滑单元|R1619-825-00|190|件
+6|其他|MANOCONTACT ELECTRONIQUE SUR TUYAUTERIE|PN7071|190|件
+0|其他|直线轴承|LMK30MUU|825|件
+0|其他|自润滑块|R1619 125 00|825|件
+5|其他|CONNECTOR|077016|72|件
+6|其他|RACCORDO ORIENTABILE A 45 ° CON ANELLO D|EW22LOMDCF|190|件
+6|其他|PLATE|RSB175-S200-M-005|190|件
+6|其他|反光板 51.0 mmx61mm  两个M4螺钉|BOS R-9|190|件
+5|Cable 线缆|CABLE CARRIER|ZF3500.150.150.BK×20P+3500.150.12+40×32|610|件
+9|其他|SWITCH|BES M12MI-PSC20B-S04G|285|件
+9|其他|感应器防护罩|BES 08,0-KH-2S|285|件
+0|其他|REDUCER|KG0163-27-21B|5100|件
+9|其他|PROXIMITY SWITCH M18|BI8U-MT18-AP6X-H1141|285|件
+9|其他|INTERRUTTORE INDUTTIVO M12-24VCC CONNETT|BES 516-325-S4-C|285|件
+6|其他|TAPER|KG0205-17-00B|190|件
+5|其他|接头|GTN II 49.477000|72|件
+5|其他|控制器|RCON-GW-PRT|610|件
+6|其他|机电元件|RCON-PS2-3|190|件
+0|其他|CHAIN|1800.025.038.BK+1800.25.12+0.427M|825|件
+0|其他|丝杆固定侧用-圆形|FK20|825|件
+5|Cable 线缆|CLASSIC 110 电缆|1119303|610|米
+6|其他|吸盘|G.FX55T50.B1.S1.G38M.00|190|件
+0|其他|轴承|LMK30MLUU|825|件
+9|其他|光纤传感器|BFB 75K-001-P-S75|285|件
+6|其他|Manifold|1/4-2-SAV026|190|件
+8|其他|THEETED WASHER|1523 - NL8|95|件
+6|其他|Pipe clamp|RAP218X|190|件
+0|其他|丝杆固定侧用-方形|BF30|825|件
+9|其他|压力传感器|PN7094|285|件
+5|其他|安全光幕|F3SG-4RA0750-30|4300|件
+9|其他|ACCESSOIRES POUR DETECTEURS INDUCTIFS|BES 12 KH 2L|285|件
+6|其他|密封圈|O RING 36.09-3.53|190|件
+5|Cable 线缆|RVV 电缆|053 0112|610|米
+6|其他|固定Ø12mm的杆件|BMS CU-M-D12-B040-00|190|件
+6|其他|线槽|40-D7|190|件
+9|其他|SENSORE INDUTTIVO|BES 516-325-S 4-C|285|件
+5|其他|BNI IOL-302-002-K006,IO-link从站模块16xDI/DO|BNI007Z|610|件
+6|其他|MOUNTING SYSTEM|BMS CC-M-D12-B-00|190|件
+0|其他|GEAR MOTOR|KA47DRN100LS4BE5HR/TF/ASB4|5100|件
+6|其他|PROLONGATEUR CONNECTEUR M12 DROIT MALE/D|EVC014|190|件
+9|其他|漫反射开关|BOS 12M-PS-ID10-S4|285|件
+6|其他|SICK/IME12-04BPSZC0S|IME12-04BPSZC0S|190|件
+9|其他|开关|CES-AP-C01-AH-SB-111145|285|件
+5|其他|Connector|3C382-15-8B|72|件
+5|其他|Fitting|875-0808|72|件
+6|其他|耦合系统|6085.340|190|件
+6|其他|COUDE MALE ENCLIQUETABLE ORIENTABLE LF 3|3699 12 13|190|件
+6|其他|MALE JOINING|EGE18LREDCF|190|件
+6|其他|UNION MALE ORIENTABLE 08 G1/4'' BSPP - D|EGE08LREDCF|190|件
+6|其他|Seamless EO steel tubes|R18X1.5CF|190|件
+5|其他|安士能安全门锁|TP4-4121A024M|4300|件
+0|其他|滑块自润滑头|R1619 225 00|825|件
+0|其他|LUBRICATING PLATE FOR BALL RAIL|R1619 325 00|825|件
+6|其他|型材杆|6085.035|190|件
+8|Tooling 工具刀具|套筒插销|69732020|95|件
+6|其他|FIBER OPTICS AMPLIFIER|FS-N11CP|190|件
+9|其他|Sensore induttivo M12|BI4U-MT12-AP6X-H1141|285|件
+6|其他|安全停止|250-AH20M|190|件
+6|其他|链轮|Z20-SPF08B2TB-14-34-32|190|件
+9|其他|放大器|FS-N41C|285|件
+9|其他|回归反射光电传感器|BOS 18M-PA-PR20-S4|285|件
+0|其他|驱动单元组件|CST02-DR-AL|5100|件
+6|其他|Large bracket mounting kit for movipro|12708305|190|件
+6|其他|SAFETY CIRCUIT BREAKER|096327|190|件
+6|其他|SmartLight-LED,3S,IO-Link,M12,Male,4P|BNI008A|190|件
+6|其他|RACCORDO INTERMEDIO DIRITTO|G12LCFX|190|件
+6|其他|MOUNTING CLAMP|BAM0264|190|件
+6|其他|SICK/IME08-02BPSZT0S|IME08-02BPSZT0S|190|件
+5|Cable 线缆|CABLE WITH CONNECTOR|OP-73864|610|件
+5|Cable 线缆|连接线缆|OP-88650|610|件
+0|其他|LM Guide|SHS25C2QZZZ+360L|825|件
+9|其他|光传感器|OGH500|285|件
+9|其他|接收器|C4C-SA12010A10000|285|件
+5|Cable 线缆|C5G-GTP510 GRAY TP5 CABLE 10 MT.|GTP510 10m|610|件
+5|其他|FITTING|3C582-15-8B|72|件
+6|其他|Bellow|JH20-23-115|190|件
+4|其他|Compact Gun - X|X型，伺服焊枪|69000|件
+9|其他|SECURITY SENSOR|CES-AP-C01-AH-SB-111145|285|件
+8|其他|螺母|CE-TN8-10|95|件
+6|其他|轴|BMS RS-M-D12-0250-00|190|件
+9|Laser 激光|All Purpose Laser Sensor|LR-TB5000C|285|件
+2|Robot 机器人|单轴机器人|F14H-5-300-15K-TSX210-PT-B|56000|件
+5|其他|PROFINET 16 I/O MODULE|BNI00HL - BNI PG3-508-0C5-Z015|610|件
+9|其他|发射器|C4C-EA12010A10000|285|件
+9|其他|行程开关|115259 NZ2HS-538SEM5C2334|285|件
+5|Cable 线缆|CABLE|RC18EF10M-C1825 - CODE 092 898|610|件
+5|Cable 线缆|CABLES HOLDER CHAIN|E4.28.062.075.0.644|610|件
+5|Cable 线缆|线缆|OP-87056|610|件
+6|其他|Cure Adhesive|HIT-HY200-R(500ML）|190|件
+0|其他|SELF-COMPENSATED HYDRAULIC SHOCK ABSORBE|MC150MH|825|件
+6|其他|公差环|0810-025-03|190|件
+0|其他|齿轮|6591328|825|件
+9|Laser 激光|激光传感器|PZ-G51CP|285|件
+5|其他|Gate Switch ,PROFINET, hinges on right|MGB-L1HEB-PNA-R-136429|4300|件
+6|其他|MANIFOLD|KG3312-21-00|190|件
+9|Laser 激光|Laser Sensor|LR-TB2000CL|285|件
+9|其他|inductive sensor M30 x 1,5|IGS208|285|件
+5|其他|制动电阻|ERBS047R400W ID13566393|72|件
+6|其他|Adjustable locknut elbow|WEE18LRCF|190|件
+6|其他|分隔片|25.1|190|件
+9|其他|对射传感器|BOS 5K-PU-LX10-S75|285|件
+6|其他|润滑装置|HG25-E2|190|件
+6|其他|线槽盖板|50-2000MM|190|件
+0|其他|链条|08B-1_438|825|件
+5|其他|Adaptor|EG15-1/2B|72|件
+5|其他|光幕|C4C-EA04510A10000|4300|件
+9|其他|测量系统|RAD-MOON2-2220M|16500|件
+6|其他|真空发生器|10.02.02.03363 SMPI 25 NO RD M12-5|190|件
+6|其他|MOUNTING BUSHING|MH-EXG-18|190|件
+5|其他|Protec ProfiNet|E84DHMFC1524R5SLCE ID16458477|610|件
+6|其他|反光板 Ø84.0 mmx7.3 一个M4螺钉|BOS R-1|190|件
+5|其他|ERBS047R800W Protec regester|13433923|610|件
+6|其他|MOUNTING BRACKETS|QM-18|190|件
+9|其他|NRB8 18GM50 E2 C V1 INDUCTIVE SENSOR|NRB8-18GM50-E2-C-V1|285|件
+5|Cable 线缆|LINKED CABLE|EVC109|610|件
+5|Cable 线缆|cable|18110991/10M|610|件
+5|Cable 线缆|连接电缆|EVC009|610|件
+9|其他|ACCESSOIRES POUR DETECTEURS INDUCTIFS BR|BMS CS-M-D12-IZ|285|件
+6|其他|DET IND-3 FIL-PNP-NF-PRISE M12 BROCH123|IFC207|190|件
+6|其他|FESTO/CMMT-AS-C3-11A-P3-MP-S1|CMMT-AS-C3-11A-P3-MP-S1|190|件
+6|其他|FINECORSA|BI15U-MT30-AP6X-H1141|190|件
+6|其他|PRESA DI PRESSIONE A SFERE|EMA3/1/4ED|190|件
+9|其他|SUPPORTO DI FISSAGGIO SENSORE INDUTTIVO|BES 18.0-KB-5-F|285|件
+6|其他|Sleeve|BES 08,0-KH-2L|190|件
+5|其他|快拧接头|1500 10/8-3/8|72|件
+9|其他|Inductive sensor|IM5135|285|件
+0|其他|MINIATURE SHOCK ABSORBER|MC25M|825|件
+9|其他|传感器支架|CSH04-12-M200-N400-S-T18|285|件
+9|其他|感应器|WLMCA2-LDK43A|285|件
+0|其他|"DECELERATORE CORSA=12,7;L=86,6;M14x1,5"|MC-150M|825|件
+6|其他|GLUE|HVU2 M16X125CN|190|件
+0|其他|单轴驱动器|RCS4-SA8C-WA-400-10-150-T4-R10|5100|件
+5|其他|安全锁|CET3-AR-CRA-AH-50X-SH - CODE 110103|4300|件
+6|其他|SNAP M8 COD.DAM0810|DAM0810|190|件
+6|其他|延长|64522250|190|件
+6|其他|90°固定件|6085.600|190|件
+6|其他|VMCDG-002080001N03|VMCDG-002080001N03|190|件
+9|其他|位移传感器|LR-ZB100CP|285|件
+9|其他|反射器|BAM RF-XO-026-S012/40-PM-AS|285|件
+0|其他|导向滚珠导套 直线轴承|LM 8UU|825|件
+5|Cable 线缆|Cable Chain|0.46M 2500.05.055.0 + 2050.12PZB+.A1+|610|件
+9|其他|12MM PROX SENSOR|IFS244|285|件
+6|其他|ABSORBER|MA150M|190|件
+9|其他|CELLULE PHOTOELECTRIQUE EN BARRAGE EMETT|OGS200|285|件
+0|其他|Gearmotor|G500-B450 MF071-42 13603561|5100|件
+9|其他|SYSTEME PALPAGE RENISHAW|测头系统|16500|件
+5|其他|TERMINAL and ALIGNMENT BRACKET|2066614|72|件
+6|其他|壁装式铰接器|6085.740|190|件
+6|其他|接地线|QT-08-6-150|190|件
+6|其他|法兰|6085.820|190|件
+5|其他|C5GP-REC3.0 REGULAR EU CONTROL 3.0 REL02|C5GP-REC3.0|610|件
+5|其他|ProfiNet Connection Unit COMM UNIT|DL-PN1|610|件
+5|其他|TERMINAL TERMINAL END STOP GRE|249-116|72|件
+5|其他|接线端子|1010000000|72|件
+6|其他|链|28B-1-49-GB_T1243|190|件
+0|其他|Chain|16A-1 50-1JOINT(1X50) GB/T1243|825|件
+6|其他|FRAME|290.2010|190|件
+6|其他|Mounting bracketfor brake resistors|18229689|190|件
+9|其他|PROXIMITY SWITCH M12 X 1 PROX|IFW200|285|件
+2|其他|SMART-5 NJ-220-2.7_FOUNDRY rel.2.0_CONFG|NJ-220-2.7|56000|件
+6|其他|主动分配器|BNI PNT-502-105-Z015|190|件
+9|其他|PROXIMITY SWITCH 12MM DIA   4M|BI4-M12-AP6X-H1141|285|件
+6|其他|RACCORDO MASCHIO NPT|WEE22LROMDCF|190|件
+5|其他|Safety Gate,hinges on right|MGB2-L1HEB-PN-U-S4-CA-R-168719|4300|件
+5|其他|小型断路器|A9F18106|610|件
+0|其他|直线导轨附件|SHS25V1QZSSC1|825|件
+6|其他|轴套|JSM-1012-12|190|件
+8|Tooling 工具刀具|套筒O型环|69741016|95|件
+9|其他|BOCCOLA DI FISSAGGIO PER SENSORI|BES 18.0-KH-2L/W|285|件
+6|其他|CHIAVISTELLO PER FINECORSA DI SICUREZZA|096 385|190|件
+6|其他|FIXING BRACKET Sick Cod. 2066614|BEF-1SHABPKU4|190|件
+5|其他|Female connector|30.4071_ROBIFIX-B35-FZEM|72|件
+6|其他|MOUNTING BRACKET.|OP-76874|190|件
+9|其他|感应式传感器.|BES Q40KFU-PAC20A-S04G|285|件
+8|其他|锚栓|HVU2 M24X210 CN|95|件
+0|其他|MINIDECELERATORE|MC 600 MH2|825|件
+6|其他|PROLONGATEUR CONNECTEUR M12 DROIT MALE/C|EVC018|190|件
+0|其他|丝杆支撑侧用-方矩形|BK20|825|件
+0|其他|导轨 滑块|SHS35C2QZSSC1+440LH-I（G1=G2=20）|825|件
+6|其他|胀紧套|Z15-MLM-25-34-45|190|件
+6|其他|连接件|GTN II#49.477300|190|件
+5|Cable 线缆|Encoder cable M23,12POLE,20CODED-EG7S|18110991/10.0|610|件
+9|Laser 激光|LR ZB240CB LR Z LASER SENSOR W  M12 CONN|LR-ZB240CB|285|件
+6|其他|Anchor Rod|2223874 - HAS-U 5.8 M20X240|190|件
+6|其他|BUMPER|S25254|190|件
+6|其他|Dome Lights,GRY LED|K50LGRY6PQ|190|件
+6|其他|标示套|KT4/12 86201218|190|件
+0|其他|油压缓冲器|A2019|825|件
+6|其他|FESTO/5251379 NEBM-M23G15-EH-20-Q7N-R3LE|NEBM-M23G15-EH-20-Q7N-R3LE|190|件
+0|其他|RAIL FOR 2 RANGES BALL PAD|R1605 80 131_296|825|件
+9|其他|Self-Contained Photoeye Retro-Reflective|PZ-G61EP|285|件
+6|其他|支架|BMS CR-M-D12-IU-05|190|件
+9|其他|INDUCTIVE SENSOR M30|BES M30ML-PSC10A-S04G-W|285|件
+9|其他|PHOTOSENSOR 35-500 mm - Spot 3mm|LR-ZH500CP|285|件
+5|其他|Push-in Fitting|828-0608|72|件
+9|其他|SAFETY SWITCH|TP3-4131A024M|285|件
+5|其他|STRAIGHT ADAPTOR|KGESK-1/2-1/2|72|件
+0|其他|丝杆支撑侧用-方T型|EF20|825|件
+0|其他|滑轨|R1605-203-31 656MM|825|件
+6|其他|照明器具|WLB72BZCW1200DACT|190|件
+0|其他|直线模组|T6L-6-300-15L-TSX-205-PT-B|5100|件
+5|Cable 线缆|Cable Tray|YR_50W50H200L|610|件
+2|Tool Changer 换枪盘|换枪盘|ATI-9120-110FT-R19-000|23500|件
+0|其他|Reducer|PE2-090-030/ALLEN BRADLEY VPL-B0753M|5100|件
+9|其他|SENSOR PHOTO EYE|OGE201|285|件
+6|其他|Timing Belt|2200-8MGT3-85|190|件
+8|其他|插销|073536|95|件
+9|其他|真空发生器(带压力开关)|PSF.PS.XI2.X.V5E.BO.P1.X.4F.QXU|285|件
+0|其他|线性滑轨|HGW15CC1R220Z0CI|825|件
+9|Cable 线缆|INDUCTIVE DETECTOR 3 WIRE -PNP-NO+NF-PLU|BES Q40KFU-PAC20A-S04G|285|件
+9|Vision 视觉|照相机|IV4-G500CA|16500|件
+6|其他|15kw movipro，power interfaces|PZM2XA-A150-D03-00|190|件
+0|其他|281 652 RAIL MOUNTED TERMINAL BLOCK FRON|281-652|825|件
+6|其他|Kit radio system|KIT RMP60 (QE)|190|件
+9|其他|安全传感器|CES-AR-C01-AH-SA - 098941|285|件
+8|Tooling 工具刀具|3/8套筒|60715010|95|件
+6|其他|AUXILIARY CONTACT|9000-41034-0401000|190|件
+0|其他|CAGED BALL LM GUIDE SHS|SHS20 C 2 QZ SS C1 + 520L H (G1=G2=20)|825|件
+9|其他|M12 INDUCTIVE SENSOR (NORMALLY CLOSED)|IFS248|285|件
+9|其他|传感器|BES M12MI-PSC40B-S04G|285|件
+9|其他|传感器|BES 12,0-KH-2L-1|285|件
+9|其他|传感器|CSG01-LM-D18-S|285|件
+9|其他|接近开关|IME12-04BPSZC0S|285|件
+9|其他|接近开关|E2E-X2F1-M1-Z|285|件
+9|其他|INDUCTIVE DETECTOR|BES M18MI-PSC80B-S04G|285|件
+9|其他|传感器|CSG01-LM-D12-L|285|件
+9|其他|传感器|BOS 12M-X-RS10-S4|285|件
+9|其他|传感器|BES-12-KH-2L|285|件
+9|其他|传感器|CSG01-LM-D8-S|285|件
+9|其他|传感器|BES M08EH-PSC20B-S04G|285|件
+9|其他|接近开关|BOS 12M-PA-RE10-S4|285|件
+0|其他|拖链|2600.07.100.0×15P+26001.07.12.C+30×35.1|825|件
+9|其他|INDUCTIVE SENSOR|BES M18MI-PSC80B-S04G|285|件
+9|其他|接近开关|BES M08EE-PSC20B-S04G-003|285|件
+9|其他|传感器|CSG01-LN-D12|285|件
+9|其他|传感器|BES M12MI-POC40B-S04G|285|件
+9|其他|传感器|FU-77TZ|285|件
+9|其他|接近开关|IME18-08BPSZC0S|285|件
+6|其他|2 RANGES BALL CARRIAGE|R1651 213 20|190|件
+9|其他|传感器|CSG01-LM-D8-L|285|件
+6|其他|衬套|JSM-1216-17|190|件
+9|其他|安全开关|079996 NZ1HS-3131-MC1779|285|件
+5|Cable 线缆|安全光幕电缆|F39-JG15A-D|610|件
+6|其他|RACCORDO DIRITTO PER COMBINAZIONE GUARNI|GE08LREDOMDCF|190|件
+9|其他|INDUCTIVE DETECTOR DIVERSE|BES M08EH-PSC15B-S04G|285|件
+0|其他|螺旋伞齿轮|Z19-KGEAP11B-2.5-2424-25-L|825|件
+9|其他|接近开关|IME08-02BPSZC0S|285|件
+9|其他|Photoelectric sensor.|BOS 12M-PS-RD11-S4|285|件
+9|其他|INDUCTIVE DETECTOR|BES-516-325-GS-4C|285|件
+5|其他|Tube fitting|GE12LR1/2EDCF|72|件
+0|其他|SHOCK ABSORBERS|DTK2016-B|825|件
+0|其他|拖链|2600.05.063.0×20P+26001.05.12.C+40×35.1|825|件
+9|其他|SENSOR|IEW200|285|件
+9|其他|接近开关|IGS232|285|件
+9|其他|INDUCTIVE SENSOR|IFW204|285|件
+0|其他|SHOCK ABSORBERS|DTK2016|825|件
+0|其他|SHOCK ABSORBER|DTK2525-B|825|件
+0|其他|拖链|2600.10.125.0×15P+26001.10.12.C+30×35.1|825|件
+6|其他|润滑单元|R1623-213-20|190|件
+6|其他|RACCORDO DIRITTO PER COMBINAZIONE GUARNI|GE18LREDOMDCF|190|件
+5|其他|光栅|C4C-SA18010A10000|4300|件
+0|其他|丝杆固定侧用-圆形|FK30|825|件
+6|其他|PROLONGATEUR CONNECTEUR M12 DROIT MALE/D|EVC013|190|件
+8|Tooling 工具刀具|延长杆|64522200|95|件
+6|其他|DET IND-3 FIL-PNP-NO-PRISE M12 BROCH134|IE5318|190|件
+6|其他|MOUNTING SYSTEM|BMS RS-M-D12-0150-00|190|件
+6|其他|衬套|JSM-3038-40|190|件
+5|其他|光栅|1211484 C4C-SA16510A10000|4300|件
+5|其他|光栅|1211485 C4C-EA16510A10000|4300|件
+0|其他|拖链|2600.07.100.0×20P+26001.07.12.C+40×35.1|825|件
+0|其他|滑块|SHS20V1QZSSC1|825|件
+6|其他|TAPER|KG0205-13-00B|190|件
+6|其他|DET IND-3 FIL-PNP-NO-PRISE M12 BROCH134|IFC204|190|件
+0|其他|缓冲器|DTK2016-LV|825|件
+9|其他|Sensor|IGW200|285|件
+9|其他|Sensor|LR-X100|285|件
+6|其他|分气块|3033  1/8|190|件
+5|其他|安士能安全门锁|RIEGEL TP-A|4300|件
+5|其他|Tube fitting|W18LCF|72|件
+6|其他|RACCORDO DIRITTO PER COMBINAZIONE GUARNI|GE15LREDOMDCF|190|件
+9|其他|光电开关|BFO D22-LA-KB-EAK-10-02|285|件
+9|其他|Sensors|CSG01-LM-D12-S|285|件
+6|其他|TAPER|KG0205-21-00B|190|件
+6|其他|RACCORDO DIRITTO PER COMBINAZIONE GUARNI|GE12LREDOMDCF|190|件
+9|其他|接近开关|IME12-04BPOZC0S|285|件
+9|其他|回归反射光电传感器|BOS 5K-PS-RR10-S75|285|件
+8|Tooling 工具刀具|延长杆|64522100|95|件
+5|其他|Tube fitting|WEE12LR1/2CF|72|件
+5|Cable 线缆|EXTENSION CABLE|EVC101|610|件
+6|其他|固定环|CSK01-D30-D42-L22|190|件
+6|其他|MANOCONTACT ELECTRONIQUE SUR TUYAUTERIE|PV7004|190|件
+9|其他|INDUCTIVE DETECTOR|BES M30MI-PSC15B-S04G|285|件
+0|其他|拖链|E2.10.038.038.0.1100MM|825|件
+6|其他|Seamless EO steel tubes|R12X1CF|190|件
+0|其他|拖链|E2.10.10.018.0X13P + E2.100.10.12PZ.A1|825|件
+0|其他|直线轴承|LMK 40L UU|825|件
+0|其他|丝杆固定侧用-方形|BF20|825|件
+0|其他|GEAR MOTOR|R137DRN132M4BE20HR/ABB8/TF/AK8W|5100|件
+9|其他|安全开关|PSEN CS1.19-540380|285|件
+6|其他|DET IND-3 FIL-PNP-NO-PRISE M12 BROCH134|IGC204|190|件
+0|其他|拖链|1400.020.038.0X25P+14020.12PZ.A2|825|件
+0|其他|拖链|2600.06.063.0X10P+26101.06.12.C+35.1X20|825|件
+9|其他|接近开关|BES M12MI-PSH80B-S04G|285|件
+0|其他|直线导轨|SHS15C2QZSSC1+340L|825|件
+0|其他|导轨/滑块|SHS25C2QZSSC1+520L-Ⅱ(G1=G2=20)|825|件
+9|其他|光电传感器|E3Z-T86A|285|件
+6|其他|螺杆|HAS-E M12X110/28|190|件
+8|其他|THEETED WASHER|NL6|95|件
+0|其他|直线导轨|SHS25C2QZSSC1+640L|825|件
+0|其他|缓冲器|A1416|825|件
+9|其他|SENSOR|IME2S30-15N4DC0|285|件
+6|其他|2 RANGES BALL CARRIAGE|R1622 813 20|190|件
+0|其他|螺旋伞齿轮|Z19-KGEAP01B-3.5-2020-30-L|825|件
+0|其他|直线导轨|SHS25R2QZSSC1+400L|825|件
+9|其他|安全开关|541003|285|件
+6|其他|DET IND-3 FIL-PNP-NO-PRISE M12 BROCH134|IE5312|190|件
+8|Tooling 工具刀具|套筒|61110010|95|件
+6|其他|Manifold|1/4-4-SAV027|190|件
+5|其他|光幕|C4C-SA04510A10000|4300|件
+8|Tooling 工具刀具|套筒|60124010|95|件
+6|其他|2 RANGES BALL CARRIAGE|R1622 113 20|190|件
+0|其他|直线导轨|SHS25C2QZSSC1+700L|825|件
+5|其他|Tube fitting|G18LCF|72|件
+6|其他|RACCORDO DIRITTO PER COMBINAZIONE GUARNI|GE28LREDOMDCF|190|件
+9|其他|接近传感器|BES 516-370-E5-C-S4|285|件

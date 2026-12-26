@@ -670,6 +670,8 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
             route = "历史报价语义检索"
             rows = semantic_search(conn, client, query, scope=sem_scope,
                                    redact=privacy.embedding_text if privacy else None)
+            if any(row["origin"] == "sap" for row in rows):
+                route = "报价与 SAP 语义检索"
         except Exception as e:
             log.warning("语义检索失败：%s", e)
             rows = []
@@ -696,7 +698,7 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
     info.update(criteria=audit.criteria(applied), candidate_limit=TABLE_ROWS, answer_limit=ANSWER_ROWS)
     if initial_keyword and not f.keyword:
         info["criteria"] += " · 已移除与查询范围重复的关键词"
-    if save_scope and count > len(shown[:ANSWER_ROWS]) and route != "历史报价语义检索":
+    if save_scope and count > len(shown[:ANSWER_ROWS]) and not route.endswith("语义检索"):
         info["raw_id"] = save_scope(applied, privacy is not None)
     if target != "不限":
         stats_txt = stats_txt.replace("设备单价", target + "单价")
