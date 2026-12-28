@@ -1,0 +1,35 @@
+/* Each surface carries its own perspective. Leave scrolling containers, sticky
+   headers and fixed overlays in the original coordinate system at rest. */
+:root{--depth-ease:cubic-bezier(.18,.76,.22,1)}
+@keyframes qi-depth-rise{
+  from{opacity:.24;transform:perspective(1050px) translate3d(0,12px,-65px) rotateX(-12deg)}
+  to{opacity:1;transform:perspective(1050px) translateZ(0) rotateX(0)}
+}
+@keyframes qi-depth-turn{
+  from{opacity:.2;transform:perspective(1150px) translateZ(-84px) rotateY(var(--turn-angle,13deg))}
+  to{opacity:1;transform:perspective(1150px) translateZ(0) rotateY(0)}
+}
+@keyframes qi-depth-row{
+  from{opacity:.34;transform:perspective(960px) translate3d(0,5px,-17px) rotateX(-23deg)}
+  to{opacity:1;transform:perspective(960px) translateZ(0) rotateX(0)}
+}
+
+@media (prefers-reduced-motion:no-preference){
+  .brand .brand-mark{animation:qi-depth-turn .48s var(--depth-ease);--turn-angle:64deg}
+  .view.active .view-head{animation:qi-depth-rise .36s var(--depth-ease)}
+  .steps .step.active i,.steps .step.done i{
+    --turn-angle:68deg;animation:qi-depth-turn .4s var(--depth-ease);
+  }
+  #uploadStage>.panel{
+    transform-origin:0 40%;animation:qi-depth-turn .47s var(--depth-ease) .035s backwards;
+  }
+  #uploadStage>aside.panel{--turn-angle:-14deg;transform-origin:100% 40%;animation-delay:.09s}
+
+  .drawer{transform-origin:100% 50%}
+  .drawer:not(.open){transform:translateX(102%) perspective(1360px) rotateY(-22deg)}
+  .drawer.open .drawer-body>*,.drawer details[open]>:not(summary){
+    transform-origin:50% 0;animation:qi-depth-rise .35s var(--depth-ease) .09s backwards;
+  }
+  .drawer.open .drawer-body>:nth-child(2){animation-delay:.14s}
+  .drawer.open .drawer-body>:nth-child(n+3){animation-delay:.19s}
+}

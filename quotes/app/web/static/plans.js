@@ -6,7 +6,7 @@ export function plans(root,api,toast,open) {
   const differences=document.createElement('div');
   differences.className='plan-table plan-diff';
   root.append(differences);
-  let comparison=0;
+  let comparison=0,refreshVersion=0;
   function draw(){
     comparison++;
     differences.replaceChildren();
@@ -23,7 +23,11 @@ export function plans(root,api,toast,open) {
       const radio=document.createElement('input');
       radio.type='radio';radio.name='quote-base';radio.checked=row===ref;
       radio.setAttribute('aria-label',row.name+' 设为基准');
-      radio.onchange=()=>{baseline=row.id;draw()};
+      radio.onchange=()=>{
+        const focused=document.activeElement===radio;
+        baseline=row.id;draw();
+        if(focused)body.querySelector('input:checked')?.focus({preventScroll:true});
+      };
       tr.insertCell().append(radio);
       const title=tr.insertCell();
       title.textContent=row.name;
@@ -68,6 +72,8 @@ export function plans(root,api,toast,open) {
   }
   async function refresh(preferred){
     const v=++version;
+    refreshVersion=v;
+    root.setAttribute('aria-busy','true');
     try{
       const data=await api('/api/demo/plans',{cache:'no-store'});
       if(v!==version)return;
@@ -78,6 +84,7 @@ export function plans(root,api,toast,open) {
       picker.hidden=!projects.length;picker.value=project;
       draw();
     }catch(e){if(v===version){body.replaceChildren();find('p').textContent=e.message;}}
+    finally{if(refreshVersion===v)root.removeAttribute('aria-busy');}
   }
   picker.onchange=()=>{project=picker.value;draw()};
   return {

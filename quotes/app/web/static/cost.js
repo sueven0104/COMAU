@@ -52,8 +52,8 @@ export function mountCost(root, base, form, exportButton, download, saved) {
    <div class="cost-split">
     <div class="cost-chart">
       <div class="cost-subhead"><h3>成本构成</h3><span>占项目总成本</span></div>
-      <div class="cost-stack" aria-hidden="true">${buckets.map(([,color])=>`<i style="background:${color}"></i>`).join('')}</div>
-      ${buckets.map(([name,color])=>`<div class="cost-part"><span><i style="background:${color}"></i>${name}</span><b></b><span></span></div>`).join('')}
+      <div class="cost-stack" aria-hidden="true">${buckets.map(([,color],i)=>`<i style="background:${color};--part-step:${i}"></i>`).join('')}</div>
+      ${buckets.map(([name,color],i)=>`<div class="cost-part" style="--part-color:${color};--part-step:${i}"><span><i></i>${name}</span><b></b><span></span></div>`).join('')}
       <div class="cost-memo">电气成本 <b data-sum="electrical"></b> 元，含材料、设计及安装调试。<br>质保准备金 <b data-sum="reserve"></b> 元，质量费用 <b data-sum="qualityCost"></b> 元。</div>
       <details><summary>查看 V13 分项成本</summary>
         ${base.lines.map(({name,row})=>`<div class="cost-detail"><span>${clean(name)}</span><span data-line="${row}"></span></div>`).join('')}
@@ -81,6 +81,33 @@ export function mountCost(root, base, form, exportButton, download, saved) {
   const jobInputs = all('[data-work]'), priceButton = find('[data-export]');
   const revert = find('[data-revert]');
   let valid = false, busy = false, current;
+  const stack = find('.cost-stack'), bars = all('.cost-stack i'), partRows = all('.cost-part');
+  const totals = all('[data-sum]'), delta = find('[data-delta]');
+  partRows.forEach((row,i)=>{
+    const bar = bars[i];
+    const highlight = on => {
+      row.classList.toggle('is-linked',on);
+      bar.classList.toggle('is-linked',on);
+    };
+    for(const node of [row,bar]){
+      node.onpointerenter = event => { if(valid && event.pointerType!=='touch') highlight(true); };
+      node.onpointerleave = () => highlight(false);
+    }
+  });
+  // 金额直接显示计算结果。连续拖动只延长高亮，校验失败时保留上次有效值作比较。
+  const lastValues = new WeakMap();
+  function paintResult(el,text) {
+    if(el.textContent===text)return;
+    el.textContent=text;
+    const last=lastValues.get(el);
+    if(last)clearTimeout(last.timer);
+    const changed=valid && !!last && last.text!==text;
+    el.classList.toggle('is-updated',changed);
+    if(valid){
+      const timer=changed ? setTimeout(()=>el.classList.remove('is-updated'),420) : 0;
+      lastValues.set(el,{text,timer});
+    }
+  }
   const panel=find('.adv-panel');
   const advanced=createAdvanced(panel,base,update,download,()=>revert.click());
   find('[data-advanced]').onclick=()=>{
@@ -118,20 +145,19 @@ export function mountCost(root, base, form, exportButton, download, saved) {
     find('[data-changes]').textContent = changed ? '已调整 '+changed+' 项' : '初始参数';
     priceButton.disabled = exportButton.disabled = busy || !valid;
     revert.disabled = busy || !changed;
-    for(const el of all('[data-sum]')) el.textContent = valid ? format(current[el.dataset.sum]) : '—';
+    for(const el of totals) paintResult(el,valid ? format(current[el.dataset.sum]) : '—');
     for(const el of all('[data-line]')) el.textContent = valid ? format(current.d[el.dataset.line]) : '—';
     find('[data-hours]').textContent = valid ? digits.format(current.hours) : '—';
-    const delta = find('[data-delta]');
     const diff = valid ? Math.round(current.price*100)-Math.round(base.price*100) : 0;
-    delta.textContent = valid ? '较初始报价 '+(diff>0?'+':'')+format(diff/100)+' 元' : '等待有效参数';
+    paintResult(delta,valid ? '较初始报价 '+(diff>0?'+':'')+format(diff/100)+' 元' : '等待有效参数');
     delta.classList.toggle('is-different',!!diff);
     const d = current?.d;
     const parts = valid ? [d[4],d[10],current.labour,current.other,
       current.reserve+current.qualityCost,d[20]+d[22]+d[23],d[21]] : [];
-    const bars = all('.cost-stack i');
-    all('.cost-part').forEach((el,i)=>{
+    stack.classList.toggle('is-empty',!valid);
+    partRows.forEach((el,i)=>{
       const pct = valid ? parts[i]/current.cost*100 : 0;
-      el.children[1].textContent = valid ? format(parts[i]) : '—';
+      paintResult(el.children[1],valid ? format(parts[i]) : '—');
       el.children[2].textContent = valid ? pct.toFixed(2)+'%' : '—';
       bars[i].style.width = pct+'%';
     });

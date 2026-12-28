@@ -20,12 +20,38 @@
 .cost-chart,.cost-edit{min-width:0}
 .cost-subhead h3{font-size:17px;font-weight:600;letter-spacing:0}
 .cost-stack{height:10px;margin:15px 0 10px;display:flex;border-radius:4px;overflow:hidden;background:var(--line)}
-.cost-stack i{display:block;box-shadow:inset -2px 0 0 var(--surface)}
-.cost-part{display:grid;grid-template-columns:1fr auto 70px;gap:12px;align-items:center;min-height:28px;font-size:13px}
+.cost-stack i{display:block;box-shadow:inset -2px 0 0 var(--surface),inset 0 1px rgba(255,255,255,.28),inset 0 -2px 3px rgba(15,23,42,.14)}
+.cost-stack:has(.is-linked) i:not(.is-linked){opacity:.36}
+.cost-part{display:grid;grid-template-columns:1fr auto 70px;gap:12px;align-items:center;min-height:28px;font-size:13px;border-radius:5px}
 .cost-part>span:first-child{display:flex;align-items:center;gap:9px}
-.cost-part i{border-radius:2px;width:9px;height:9px;flex:none}
+.cost-part i{border-radius:2px;width:9px;height:9px;flex:none;background:var(--part-color)}
 .cost-part b{font-weight:550;text-align:right}
 .cost-part>span:last-child,.cost-detail span:last-child{justify-self:end;color:var(--dim)}
+.cost-part.is-linked{background-color:color-mix(in srgb,var(--part-color) 14%,transparent)}
+.cost-part.is-linked i{box-shadow:0 0 0 3px color-mix(in srgb,var(--part-color) 25%,transparent)}
+.cost-part.is-linked>span:last-child{color:var(--text)}
+@media(prefers-reduced-motion:no-preference){
+  .cost-stack:not(.is-empty) i{transition:width .28s cubic-bezier(.22,.7,.28,1),opacity .15s ease}
+  .cost-part{transition:background-color .15s ease}
+  .cost-strip>div{transition:background-color .46s ease,box-shadow .46s ease}
+  .cost-strip>div:has(strong.is-updated){
+    background-color:color-mix(in srgb,var(--violet-2) 10%,transparent);
+    box-shadow:inset 0 -2px color-mix(in srgb,var(--violet-2) 70%,transparent);
+    transition-duration:.13s;
+  }
+  /* 只在每轮调价开始时轻翻主报价。连续输入沿用同一高亮，金额始终显示实算值。 */
+  .cost-main strong.is-updated{
+    transform-origin:left center;animation:price-settle .3s var(--depth-ease);
+  }
+  @keyframes price-settle{
+    from{transform:perspective(600px) translateZ(-12px) rotateX(-25deg)}
+    65%{transform:perspective(600px) translateZ(5px) rotateX(5deg)}
+    to{transform:perspective(600px) translateZ(0) rotateX(0)}
+  }
+  .cost-main small,.cost-part b,.cost-comparison b,.cost-memo b{transition:color .42s ease,text-shadow .42s ease}
+  .cost-main small.is-updated{color:var(--positive);text-shadow:0 0 12px color-mix(in srgb,var(--positive) 40%,transparent);transition-duration:.13s}
+  .cost-part b.is-updated,.cost-comparison b.is-updated,.cost-memo b.is-updated{color:var(--violet-3);transition-duration:.13s}
+}
 .cost-memo{border-top:1px solid var(--line);padding:9px 0;line-height:1.85;margin-top:7px}
 .cost-memo b{color:var(--text);font-weight:550}
 #costSummary details{border-top:1px solid var(--line);padding-top:8px}
@@ -58,8 +84,7 @@
 .cost-fees>div{display:grid;grid-template-columns:1fr 1fr;gap:12px 24px;margin:14px 0 10px}
 .cost-message{color:var(--rose);margin:-5px 0 12px}
 .cost-loading{color:var(--dim);min-height:96px;display:flex;align-items:center;gap:10px}
-.cost-loading:before{content:"";width:14px;height:14px;border-radius:50%;border:2px solid var(--line-2);border-top-color:var(--violet-2);animation:cost-spin 1s linear infinite}
-@keyframes cost-spin{to{transform:rotate(1turn)}}
+.cost-loading:before{content:"";width:14px;height:14px;flex:none;border-radius:50%;border:2px solid var(--line-2);border-top-color:var(--violet-2)}
 @media(max-width:1120px){
   .cost-job{grid-template-columns:minmax(96px,1fr) 62px 80px 92px;gap:8px}
   .cost-strip>div{padding:12px}
@@ -176,3 +201,67 @@
 .plan-save input,#planLibrary select{padding:8px 12px;color:var(--text);background:var(--surface-2);border:1px solid var(--line-2);border-radius:8px;max-width:100%}
 #planLibrary select{margin-top:12px}
 .plan-save a{color:var(--violet-3);font-size:13px}
+
+/* 以组件挂载、展开和表格换页为触发点。试算中的数值更新沿用上面的局部反馈。 */
+@media(prefers-reduced-motion:no-preference){
+  .cost-loading{position:relative}
+  .cost-loading::before{
+    box-sizing:content-box;border-bottom-color:var(--violet-2);
+    animation:cost-orbit 1.65s linear infinite;
+  }
+  .cost-loading::after{
+    content:"";position:absolute;pointer-events:none;left:3px;top:calc(50% - 6px);
+    width:12px;height:12px;box-sizing:border-box;border-radius:50%;
+    border:2px solid var(--positive);border-inline-color:transparent;
+    animation:cost-orbit 1.2s linear infinite reverse;
+  }
+  @keyframes cost-orbit{
+    from{transform:perspective(80px) rotateZ(0turn) rotateX(52deg) rotateY(0turn)}
+    to{transform:perspective(80px) rotateZ(1turn) rotateX(52deg) rotateY(1turn)}
+  }
+  #planLibrary>summary,.plan-save>span{position:relative}
+  #planLibrary:is([aria-busy=true],:has(button:disabled))>summary::after,
+  .plan-save:has(button:disabled)>span::after{
+    content:"";position:absolute;left:0;bottom:-3px;width:min(160px,100%);height:2px;pointer-events:none;
+    background:linear-gradient(90deg,transparent,var(--violet-2),transparent);
+    animation:cost-pending 1.15s ease-in-out infinite alternate;
+  }
+  @keyframes cost-pending{
+    from{transform:perspective(300px) rotateY(-58deg);opacity:.55}
+    50%{opacity:1}
+    to{transform:perspective(300px) rotateY(58deg);opacity:.55}
+  }
+  .cost-head>div:first-child,.cost-comparison,#planLibrary[open]>p,
+  .cost-fees[open]>div,.adv-panel[open] .adv-controls{
+    transform-origin:50% 0;animation:qi-depth-rise .32s var(--depth-ease) backwards;
+  }
+  .adv-panel[open] .adv-guide>p,#planLibrary[open]>.plan-table:not(.plan-diff){
+    transform-origin:0 50%;animation:qi-depth-turn .31s var(--depth-ease) backwards;
+  }
+  /* 仅沿厚度方向翻起色带，横向宽度始终对应真实比例。 */
+  .cost-stack i{
+    animation:cost-segment .35s var(--depth-ease) calc(var(--part-step)*23ms) backwards;
+  }
+  @keyframes cost-segment{
+    from{transform:perspective(360px) rotateX(-84deg);opacity:.25}
+    to{transform:perspective(360px) rotateX(0deg);opacity:1}
+  }
+  .cost-part{animation:qi-depth-row .29s var(--depth-ease) calc(45ms + var(--part-step)*23ms) backwards}
+  .cost-part i{transition:box-shadow .15s ease,transform .22s var(--depth-ease)}
+  .cost-part.is-linked i{transform:perspective(55px) translateZ(5px) rotateY(-28deg)}
+  /* 可滚动区域只向内折入，避免放大表格边界或移动滚动容器。 */
+  .cost-strip>div,.cost-jobs>[data-group]:not([hidden]),.cost-chart details[open]>.cost-detail:nth-of-type(-n+8),
+  .adv-panel[open] .adv-body tbody tr:nth-child(-n+8),#planLibrary[open] tr:has(:checked){
+    transform-origin:50% 0;animation:cost-hinge .28s var(--depth-ease) var(--cost-delay,0s) backwards;
+  }
+  @keyframes cost-hinge{
+    from{transform:perspective(1200px) translateZ(-18px) rotateX(-19deg);opacity:.48}
+    to{transform:perspective(1200px) translateZ(0) rotateX(0);opacity:1}
+  }
+  #planLibrary[open] .plan-diff tr:nth-child(n+2):nth-child(-n+8){
+    animation:qi-depth-row .27s var(--depth-ease) var(--cost-delay,0s) backwards;
+  }
+  .cost-strip>div:nth-child(2),.adv-body tr:nth-child(2),.plan-diff tr:nth-child(3){--cost-delay:28ms}
+  .cost-strip>div:nth-child(3),.adv-body tr:nth-child(3),.plan-diff tr:nth-child(4){--cost-delay:56ms}
+  .cost-strip>div:nth-child(4),.adv-body tr:nth-child(n+4),.plan-diff tr:nth-child(n+5){--cost-delay:84ms}
+}

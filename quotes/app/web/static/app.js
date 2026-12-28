@@ -4,7 +4,7 @@
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const fmtInt = new Intl.NumberFormat('zh-CN');
-  const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const demo = document.body.dataset.demo === 'true';
   let library;
   const libraryReady=demo && import('./plans.js').then(({plans})=>{
@@ -23,10 +23,10 @@
     });
     library.mask($('#maskToggle').checked);
   });
-  if (!REDUCED) {
+  {
     let spotRaf = 0;
     window.addEventListener('pointermove', (e) => {
-      if (spotRaf) return;
+      if (spotRaf || reducedMotion.matches) return;
       spotRaf = requestAnimationFrame(() => {
         document.documentElement.style.setProperty('--mx', e.clientX + 'px');
         document.documentElement.style.setProperty('--my', e.clientY + 'px');
@@ -93,30 +93,48 @@
     if (el) el.textContent = value;
   }
 
+  const countFrames = new WeakMap();
   function countUp(id, target) {
     const el = $('#' + id);
     if (!el) return;
-    if (REDUCED) { el.textContent = fmtInt.format(target); return; }
+    if (countFrames.has(el)) {
+      cancelAnimationFrame(countFrames.get(el));
+      countFrames.delete(el);
+    }
     const start = Number(String(el.textContent).replace(/[^\d]/g, '')) || 0;
+    // 每次新数据落定只翻入一次。计数过程复用同一层，搜索时不触发。
+    const digits = document.createElement('span');
+    digits.textContent = fmtInt.format(start);
+    el.replaceChildren(digits);
+    if (reducedMotion.matches || state.view !== 'data' || start === target) {
+      digits.textContent = fmtInt.format(target);
+      return;
+    }
     const t0 = performance.now();
     const tick = (t) => {
-      const p = Math.min(1, (t - t0) / 620);
+      const p = reducedMotion.matches || state.view !== 'data' ? 1 : Math.min(1, Math.max(0, t - t0) / 360);
       const v = Math.round(start + (target - start) * (1 - Math.pow(1 - p, 3)));
-      el.textContent = fmtInt.format(v);
-      if (p < 1) requestAnimationFrame(tick);
+      digits.textContent = fmtInt.format(v);
+      if (p < 1) countFrames.set(el, requestAnimationFrame(tick));
+      else countFrames.delete(el);
     };
-    requestAnimationFrame(tick);
+    countFrames.set(el, requestAnimationFrame(tick));
   }
 
   /* ---------- 视图 ---------- */
   function switchView(view) {
     if (!['chat','inquiry','data'].includes(view)) view = 'chat';
     state.view = view;
-    $$('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+    $$('.nav-btn').forEach((b) => {
+      const active = b.dataset.view === view;
+      b.classList.toggle('active', active);
+      if (active) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    });
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + view));
     if (location.hash !== '#' + view) history.replaceState(null, '', '#' + view);
     if (view === 'data') renderData();
-    if (!REDUCED) window.scrollTo({top:0, behavior:'smooth'});
+    window.scrollTo({top:0, behavior:reducedMotion.matches ? 'instant' : 'smooth'});
   }
 
   /* ---------- Markdown 轻量渲染 ---------- */
@@ -344,7 +362,7 @@
       '<span class="fc-size">' + (file.size / 1024).toFixed(0) + ' KB</span>' +
       '<button type="button" class="chip-x" id="clearFile" aria-label="移除文件">×</button>';
     $('#uploadBtn').disabled = false;
-    if (demo) $('#uploadBtn').scrollIntoView({block:'nearest', behavior:REDUCED ? 'auto' : 'smooth'});
+    if (demo) $('#uploadBtn').scrollIntoView({block:'nearest', behavior:reducedMotion.matches ? 'auto' : 'smooth'});
   }
 
   async function loadDemoSamples() {
@@ -403,24 +421,12 @@
   }
 
   function startProcessing() {
-    const steps = $$('#procSteps .ps');
+    // 上传接口一次性返回结果，处理期间只计时，不按秒数推测当前步骤。
+    $$('#procSteps .ps').forEach(el => el.classList.remove('active', 'done'));
     const t0 = performance.now();
-    let last = -1;
-    steps.forEach((s, i) => {
-      s.classList.toggle('active', i === 0);
-      s.classList.remove('done');
-    });
     $('#procElapsed').textContent = '0.0s';
     procTimer = setInterval(() => {
       const s = (performance.now() - t0) / 1000;
-      const idx = Math.min(steps.length - 1, Math.floor(s / 2.4));
-      if (idx !== last) {
-        last = idx;
-        steps.forEach((el, n) => {
-          el.classList.toggle('active', n === idx);
-          el.classList.toggle('done', n < idx);
-        });
-      }
       $('#procElapsed').textContent = s.toFixed(1) + 's';
     }, 100);
   }
@@ -465,7 +471,7 @@
       toast('匹配完成，共 ' + fmtInt.format(data.count || state.results.length) + ' 行');
       setTimeout(() => {
         const el = $('#resultStage');
-        if (el && state.request === request) el.scrollIntoView({behavior: REDUCED ? 'auto' : 'smooth', block:'start'});
+        if (el && state.view === 'inquiry' && state.request === request) el.scrollIntoView({behavior: reducedMotion.matches ? 'auto' : 'smooth', block:'start'});
       }, 60);
     } catch (err) {
       if (state.request !== request) return;
@@ -556,23 +562,28 @@
     TIERS.forEach((t) => { counts[t.name] = 0; });
     rs.forEach((r) => { counts[r.tier] = (counts[r.tier] || 0) + 1; });
 
-    $('#resultStats').innerHTML =
-      '<div class="stat-cell"><span>清单行数</span><b>' + fmtInt.format(total) + '</b><small>已完成全部匹配</small></div>' +
-      TIERS.map((t) => {
-        const c = counts[t.name] || 0;
-        const pct = total ? Math.round(c / total * 100) : 0;
-        const cls = t.key === 'none' ? ' alert' : (t.key === 'exact' ? ' accent' : '');
-        const note = state.form && !state.form.equipment && t.key === 'similar' ? '语义匹配' : t.note;
-        return '<div class="stat-cell' + cls + '"><span>' + t.name + '</span><b>' + fmtInt.format(c) + '</b><small>' + pct + '% · ' + note + '</small></div>';
-      }).join('');
+    const filters = [{name:'全部', key:'all', count:total}, ...TIERS.map(t => ({...t, count:counts[t.name]}))];
+    $('#resultStats').innerHTML = filters.map(t => {
+      const pct = total ? Math.round(t.count / total * 100) : 0;
+      const note = state.form && !state.form.equipment && t.key === 'similar' ? '语义匹配' : t.note;
+      return '<button type="button" class="stat-cell ' + t.key + '" data-tier="' + t.name +
+        '"><span>' + (t.key === 'all' ? '清单行数' : t.name) + '</span><b>' + fmtInt.format(t.count) +
+        '</b><small>' + (note ? pct + '% · ' + note : '已完成全部匹配') + '</small></button>';
+    }).join('');
 
-    $('#distBar').innerHTML = TIERS.filter((t) => counts[t.name]).map((t) =>
-      '<span class="dist-seg ' + t.key + '" style="width:' + (counts[t.name] / Math.max(total, 1) * 100).toFixed(2) + '%" title="' + t.name + ' ' + counts[t.name] + ' 行"></span>'
-    ).join('');
+    const bar = $('#distBar');
+    bar.removeAttribute('aria-hidden');
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', '按匹配档位筛选清单');
+    // 每档仅一个控件，短清单按行数画刻度，长清单只保留真实占比。
+    bar.innerHTML = TIERS.filter(t => counts[t.name]).map(t => {
+      const n = counts[t.name], label = t.name + ' ' + n + ' 行';
+      return '<button type="button" class="dist-seg ' + t.key + '" data-tier="' + t.name +
+        '" style="flex:' + n + ';--marks:' + (total <= 64 ? n : 1) + '" title="' + label + '" aria-label="' + label + '"></button>';
+    }).join('');
 
-    const filters = [{name:'全部', count:total}].concat(TIERS.map((t) => ({name:t.name, count:counts[t.name] || 0})));
     $('#tierFilters').innerHTML = filters.map((f) =>
-      '<button type="button" class="fchip' + (state.tierFilter === f.name ? ' active' : '') + '" data-tier="' + f.name + '">' + f.name + '<b>' + f.count + '</b></button>'
+      '<button type="button" class="fchip" data-tier="' + f.name + '">' + f.name + '<b>' + f.count + '</b></button>'
     ).join('');
 
     setText('resultMeta', '共 ' + total + ' 行 · 批次 ' + String(state.batch || '').slice(0, 8).toUpperCase() + ' · 建议价需人工确认');
@@ -598,7 +609,31 @@
     }
     const search = $('#resultSearch');
     if (search && search.value !== state.resultQuery) search.value = state.resultQuery;
+    syncTierFilter();
+  }
+
+  function syncTierFilter() {
+    for (const id of ['#resultStats', '#distBar', '#tierFilters']) {
+      for (const button of $(id).children) {
+        const selected = button.dataset.tier === state.tierFilter;
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-pressed', String(selected));
+      }
+    }
+    $('#distBar').classList.toggle('filtered', state.tierFilter !== '全部');
     paintResultRows();
+    revealTableRows($('#resultBody'), 2);
+  }
+
+  // 清单每条记录后还有一行详情。最多处理前四条记录，输入搜索词不播入场。
+  function revealTableRows(body, stride = 1) {
+    if (reducedMotion.matches || document.hidden) return;
+    for (let i = 0; i < 4; i++) {
+      const row = body.rows[i * stride];
+      if (!row) break;
+      row.style.setProperty('--row-delay', i * 28 + 'ms');
+      row.classList.add('row-arrive');
+    }
   }
 
   function paintResultRows() {
@@ -634,23 +669,63 @@
           '<td class="mono price">' + price + '</td>' +
           '<td class="mono range">' + range + '</td>' +
           '<td class="basis">' + esc(r.basis || '—') + '</td>' +
-          '<td><span class="row-toggle">详情 ＋</span></td>' +
+          '<td><button type="button" class="row-toggle" aria-expanded="false" aria-controls="match-detail-' + i + '">详情 ＋</button></td>' +
         '</tr>' +
-        '<tr class="detail-row" data-detail="' + i + '" hidden><td colspan="7"><div class="detail-panel">' +
+        '<tr class="detail-row" id="match-detail-' + i + '" data-detail="' + i + '" hidden><td colspan="7"><div class="detail-fold"><div class="detail-panel">' +
           '<div class="detail-item"><span>匹配说明</span><b>' + esc(r.explanation || '—') + '</b></div>' +
           '<div class="detail-item"><span>参考依据</span><b>' + esc(r.basis || '—') + '</b></div>' +
           '<div class="detail-item"><span>价格区间（原币种）</span><b>' + range + '</b></div>' +
           '<div class="detail-item wide"><span>人工确认</span><b>' + confirmText + '</b></div>' +
-        '</div></td></tr>';
+        '</div></div></td></tr>';
     }).join('');
     setText('resultShown', list.length + ' / ' + state.results.length);
   }
 
+  function toggleMatchDetail(row) {
+    const detail = row.nextElementSibling;
+    const fold = $('.detail-fold', detail);
+    const toggle = $('.row-toggle', row);
+    const open = row.classList.toggle('open');
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.textContent = open ? '收起 －' : '详情 ＋';
+    const running = fold.getAnimations?.()[0];
+    if (reducedMotion.matches || !fold.animate) {
+      running?.cancel();
+      detail.hidden = !open;
+      return;
+    }
+    // 连点只改变播放方向，沿用当前高度，避免重复测量整表。
+    if (running) {
+      running.reverse();
+      return;
+    }
+    detail.hidden = false;
+    const motion = fold.animate([
+      {height:'0px', opacity:0, transform:'perspective(1050px) translateZ(-38px) rotateX(-34deg)'},
+      {height:fold.scrollHeight + 'px', opacity:1, transform:'perspective(1050px) translateZ(0) rotateX(0)'}
+    ], {duration:270, easing:'cubic-bezier(.3,0,.2,1)', direction:open ? 'normal' : 'reverse'});
+    motion.onfinish = () => { detail.hidden = !row.classList.contains('open'); };
+  }
+
+  reducedMotion.addEventListener('change', () => {
+    if (reducedMotion.matches) {
+      $$('.detail-row:not([hidden]) .detail-fold').forEach(fold => {
+        fold.getAnimations?.().forEach(motion => motion.finish());
+      });
+    }
+  });
+
   /* ---------- 数据管理 ---------- */
+  let displayedFiles, displayedQuery, overviewVersion = 0;
   function renderData() {
     const wrap = $('#dataTableWrap');
-    if (!wrap) return;
+    if (!wrap || state.view !== 'data') return;
+    if (!displayedFiles && (!overviewVersion || $('#view-data').getAttribute('aria-busy') === 'true')) return;
     const q = state.dataQuery.trim().toLowerCase();
+    const filesChanged = displayedFiles !== state.files;
+    if (!filesChanged && displayedQuery === q) return;
+    displayedFiles = state.files;
+    displayedQuery = q;
     const rows = state.files.filter((f) => !q ||
       [f.project_code, f.path, f.file_type, f.email_subject].some((v) => String(v || '').toLowerCase().includes(q)));
     if (!rows.length) {
@@ -672,12 +747,17 @@
             '<td class="mono dim">' + esc(String(f.email_date || '').slice(0, 10) || '—') + '</td>' +
           '</tr>'
         ).join('') + '</tbody></table></div>';
+    if (filesChanged) revealTableRows($('tbody', wrap));
   }
 
   async function loadOverview() {
+    const version = ++overviewVersion;
+    $('#view-data').setAttribute('aria-busy', 'true');
     const results = await Promise.allSettled([
       api('/api/files'), api('/api/meta')
     ]);
+    if (version !== overviewVersion) return false;
+    $('#view-data').removeAttribute('aria-busy');
     const ok = results[0].status === 'fulfilled' && results[1].status === 'fulfilled';
     if (results[0].status === 'fulfilled') state.files = results[0].value.files || [];
     if (results[1].status === 'fulfilled') state.meta = results[1].value;
@@ -687,11 +767,7 @@
       ((state.meta && state.meta.projects) || state.files.map((f) => f.project_code))
         .filter((p) => p && p !== '_root')
     )).sort();
-    const projectCount = projectNames.length;
-
-
-
-    countUp('dProjects', projectCount);
+    countUp('dProjects', projectNames.length);
     countUp('dFiles', state.files.length);
     countUp('dItems', state.itemTotal);
     chatUI.update(state.meta);
@@ -701,6 +777,7 @@
     setText('sysText', demo ? (ok ? '路演 · 模拟数据' : '模拟库异常') : (ok ? '知识库在线' : '知识库异常'));
     if (!ok) toast('知识库连接失败，请确认数据库与服务状态', 'error');
     renderData();
+    return ok;
   }
 
   /* ---------- 数据脱敏 ---------- */
@@ -812,21 +889,13 @@
     $('#resetInquiry').addEventListener('click', resetInquiry);
     $('#resultBody').addEventListener('click', (e) => {
       const row = e.target.closest('.res-row');
-      if (!row) return;
-      const i = row.getAttribute('data-row');
-      const detail = $('#resultTable tr[data-detail="' + i + '"]');
-      if (!detail) return;
-      const willOpen = detail.hidden;
-      detail.hidden = !willOpen;
-      row.classList.toggle('open', willOpen);
-      const toggle = $('.row-toggle', row);
-      if (toggle) toggle.textContent = willOpen ? '收起 －' : '详情 ＋';
+      if (row) toggleMatchDetail(row);
     });
-    $('#tierFilters').addEventListener('click', (e) => {
+    $('#resultStage').addEventListener('click', (e) => {
       const chip = e.target.closest('[data-tier]');
-      if (!chip) return;
-      state.tierFilter = chip.getAttribute('data-tier');
-      renderResults();
+      if (!chip || state.tierFilter === chip.dataset.tier) return;
+      state.tierFilter = chip.dataset.tier;
+      syncTierFilter();
     });
     $('#resultSearch').addEventListener('input', (e) => {
       state.resultQuery = e.target.value;
@@ -844,7 +913,7 @@
       renderData();
     });
     $('#refreshData').addEventListener('click', () => {
-      loadOverview().then(() => toast('数据已刷新'));
+      loadOverview().then(ok => { if (ok) toast('数据已刷新'); });
     });
     $('#maskToggle').addEventListener('change', async (e) => {
       const on = e.target.checked;
@@ -870,7 +939,12 @@
     if (themeBtn) {
       themeBtn.addEventListener('click', () => {
         const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
-        applyTheme(next, true);
+        const update = () => applyTheme(next, true);
+        if (reducedMotion.matches || !document.startViewTransition) return update();
+        const box = themeBtn.getBoundingClientRect();
+        document.documentElement.style.setProperty('--theme-origin',
+          (box.left + box.width / 2) + 'px ' + (box.top + box.height / 2) + 'px');
+        document.startViewTransition(update);
       });
     }
     $('#helpBtn').addEventListener('click', openHelp);

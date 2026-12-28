@@ -392,8 +392,6 @@ body:has(.qi-dialog[open]){overflow:hidden}
 .qi-generating .qi-rush{display:block}
 .qi-generating .qi-rush span{animation:qi-sweep 1.6s linear infinite}
 @keyframes qi-sweep{from{transform:translateX(-100%)}to{transform:translateX(140%)}}
-.qi-surface .qiref-categories .qi-track span{animation:qi-grow .68s ease-out;transform-origin:left}
-@keyframes qi-grow{from{transform:scaleX(0)}}
 @container(max-width:690px){
  .qi-surface .qi-proof{position:static}
  .qi-surface .qi-ready .qi-content{display:flex}
@@ -451,11 +449,11 @@ body:has(.qi-dialog[open]){overflow:hidden}
       background-repeat: no-repeat;
       background-clip: text;
       -webkit-text-fill-color: transparent;
-      animation: slogan-shine 6.8s ease-in-out infinite;
+      animation: slogan-shine 4s ease-in-out;
     }
     .qi-surface .qi-story em {
       -webkit-text-fill-color: #ae97ff;
-      animation: slogan-accent 6.8s ease-in-out infinite;
+      animation: slogan-accent 4s ease-in-out;
     }
     .qi-surface .qi-story em span { -webkit-text-fill-color: #858cff }
     @keyframes slogan-accent {
@@ -605,8 +603,7 @@ body:has(.qi-dialog[open]){overflow:hidden}
 .qi-surface .qi-mini{grid-column:1;height:1.6em;display:flex;align-items:flex-end;gap:3px}
 .qi-surface .qi-mini:empty{display:none}
 .qi-surface .qi-mini:not(:has(span)){color:var(--ink);font-size:1.24em;line-height:1.2;font-weight:500;height:1.35em}
-.qi-surface .qi-mini span[style]{min-height:1px}
-.qi-surface .qi-mini span{height:0;width:5px;background:linear-gradient(#b3bdff,#7679ec);border-radius:2px 2px 0 0}
+.qi-surface .qi-mini span{display:flex;align-items:flex-end;height:100%;width:5px}
 .qi-surface .qi-years :is(th,td){padding:.5em;text-align:right}
 .qi-surface .qi-years th:first-child{text-align:left}
 .qi-surface .qi-years tfoot th{background:none}
@@ -636,7 +633,7 @@ body:has(.qi-dialog[open]){overflow:hidden}
 .qi-surface .qiref-examples .qi-q{grid-column:1/-1;grid-row:2;display:flex;gap:.32em;white-space:nowrap;min-width:0}
 .qi-surface .qiref-examples .qi-scope{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .qi-surface .qiref-examples button>svg{color:var(--faint)}
-.qi-surface .qiref-examples button:hover{background-color:var(--wash);border-color:var(--accent);transform:translateY(-2px)}
+.qi-surface .qiref-examples button:hover{background-color:var(--wash);border-color:var(--accent)}
 .qi-surface .qiref-examples button:hover>svg{color:var(--accent)}
 
 @media(min-width:1021px) and (max-height:740px){
@@ -801,3 +798,157 @@ body:has(.qi-dialog[open]){overflow:hidden}
 @container(max-width:690px){
  .qi-surface .qi-quick{gap:5px;margin-bottom:4px}
 }
+
+/* Keep the hit areas and the layout fixed. Reflections and focus rings sit on top. */
+.qi-surface{
+  --qi-ease:cubic-bezier(.2,.78,.22,1);
+  --qi-quote:#91b8ff;
+  --qi-order:#be9dff;
+  --qi-light:#b5caff;
+  --qi-receipt:#b4c6ff;
+}
+.qi-surface :is(.qi-input,.qiref-examples button,.qi-yearly,.qi-gem){position:relative}
+.qi-surface .qi-gem::before{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  box-shadow:inset 0 2px 2px #fff9,inset 0 -3px 4px #4765cc45;
+}
+.qi-surface .qi-digit{display:inline-block;font:inherit}
+.qi-surface .qi-coverage[aria-busy]{opacity:1;cursor:progress}
+.qi-surface .qi-coverage[aria-busy] :is([data-count],.qi-mini){visibility:hidden}
+.qi-surface .qi-mini [data-year]{box-sizing:content-box;margin-inline:-1.5px;padding-inline:1.5px}
+.qi-surface .qi-mini [data-year] i{
+  min-height:1px;width:100%;border-radius:2px 2px 0 0;transform-origin:left bottom;
+  box-shadow:inset 0 1px #ffffff75,inset -1px 0 #25347148;
+  background:linear-gradient(to top,var(--qi-quote) var(--share),var(--qi-order) var(--share));
+}
+.qi-surface .qi-track span,.qi-surface .qi-split i{box-shadow:inset 0 1px #ffffff60,inset 0 -1px #203d8f40,0 0 8px #778aff38}
+.qi-surface .qi-mini [data-year]:hover i{box-shadow:0 0 0 1px var(--ink),0 0 10px #92a6ff88}
+.qi-surface .qi-mini [data-year]:hover::after{
+  content:attr(data-summary);position:absolute;z-index:2;right:8%;bottom:calc(100% + 6px);
+  background:var(--surface);color:var(--text);font-size:12px;line-height:1.5;letter-spacing:0;
+  padding:6px 10px;border:1px solid var(--glass-line);border-radius:8px;box-shadow:0 6px 20px #090a261f;
+  pointer-events:none;
+}
+.qi-surface .qi-years tbody tr:is(:hover,.qi-focus-year)>*{background-color:var(--hot)}
+.qi-surface .qi-years .qi-focus-year th{box-shadow:inset 3px 0 var(--qi-receipt)}
+.qi-surface .qi-copy button[data-linked]:not([aria-pressed=true]){
+  box-shadow:inset 0 -2px var(--qi-receipt);
+  background-color:color-mix(in srgb,var(--qi-light) 18%,transparent);
+}
+.qi-surface .qi-copy tr:has([data-linked]):not(.picked) td{
+  background-color:color-mix(in srgb,var(--qi-light) 8%,transparent);
+}
+.qi-surface .qi-copy tr.picked td:first-child{box-shadow:inset 3px 0 var(--qi-receipt)}
+.qi-surface :is(.receipt,.excerpt mark){position:relative;overflow:hidden}
+.qi-surface .qi-proof .excerpt mark{box-shadow:inset 3px 0 var(--qi-receipt)}
+
+@media (prefers-reduced-motion:no-preference){
+  /* Show the stack only while the initial metadata request is pending. */
+  .qi-surface .qi-boot::before,.qi-surface .qi-boot::after{
+    content:"";pointer-events:none;position:absolute;left:50%;top:42%;margin:-19px;width:38px;height:38px;
+    border-radius:10px;border:1px solid var(--qi-light);background:linear-gradient(135deg,#aacfff88,#886aff33);
+    box-shadow:inset 1px 1px 2px #fff8,0 0 22px #808aff4d;
+    animation:qi-sheets 1.35s ease-in-out .16s infinite backwards;
+  }
+  .qi-surface .qi-boot::after{--sheet:16px;animation-delay:.26s}
+  /* Each panel settles back to its normal, untransformed layout. Keep the
+     scroll surface, sticky composer and proof column out of the sequence. */
+  .qi-surface .qi-app:not(.qi-ready,.qi-boot) :is(.qi-story,.qi-projects,.qi-cats,.qi-terms){
+    transform-origin:left 45%;animation:qi-depth-turn .46s var(--depth-ease) backwards;
+  }
+  .qi-surface .qi-app:not(.qi-ready,.qi-boot) .qi-projects{animation-delay:.035s}
+  .qi-surface .qi-app:not(.qi-ready,.qi-boot) .qi-cats{animation-delay:.065s}
+  .qi-surface .qi-app:not(.qi-ready,.qi-boot) .qi-terms{animation-delay:.1s}
+  .qi-surface .qi-app:not(.qi-ready,.qi-boot) :is(.qi-landing,.qi-input,.qi-coverage,.qi-quick,.qi-asktips,.qiref-examples button){
+    animation:qi-depth-rise .45s var(--depth-ease) var(--arrival,0s) backwards;
+  }
+  .qi-surface .qi-input{--arrival:35ms}
+  .qi-surface .qi-coverage{--arrival:70ms}
+  .qi-surface .qi-quick,.qi-surface .qi-asktips{--arrival:95ms}
+  .qi-surface .qiref-examples button{--arrival:110ms}
+  .qi-surface .qiref-examples button:nth-child(2){--arrival:145ms}
+  .qi-surface .qiref-examples button:nth-child(3){--arrival:180ms}
+  .qi-surface .qi-gem{transform-style:preserve-3d}
+  .qi-surface .qi-gem .mark{transform:translateZ(6px)}
+  .qi-surface .qi-gem::after{
+    content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+    background:linear-gradient(155deg,#b9dbff,#667ad5);transform:translateZ(-6px);
+  }
+  .qi-surface .qi-dialog[open]>div{
+    transform-origin:50% 24%;animation:qi-depth-rise .38s var(--depth-ease);
+  }
+  .qi-surface .qi-proof{transform-origin:right 30%}
+  .qi-surface .qi-question-text{
+    --turn-angle:-18deg;transform-origin:right top;animation:qi-depth-turn .36s var(--depth-ease);
+  }
+  .qi-surface .qi-rail button,.qi-surface .qi-agent{animation:qi-depth-row .33s var(--depth-ease) backwards}
+  .qi-surface .qi-generating .qi-agent-logo{animation:qi-thinking 1.65s ease-in-out infinite}
+  .qi-surface .qi-send svg{--turn-angle:-76deg;animation:qi-depth-turn .32s var(--depth-ease)}
+  .qi-surface :is(.qi-input,.qiref-examples button){
+    transition:box-shadow .28s var(--qi-ease),border-color .22s,background-color .22s,transform .22s var(--qi-ease);
+  }
+  .qi-surface :is(.qiref-examples button>svg,.qi-yearly svg,.qiref-terms svg,.qi-send svg,.qi-stat svg,.qi-link svg){
+    transition:transform .25s var(--qi-ease),color .18s;
+  }
+  .qi-surface .qiref-examples button:is(:hover,:focus-visible)>svg{transform:translate(2px,-2px)}
+  .qi-surface :is(.qi-coverage:is(:hover,:focus-visible) .qi-yearly,.qiref-terms button:hover) svg{transform:translateX(3px)}
+  .qi-surface .qi-stat:hover svg{transform:perspective(140px) translate3d(0,-2px,12px) rotateY(-24deg)}
+  .qi-surface .qi-link[aria-expanded=true] svg{transform:rotate(180deg)}
+  .qi-surface .qi-app:not(.qi-generating) .qi-send:is(:hover,:focus-visible) svg{transform:translateY(-2px)}
+  .qi-surface .qi-input:focus-within::after{
+    content:"";pointer-events:none;position:absolute;left:6%;right:6%;bottom:-1px;height:2px;
+    background:linear-gradient(90deg,transparent,#85afff,#bbadff,#6eeaff,transparent);
+    animation:qi-focus-line .65s var(--qi-ease) both;
+  }
+  .qi-surface :is(.qiref-conditions button,.qiref-projs button[aria-pressed=true]){
+    animation:qi-select .44s var(--qi-ease);
+  }
+  .qi-surface .qi-years .qi-split{transform-origin:left;animation:qi-expand .43s var(--qi-ease) var(--delay) backwards}
+  .qi-surface .qi-mini [data-year]:hover::after{animation:qi-in .15s var(--qi-ease)}
+  .qi-surface :is(.qi-copy td,.qi-years tbody tr>*){transition:background-color .18s,box-shadow .22s}
+  .qi-surface :is(.receipt,.excerpt mark)::after{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(107deg,transparent 27%,#ffffff38 50%,transparent 73%);
+    animation:qi-receive .55s var(--qi-ease) .08s both;
+  }
+  .qi-surface .excerpt mark::after{animation-delay:.21s}
+  .qi-surface .qi-contact:nth-of-type(-n+6)>summary{
+    animation:qi-depth-row .34s var(--depth-ease) var(--contact-delay,0ms) backwards;
+  }
+  .qi-surface :is(.qi-contact[open]>section,.qi-selection[open]>div,.qi-quote-supplier){
+    transform-origin:50% 0;animation:qi-depth-rise .32s var(--depth-ease);
+  }
+  .qi-surface .qi-contact{transition:background-color .2s,border-color .2s}
+  .qi-surface .qi-contact[open]{border-color:color-mix(in srgb,var(--qi-light) 53%,transparent)}
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+  .qi-surface .qiref-examples button{transform-style:preserve-3d}
+  .qi-surface .qiref-examples button:hover{
+    transform:perspective(680px) rotateX(var(--pitch,0deg)) rotateY(var(--yaw,0deg)) translateZ(8px);
+    box-shadow:inset 0 1px #ffffff29,0 10px 19px #0a124422;
+  }
+  .qi-surface .qiref-examples button>span:first-child{transition:transform .28s var(--depth-ease)}
+  .qi-surface .qiref-examples button:hover>span:first-child{transform:translateZ(17px)}
+  .qi-surface :is(.qi-input,.qiref-examples button)::before{
+    content:"";position:absolute;pointer-events:none;inset:0;border-radius:inherit;opacity:0;
+    background:radial-gradient(160px 105px at var(--shine-x,50%) var(--shine-y,50%),
+      color-mix(in srgb,var(--accent,var(--qi-light)) 15%,transparent),transparent);
+    transition:opacity .24s;
+  }
+  .qi-surface :is(.qi-input,.qiref-examples button):hover::before{opacity:1}
+}
+@keyframes qi-in{from{opacity:.35;transform:translateY(4px)}}
+@keyframes qi-focus-line{from{transform:scaleX(.06);opacity:0}55%{opacity:1}to{transform:scaleX(1);opacity:.48}}
+@keyframes qi-select{
+  from{transform:perspective(440px) translateZ(-25px) rotateX(-40deg);box-shadow:inset 0 0 0 1px var(--qi-light),0 0 0 3px var(--hot)}
+}
+@keyframes qi-expand{from{transform:perspective(480px) rotateX(-65deg) scaleX(0)}}
+@keyframes qi-sheets{
+  0%,100%{opacity:0;transform:perspective(320px) rotateX(57deg) rotateZ(45deg) translateZ(-16px)}
+  45%,65%{opacity:.95;transform:perspective(320px) rotateX(57deg) rotateZ(135deg) translateZ(var(--sheet,0px))}
+}
+@keyframes qi-thinking{
+  0%,100%{transform:perspective(160px) rotateY(-18deg) rotateX(10deg)}
+  50%{transform:perspective(160px) translateZ(9px) rotateY(32deg) rotateX(-10deg);box-shadow:-3px 2px #778ce6,0 0 13px #9ec4ff66}
+}
+@keyframes qi-receive{from{transform:translateX(-90%)}to{transform:translateX(90%)}}
