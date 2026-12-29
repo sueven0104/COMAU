@@ -204,7 +204,7 @@ try {
       <div>
         <span class="eyebrow">inquiry workspace</span>
         <h1>询价清单<em>智能匹配</em></h1>
-        <p>上传清单，逐行核对建议价、价格区间和参考依据。普通清单可下载草稿，符合条件的设备表还可下载回填副本。</p>
+        <p>下载核价草稿（按置信度标绿、自动隐藏多余列、改价自动标黄），在 Excel 确认「修改单价」后再上传回填干净正式原表。</p>
       </div>
       <div class="view-head-actions">
         <button type="button" class="btn btn-ghost sm" id="resetInquiry" hidden>
@@ -252,6 +252,8 @@ try {
             开始匹配
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
           </button>
+          <input type="file" id="standaloneDraftInput" accept=".xlsx,.xlsm" hidden>
+          <button type="button" class="btn btn-ghost" id="standaloneFillBtn">上传改好草稿回填原表</button>
           <span class="hint">普通清单无法确定品类时，会请求配置的查询模型</span>
         </div>
       </div>
@@ -308,6 +310,8 @@ try {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
               <input type="text" id="resultSearch" placeholder="搜索产品 / 依据 / 说明" aria-label="搜索结果">
             </div>
+            <input type="file" id="draftUploadInput" accept=".xlsx,.xlsm" hidden>
+            <button type="button" class="btn btn-primary" id="fillFromDraftBtn" hidden>上传草稿回填原表</button>
             <button type="button" class="btn btn-primary" id="downloadFilled" hidden>下载回填原表</button>
             <a class="btn btn-primary" id="downloadDraft" href="#" download>
               下载草稿
@@ -418,7 +422,7 @@ try {
         <li>设备表在可见工作表前 30 行放置名称、数量、单价表头。数量填正数，待填单价留空。系统优先处理符合条件的设备表。</li>
         <li>点「开始匹配」，展开结果行核对依据。普通清单只查历史报价。Tesla 专用表的已复核候选可包含 SAP。点「下载草稿」检查人工确认标记。支持原表回填时可另存副本。</li>
       </ol>
-      <p><strong>路演版</strong>　仅接受内置的 3 份基础清单和 4 份主机厂空表原件。主机厂空表缺价时可部分回填，价格齐全后可试算工时与毛利率。关闭脱敏后可保存和比较同项目方案。</p>
+      <p><strong>路演版</strong>　与正式版流程一致，可直接上传客户原表（.xlsx / .xlsm），从虚拟模拟库真实匹配并导出原格式核价草稿、修改后再回填干净原表；同时保留 3 份基础样例和 4 份主机厂空表供试算演示。</p>
     </section>
 
     <section class="guide">

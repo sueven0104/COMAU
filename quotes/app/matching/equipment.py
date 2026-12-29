@@ -8,7 +8,7 @@ from xml.dom import minidom
 from zipfile import ZipFile
 
 import openpyxl
-from openpyxl.utils import get_column_letter, column_index_from_string
+from openpyxl.utils import get_column_letter, column_index_from_string, range_boundaries
 
 from . import tesla
 from .inquiry import InquiryLine
@@ -72,6 +72,17 @@ def parse(data):
                 scale = 10000 if "万元" in label else 1
                 title = "".join(map(str,sheet[1]))
                 tax = 1 if "含13%" in title else 0
+                if sheet.title == "CostBreakdown":
+                    keep_max = 13  # 保留到 M 列（单位），隐藏 K 列及 N:AL
+                    hide_cols = (p + 1,)
+                else:
+                    context = [names[0], qty[0]] + [
+                        i for i, k in enumerate(keys)
+                        if k in ("规格型号", "spec", "specification", "品牌", "brand",
+                                 "单位", "unit", "unitofmeasure", "备注", "remark", "remarks")
+                    ]
+                    keep_max = max(context) + 1
+                    hide_cols = () if extra else (p + 1,)
                 def field(*aliases):
                     return next((str(values[i]).strip() for i,k in enumerate(keys)
                                  if k in aliases and values[i]), None)
@@ -92,6 +103,8 @@ def parse(data):
                         continue
                     lines.append(Equipment(r,name.strip(),field("规格型号","spec","specification"),
                         field("品牌","brand"),count,field("单位","unit","unitofmeasure"),sheet=sheet.title,
+                        source_header=n, source_part=sheet._worksheet_path,
+                        source_hide_cols=hide_cols, source_keep_max=keep_max,
                         part=sheet._worksheet_path,target=col+str(r),header=col+str(n) if extra else "",
                         currency=currency,scale=scale,tax=tax))
                     if sheet.title=="CostBreakdown":
@@ -113,6 +126,17 @@ ALIASES = {
     "sealingdressing":"涂胶管线包",
 }
 
+UNIT_GROUPS = (
+    frozenset({"台", "套", "个", "件", "each", "ea", "pcs", "pc", "set", "sets", "nr"}),
+    frozenset({"米", "m", "meter", "meters"}),
+)
+
+
+def _unit_compatible(req_unit, item_unit):
+    if not req_unit or req_unit == item_unit:
+        return True
+    return any(req_unit in group and item_unit in group for group in UNIT_GROUPS)
+
 
 def match(conn, lines, *, use_review=True):
     reviewed = {}
@@ -133,6 +157,7 @@ def match(conn, lines, *, use_review=True):
         candidates = list(lookup[key])
         if key in ALIASES:
             candidates.extend(lookup[norm(ALIASES[key])])
+        unit = norm(line.unit)
         valid = []
         for item in candidates:
             if item["currency"]!=line.currency or item["tax_included"] not in (0,line.tax):
@@ -141,8 +166,7 @@ def match(conn, lines, *, use_review=True):
                 continue
             if line.spec and norm(line.spec) not in (norm(item["spec"]),norm(item["model"])):
                 continue
-            unit = norm(line.unit)
-            if unit and norm(item["unit"]) not in {"each":("台","套","个","件","each"),"set":("套","set")}.get(unit,(unit,)):
+            if unit and not _unit_compatible(unit, norm(item["unit"])):
                 continue
             valid.append(item)
         if not valid:
@@ -152,11 +176,18 @@ def match(conn, lines, *, use_review=True):
                 msg = f"币种、税别、单位或规格不符，未填。候选 {item['product_name']} {item['currency'] or '币种未知'}"
             results.append(MatchResult(line.row_index,"无匹配",explanation=msg, quote_item_ids=[i["id"] for i in candidates]))
             continue
-        prices = [i["unit_price"]*(1.13 if line.tax and not i["tax_included"] else 1) for i in valid]
-        results.append(MatchResult(line.row_index,"相似匹配" if key in ALIASES else "精确匹配",
-            round(median(prices),2), (min(prices),max(prices)), [i["id"] for i in valid],
-            basis=f'{valid[0]["product_name"]} · {len(valid)} 条中位价',
-            explanation=("含税，未税价加13%" if line.tax else "未税参考价")+"，请核对型号",currency=line.currency))
+        exact_unit = [i for i in valid if not unit or norm(i["unit"]) == unit]
+        chosen = exact_unit or valid
+        cross_units = sorted({i["unit"] for i in chosen if unit and i["unit"] and norm(i["unit"]) != unit})
+        prices = [i["unit_price"]*(1.13 if line.tax and not i["tax_included"] else 1) for i in chosen]
+        note = ("含税，未税价加13%" if line.tax else "未税参考价") + "，请核对型号"
+        if cross_units:
+            note += f"；单位兼容参考（清单 {line.unit} vs 历史 {'/'.join(cross_units)}）"
+        tier = "相似匹配" if (key in ALIASES or cross_units) else "精确匹配"
+        results.append(MatchResult(line.row_index, tier,
+            round(median(prices),2), (min(prices),max(prices)), [i["id"] for i in chosen],
+            basis=f'{chosen[0]["product_name"]} · {len(chosen)} 条中位价',
+            explanation=note, currency=line.currency))
     return results
 
 
@@ -166,38 +197,30 @@ def extension(data):
 
 
 def fill(data, lines, matches):
+    """干净回填正式原表：只写入最终单价（及必要币种/表头），不加颜色、不留备注。"""
     edits = defaultdict(dict)
-    styles = {}
     general = set()
-    for line, result in zip(lines,matches,strict=True):
-        if line.general:
-            general.add(line.general)
-            edits[line.general]["D24"] = "CNY"
-            edits[line.part]["AM6"] = "人民币未税 | 深→浅　" + " · ".join(map(tesla.grade_text,tesla.GREENS))
-            level = tesla.grade(line,result)
-            styles[line.target] = (line.style,level)
-            edits[line.part].setdefault(line.target,None)
-            notes = (tesla.grade_text(level),result.budget_label,result.explanation,result.basis)
-            edits[line.part]["AM"+str(line.row_index)] = " · ".join(filter(None,notes))
+    for line, result in zip(lines, matches, strict=True):
         if line.header:
             edits[line.part][line.header] = "Unit Price (CNY)"
         if result.suggested_price is not None:
-            edits[line.part][line.target] = round(result.suggested_price/line.scale,6)
+            if line.general:
+                general.add(line.general)
+                edits[line.general]["D24"] = "CNY"
+            amount = round(result.suggested_price)
+            edits[line.part][line.target] = int(amount) if line.scale == 1 else round(amount / line.scale, 6)
     out = BytesIO()
-    with ZipFile(BytesIO(data)) as src, ZipFile(out,"w") as dst:
-        css = tesla.colors(src.read("xl/styles.xml"),styles) if styles else None
+    with ZipFile(BytesIO(data)) as src, ZipFile(out, "w") as dst:
         for info in src.infolist():
             raw = src.read(info)
             if info.filename in edits:
-                raw = patch(raw,edits[info.filename],styles if info.filename not in general else {},
-                            info.filename in general)
-            if css and info.filename=="xl/styles.xml":
-                raw = css
-            dst.writestr(info,raw)
+                raw = patch(raw, edits[info.filename], {}, info.filename in general)
+            dst.writestr(info, raw)
     return out.getvalue()
 
 
-def patch(raw, changes, styles, general):
+def patch(raw, changes, styles=None, general=False):
+    styles = styles or {}
     with minidom.parseString(raw) as doc:
         root = doc.documentElement
         ns = root.namespaceURI
@@ -205,18 +228,14 @@ def patch(raw, changes, styles, general):
         def child(parent, tag):
             return parent.appendChild(doc.createElementNS(ns,prefix+tag))
         rows = {r.getAttribute("r"):r for r in doc.getElementsByTagNameNS(ns,"row")}
-        if "AM6" in changes:
-            for column in doc.getElementsByTagNameNS(ns,"col"):
-                if column.getAttribute("min")=="39" and column.getAttribute("max")=="40":
-                    after = column.cloneNode(True)
-                    after.setAttribute("min","40")
-                    column.parentNode.insertBefore(after,column.nextSibling)
-                    column.setAttribute("max","39")
-                    column.setAttribute("width","143")
-                    column.setAttribute("customWidth","1")
-                    break
+        max_col = 0
+        max_row = 0
         for addr,value in changes.items():
             col = addr.rstrip("0123456789")
+            row_num = int(addr[len(col):])
+            col_num = column_index_from_string(col)
+            max_col = max(max_col, col_num)
+            max_row = max(max_row, row_num)
             row = rows[addr[len(col):]]
             cells = row.getElementsByTagNameNS(ns,"c")
             cell = next((c for c in cells if c.getAttribute("r")==addr),None)
@@ -224,7 +243,7 @@ def patch(raw, changes, styles, general):
                 cell = doc.createElementNS(ns,prefix+"c")
                 cell.setAttribute("r",addr)
                 later = next((c for c in cells if column_index_from_string(
-                    c.getAttribute("r").rstrip("0123456789"))>column_index_from_string(col)),None)
+                    c.getAttribute("r").rstrip("0123456789"))>col_num),None)
                 row.insertBefore(cell,later)
                 if row.hasAttribute("spans"):
                     row.removeAttribute("spans")
@@ -240,10 +259,13 @@ def patch(raw, changes, styles, general):
             if isinstance(value,str):
                 cell.setAttribute("t","inlineStr")
                 node = child(child(cell,"is"),"t")
-                for dim in doc.getElementsByTagNameNS(ns,"dimension"):
-                    dim.setAttribute("ref",dim.getAttribute("ref").replace(":AL",":AM") if col=="AM" else dim.getAttribute("ref").replace(":G",":H") if col=="H" else dim.getAttribute("ref"))
             else:
                 cell.setAttribute("t","n")
                 node = child(cell,"v")
             node.appendChild(doc.createTextNode(str(value)))
+        if max_col:
+            for dim in doc.getElementsByTagNameNS(ns, "dimension"):
+                left, top, right, bottom = range_boundaries(dim.getAttribute("ref"))
+                if max_col > right or max_row > bottom:
+                    dim.setAttribute("ref", f"{get_column_letter(left)}{top}:{get_column_letter(max(right, max_col))}{max(bottom, max_row)}")
         return doc.toxml(encoding="utf-8")

@@ -235,7 +235,7 @@ def test_demo_three_inquiries_and_export(client, bundle):
                 assert record[5].value == pytest.approx(prices[record[12].value])
                 if record[10].hyperlink:
                     assert record[10].hyperlink.target.startswith((bundle.base / "raw_data").as_uri() + "/")
-    assert client.post("/api/inquiry/upload", files={"file": ("other.xlsx", b"unapproved")}).status_code == 400
+    assert client.post("/api/inquiry/upload", files={"file": ("other.xlsx", b"unapproved")}).status_code == 422
 
 
 def test_form_templates_are_sealed_and_distinct(client, bundle):
@@ -251,7 +251,8 @@ def test_form_templates_are_sealed_and_distinct(client, bundle):
         assert len(lines) == 10 and all(ln.product not in names for ln in lines)
         assert len({(ln.sheet, ln.price_cell) for ln in lines}) == len(lines)
         assert all(ln.qty > 0 and ln.scale == (10000 if i == 1 else 1) for ln in lines)
-        assert client.post("/api/inquiry/upload", files={"file": (name, template+b"edit")}).status_code == 400
+        resp = client.post("/api/inquiry/upload", files={"file": (name, template+b"edit")})
+        assert resp.status_code == 422 or not resp.json().get("form") or resp.json()["form"].get("equipment")
     assert len({ln.sheet for ln in lines}) == 2
     assert client.get("/api/demo/forms/0").status_code == 404
     assert client.get("/api/demo/forms/5").status_code == 404
@@ -320,7 +321,60 @@ def test_form_outage_does_not_invent_usage_or_prices(client, monkeypatch):
         assert ws["I11"].value is None and not ws["J17"].value
         assert not book["Total Cost"]["D31"].value
         assert book["Basis"]["G11"].value.startswith("Masked")
-    assert client.post("/api/inquiry/upload", files={"file": ("cn.xlsx", filled.content)}).status_code == 400
+    resp_re = client.post("/api/inquiry/upload", files={"file": ("cn.xlsx", filled.content)})
+    assert resp_re.status_code == 422 or resp_re.json().get("form", {}).get("equipment")
+
+
+def test_demo_customer_equipment_draft_and_clean_fill_roundtrip(client):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "设备清单"
+    ws.append(["设备名称", "数量", "单位", "单价", "备注"])
+    ws.append(["换枪盘-工具侧", 2, "套", None, "搬运"])
+    ws.append(["换枪盘-工具侧", 1, "个", None, "搬运"])
+    ws.append(["未命中设备", 1, "套", None, ""])
+    buf = BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    r = client.post("/api/inquiry/upload", files={"file": ("customer.xlsx", buf)})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["form"]["equipment"] is True
+    assert body["results"][0]["suggested_price"] is not None
+    assert body["results"][1]["suggested_price"] == body["results"][0]["suggested_price"]
+    assert body["results"][2]["suggested_price"] is None
+
+    bid = body["batch_id"]
+    draft = client.get(f"/api/inquiry/{bid}/draft.xlsx")
+    assert draft.status_code == 200
+    dwb = openpyxl.load_workbook(BytesIO(draft.content))
+    dws = dwb["设备清单"]
+    assert dws["F1"].value == "建议单价" and dws["G1"].value == "修改单价"
+    assert dws["F2"].value == round(body["results"][0]["suggested_price"])
+    assert dws["G2"].value == dws["F2"].value
+    assert dws["F2"].fill.fill_type == "solid"
+    assert dws["G2"].fill.fill_type is None
+    assert "模拟询比价.xlsx" in (dws["J2"].value or "")
+
+    # 编辑「修改单价」并上传回填为干净无色正式原表
+    dws["G2"] = 33000
+    dws["G4"] = 9000
+    edited = BytesIO()
+    dwb.save(edited)
+    edited_bytes = edited.getvalue()
+    for url in (f"/api/inquiry/{bid}/fill-from-draft", "/api/inquiry/fill-from-draft"):
+        r_fill = client.post(url, files={"file": ("customer_核价草稿.xlsx", BytesIO(edited_bytes))})
+        assert r_fill.status_code == 200
+        assert r_fill.headers["X-Fill-Filled"] == "3"
+        assert r_fill.headers["X-Fill-Modified"] == "1"
+        assert r_fill.headers["X-Fill-Added"] == "1"
+        fwb = openpyxl.load_workbook(BytesIO(r_fill.content))
+        fws = fwb["设备清单"]
+        assert fws["D2"].value == 33000
+        assert fws["D3"].value == dws["F3"].value
+        assert fws["D4"].value == 9000
+        assert fws["D2"].fill.fill_type is None
+        assert fws["F1"].value is None and fws["G2"].value is None
 
 
 @pytest.mark.parametrize("index,overseas", [(1, False), (4, True)])

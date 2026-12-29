@@ -725,31 +725,31 @@
 0|其他|拖链|E2.10.10.018.0X13P + E2.100.10.12PZ.A1|825|件
 0|其他|直线轴承|LMK 40L UU|825|件
 0|其他|丝杆固定侧用-方形|BF20|825|件
-0|其他|GEAR MOTOR|R137DRN132M4BE20HR/ABB8/TF/AK8W|5100|件
-9|其他|安全开关|PSEN CS1.19-540380|285|件
-6|其他|DET IND-3 FIL-PNP-NO-PRISE M12 BROCH134|IGC204|190|件
-0|其他|拖链|1400.020.038.0X25P+14020.12PZ.A2|825|件
-0|其他|拖链|2600.06.063.0X10P+26101.06.12.C+35.1X20|825|件
-9|其他|接近开关|BES M12MI-PSH80B-S04G|285|件
-0|其他|直线导轨|SHS15C2QZSSC1+340L|825|件
-0|其他|导轨/滑块|SHS25C2QZSSC1+520L-Ⅱ(G1=G2=20)|825|件
-9|其他|光电传感器|E3Z-T86A|285|件
-6|其他|螺杆|HAS-E M12X110/28|190|件
-8|其他|THEETED WASHER|NL6|95|件
-0|其他|直线导轨|SHS25C2QZSSC1+640L|825|件
-0|其他|缓冲器|A1416|825|件
-9|其他|SENSOR|IME2S30-15N4DC0|285|件
-6|其他|2 RANGES BALL CARRIAGE|R1622 813 20|190|件
-0|其他|螺旋伞齿轮|Z19-KGEAP01B-3.5-2020-30-L|825|件
-0|其他|直线导轨|SHS25R2QZSSC1+400L|825|件
-9|其他|安全开关|541003|285|件
-6|其他|DET IND-3 FIL-PNP-NO-PRISE M12 BROCH134|IE5312|190|件
-8|Tooling 工具刀具|套筒|61110010|95|件
-6|其他|Manifold|1/4-4-SAV027|190|件
-5|其他|光幕|C4C-SA04510A10000|4300|件
-8|Tooling 工具刀具|套筒|60124010|95|件
-6|其他|2 RANGES BALL CARRIAGE|R1622 113 20|190|件
-0|其他|直线导轨|SHS25C2QZSSC1+700L|825|件
-5|其他|Tube fitting|G18LCF|72|件
-6|其他|RACCORDO DIRITTO PER COMBINAZIONE GUARNI|GE28LREDOMDCF|190|件
-9|其他|接近传感器|BES 516-370-E5-C-S4|285|件
+2|Tool Changer 换枪盘|工具快换装置-工具侧|自动快换 工具侧 额定200kg|29800|套
+2|Tool Changer 换枪盘|工具快换装置-机器人侧|自动快换 机器人侧 额定200kg|17600|套
+9|Vision 视觉|涂胶视觉检测设备|一拖一，胶条宽度与断胶在线检测|36500|套
+5|Safety|SAFETY LIGHT CURTAIN 88 BEAM 1785mm|保护高度1785mm，88光束|7200|件
+5|Safety|急停按钮|蘑菇头带自锁 2NC|185|个
+5|Control|指示灯|LED 24VDC 三色信号灯|95|个
+5|Safety|Fingerswipe w/Black|非接触式光电触摸按钮 24VDC|680|个
+5|Safety|TL50 Tower Light|三色信号塔灯 红黄绿 24VDC|820|个
+5|Cable 线缆|3*185+2*95 POWER CABLE|主供电低压动力电缆 0.6/1kV|460|米
+5|Cable 线缆|2*120+1*70 POWER CABLE|分支供电动力电缆 0.6/1kV|340|米
+5|RIP/HIP 单元|RIP气|气动水气站 单气路|4900|套
+5|RIP/HIP 单元|RIP水加气|水气一体单元 带压力监测|7400|套
+2|Dressing 管线包|普通搬运管线包（带电线护套）|六轴搬运管线包，含安装|8600|套
+5|RIP/HIP 单元|HIP水加气|主站水气分配单元 带流量开关|7800|套
+5|Control|按钮|工业平头复位按钮 24VDC|120|个
+5|Control|LED 照明灯,DC24V,16W,5000K,1700LM|工位防尘LED灯条 16W|540|个
+5|Control|PDP动力柜|400VAC 主配电柜 含断路器|28500|台
+5|Control|HMI Panel|12寸工业触摸人机界面 以太网口|11800|台
+5|Safety|安全门开关|电磁锁安全门开关 带急停拉绳|1650|个
+5|Safety|MicroScan3 Core I/O 9m - SAFETY SCANNER|安全激光扫描仪 保护半径9m|18900|台
+5|Control|百兆网管型PROFINET工业以太网交换机16口|16口工业网管型 PROFINET|6400|台
+5|Control|SWITCH 16 PORT MANAGED ENET SW|16口工业网管型以太网交换机|5800|台
+5|Control|POWER SUPPLY UNIT 10A|24VDC 10A 导轨开关电源|980|个
+5|Control|POWER SUPPLY UNIT 20A|24VDC 20A 导轨开关电源|1450|个
+5|Control|PROFIsafe / PROFINET  I/O 模块 安全数字输入和输出|IP67 安全数字量输入输出模块|4600|个
+5|Control|IO-Link sensor/actuator hubs|IP67 16通道 IO-Link 从站模块|1350|个
+5|Control|400A busbar Plug-in box|母线槽400A插接箱 含塑壳开关|5900|个
+5|Control|250A busbar Plug-in box|母线槽250A插接箱 含塑壳开关|4300|个

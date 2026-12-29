@@ -1,7 +1,7 @@
 """解析新项目询价清单 xlsx：定位 Inquiry 表、容错映射表头、产出清单行。"""
 import logging
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import islice
 
 import openpyxl
@@ -19,6 +19,10 @@ class InquiryLine:
     qty: float = None
     unit: str = None
     category: str = None
+    source_part: str = field(default='', kw_only=True)
+    source_header: int = field(default=0, kw_only=True)
+    source_hide_cols: tuple[int, ...] = field(default=(), kw_only=True)
+    source_keep_max: int = field(default=0, kw_only=True)
 
 # 表头别名：列表顺序 = 优先级（category 优先于 commodity 列；含真实清单的 Descripton 拼写）
 ALIASES = {
@@ -62,15 +66,25 @@ def _parse_workbook(wb):
         rows = ws.iter_rows(values_only=True)
         # 名字含 inquiry 的 sheet 放宽表头判定（Product+Qty 即可），其他 sheet 需 3 个字段
         need = 2 if "inquiry" in _norm(ws.title) else 3
-        header_row, mapping = None, None
+        header_row, mapping, header_cells = None, None, ()
         for i, row in enumerate(islice(rows, 10)):
             m = _map_header(row)
             if sum(1 for k in HEADER_KEYS if k in m) >= need:
-                header_row, mapping = i, m
+                header_row, mapping, header_cells = i, m, row
                 break
         if header_row is None:
             log.debug("sheet %r 未识别到表头，跳过", ws.title)
             continue
+        keep_cols = list(mapping.values())
+        for j, cell in enumerate(header_cells):
+            if j >= 25:
+                break
+            k = _norm(cell)
+            if k in ("total", "合计", "总计", "remark", "remarks", "备注") or (
+                k.startswith("qty") and k[3:].isdigit()
+            ):
+                keep_cols.append(j)
+        keep_max = max(keep_cols) + 1 if keep_cols else 0
         lines = []
         for i, row in enumerate(rows, start=header_row + 2):
             def get(field):
@@ -88,6 +102,8 @@ def _parse_workbook(wb):
             if brand and _norm(brand) in NOT_BRAND:
                 brand = None  # "推荐"等占位值不是品牌
             lines.append(InquiryLine(
+                source_part=ws._worksheet_path, source_header=header_row + 1,
+                source_keep_max=keep_max,
                 row_index=i, product=str(product).strip() if product else None,
                 spec=str(spec).strip() if spec else None,
                 brand=brand, qty=_to_num(get("qty")),

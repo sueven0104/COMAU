@@ -162,6 +162,74 @@ def test_inquiry_upload_and_draft(monkeypatch, tmp_path):
     assert data["results"][0]["tier"] == "精确匹配"
     r2 = tc.get(f"/api/inquiry/{data['batch_id']}/draft.xlsx")
     assert r2.status_code == 200 and len(r2.content) > 1000
+    draft = openpyxl.load_workbook(io.BytesIO(r2.content))["Inquiry table"]
+    assert draft["A1"].value == "Product" and draft["D2"].value == "11.5m"
+    assert draft["E1"].value == "建议单价"
+    assert draft["E2"].value == round(data["results"][0]["suggested_price"])
+    assert draft["F1"].value == "修改单价"
+    assert draft["F2"].value == round(data["results"][0]["suggested_price"])
+    assert tc.get(f"/api/inquiry/{data['batch_id']}/filled.xlsx").status_code == 404
+
+
+def test_equipment_draft_edit_and_fill_from_draft_endpoints(monkeypatch, tmp_path):
+    monkeypatch.setattr(server.masking, "_enabled", False)
+    tc, conn = _client(monkeypatch, tmp_path)
+    _seed(conn)
+    conn.execute("UPDATE quote_items SET tax_included=0, unit_price=1234.6")
+    conn.commit()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "设备清单"
+    ws.append(["设备名称", "规格型号", "数量", "单位", "单价", "备注"])
+    ws.append(["机器人七轴", "11.5m", 2, "套", None, "测试"])
+    ws.append(["未命中设备", "", 1, "套", None, ""])
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    r = tc.post("/api/inquiry/upload", files={"file": ("eq.xlsx", buf,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
+    assert r.status_code == 200
+    batch_id = r.json()["batch_id"]
+    assert r.json()["form"]["equipment"] is True
+
+    # 1. 下载核价草稿：检查整数、绿色、修改单价列与条件格式
+    r_draft = tc.get(f"/api/inquiry/{batch_id}/draft.xlsx")
+    assert r_draft.status_code == 200
+    dwb = openpyxl.load_workbook(io.BytesIO(r_draft.content))
+    dws = dwb["设备清单"]
+    assert dws["G1"].value == "建议单价" and dws["G2"].value == 1235
+    assert dws["H1"].value == "修改单价" and dws["H2"].value == 1235
+    assert dws["G2"].fill.fill_type == "solid"
+    assert dws["H2"].fill.fill_type is None
+
+    # 2. 修改「修改单价」并上传回填原表（同会话 + 独立接口）
+    dws["H2"] = 2000
+    dws["H3"] = 500
+    edited = io.BytesIO()
+    dwb.save(edited)
+    edited_bytes = edited.getvalue()
+
+    for url in (f"/api/inquiry/{batch_id}/fill-from-draft", "/api/inquiry/fill-from-draft"):
+        r_fill = tc.post(url, files={"file": ("eq_核价草稿.xlsx", io.BytesIO(edited_bytes),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
+        assert r_fill.status_code == 200
+        assert r_fill.headers["X-Fill-Filled"] == "2"
+        assert r_fill.headers["X-Fill-Modified"] == "1"
+        assert r_fill.headers["X-Fill-Added"] == "1"
+        fwb = openpyxl.load_workbook(io.BytesIO(r_fill.content))
+        fws = fwb["设备清单"]
+        assert fws["E2"].value == 2000 and fws["E3"].value == 500
+        assert fws["E2"].fill.fill_type is None
+        assert fws["G1"].value is None and fws["H2"].value is None
+        assert not fws.column_dimensions["E"].hidden
+
+    # 3. 非法非数字修改单价应返回 422
+    dws["H2"] = "待定"
+    bad = io.BytesIO()
+    dwb.save(bad)
+    r_bad = tc.post(f"/api/inquiry/{batch_id}/fill-from-draft", files={"file": ("eq_核价草稿.xlsx",
+        io.BytesIO(bad.getvalue()), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
+    assert r_bad.status_code == 422 and "H2" in r_bad.json()["detail"]
 
 def test_files_endpoint(monkeypatch, tmp_path):
     tc, conn = _client(monkeypatch, tmp_path)

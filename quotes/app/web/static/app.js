@@ -349,6 +349,8 @@
     $('#costSummary').hidden = true;
     $('#downloadFilled').disabled = false;
     $('#downloadFilled').textContent = '下载回填原表';
+    const fillBtn = $('#fillFromDraftBtn');
+    if (fillBtn) { fillBtn.hidden = true; fillBtn.disabled = false; fillBtn.textContent = '上传草稿回填原表'; }
     state.file = null;
     state.batch = null;
     state.results = [];
@@ -386,12 +388,12 @@
 
   async function loadDemoSamples() {
     const panel = $('.demo-samples');
-    $('#view-inquiry .view-head p').textContent = '主机厂空表匹配完成后可在线调整工时、质保和毛利率，实时试算项目报价并导出 Excel。基础清单支持多币种报价草稿。';
-    $('#stepper [data-step="3"] b').textContent = '试算与导出';
-    $('#stepper [data-step="3"] small').textContent = '调整参数，导出 Excel 或草稿';
-    $('#view-inquiry aside .panel-desc').textContent = '下表列出基础清单的常用表头。主机厂空表还支持设备描述、技术要求、Equipment 和 WBS 成本明细。';
-    $('#dropzone p').textContent = '仅接受上方未修改的模拟原表';
-    $('.upload-actions .hint').textContent = '系统从模拟库取价，必要时调用模型识别设备';
+    $('#view-inquiry .view-head p').textContent = '路演版与正式版采用一致流程：可直接上传客户原表（从模拟库真实匹配并生成草稿、改后回填干净原表），也可使用内置模拟样例试算报价。';
+    $('#stepper [data-step="3"] b').textContent = '草稿与回填';
+    $('#stepper [data-step="3"] small').textContent = '审阅草稿或回填干净原表';
+    $('#view-inquiry aside .panel-desc').textContent = '支持直接上传客户原始设备表或普通清单（从模拟库取价与溯源），也支持上方内置样例。';
+    $('#dropzone p').textContent = '支持 .xlsx / .xlsm 客户原表，或点上方选择内置模拟样例';
+    $('.upload-actions .hint').textContent = '系统从模拟库真实匹配价格与溯源，改完草稿可回填干净原表';
     try {
       const {samples, forms = []} = await api('/api/environment');
       function choice(name, idx, form) {
@@ -538,6 +540,52 @@
     }
   }
 
+  async function uploadDraftAndFill(file, url, button) {
+    if (!file || !button || button.disabled) return;
+    if (!/\.xls[xm]$/i.test(file.name)) { toast('仅支持 .xlsx 或 .xlsm 草稿文件', 'error'); return; }
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = '正在回填…';
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch(url, {method:'POST', body: fd});
+      if (!res.ok) {
+        let detail = '回填失败，请检查草稿文件';
+        try {
+          const body = await res.json();
+          if (typeof body.detail === 'string') detail = body.detail;
+        } catch {}
+        throw new Error(detail);
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get('Content-Disposition') || '';
+      const utf8Match = cd.match(/filename\*=UTF-8''([^;]+)/i);
+      const name = utf8Match ? decodeURIComponent(utf8Match[1]) : file.name.replace(/_核价草稿(?=\.xls[xm]$)/i, '') .replace(/(\.xls[xm])$/i, '_已回填$1');
+      const link = document.createElement('a');
+      link.download = name;
+      link.href = URL.createObjectURL(blob);
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      const filled = Number(res.headers.get('X-Fill-Filled') || 0);
+      const total = Number(res.headers.get('X-Fill-Total') || 0);
+      const modified = Number(res.headers.get('X-Fill-Modified') || 0);
+      const added = Number(res.headers.get('X-Fill-Added') || 0);
+      const cleared = Number(res.headers.get('X-Fill-Cleared') || 0);
+      const parts = [];
+      if (modified) parts.push('改价 ' + modified);
+      if (added) parts.push('补填 ' + added);
+      if (cleared) parts.push('清空 ' + cleared);
+      markSteps(3, 3);
+      toast('已按草稿回填干净原表：共填 ' + filled + ' / ' + total + ' 行' + (parts.length ? '（' + parts.join('、') + '）' : ''));
+    } catch (e) {
+      toast(e.message || '草稿回填失败，请重试', 'error');
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  }
+
   async function downloadFilled() {
     const button = $('#downloadFilled'), batch = state.batch, form = state.form, cost = state.cost;
     if (!batch || !form || button.disabled) return;
@@ -611,12 +659,17 @@
     $('#resultTable th').textContent = f ? '回填格' : '行号';
     $('#resultSearch').placeholder = f ? '搜索设备 / 规格 / 报价索引' : '搜索产品 / 依据 / 说明';
     $('#formStats').hidden = $('#downloadFilled').hidden = !f;
-    $('#downloadDraft').classList.toggle('btn-primary', !f);
-    $('#downloadDraft').classList.toggle('btn-ghost', !!f);
-    if (f?.equipment) {
+    const isProdEquipment = !!(f && f.equipment);
+    $('#fillFromDraftBtn').hidden = !isProdEquipment;
+    $('#downloadFilled').textContent = isProdEquipment ? '直接回填原表' : '下载回填原表';
+    $('#downloadFilled').classList.toggle('btn-primary', !isProdEquipment);
+    $('#downloadFilled').classList.toggle('btn-ghost', isProdEquipment);
+    $('#downloadDraft').classList.toggle('btn-primary', !f || isProdEquipment);
+    $('#downloadDraft').classList.toggle('btn-ghost', !!(f && !isProdEquipment));
+    if (isProdEquipment) {
       $('#downloadFilled').disabled = false;
-      setText('formStats', f.name + ' · 回填 ' + f.filled + ' / ' + total +
-        ' 行。按同币种历史中位价估算，未匹配留空。万元列自动换算，未注明币种和税别默认人民币未税，请核对规格。');
+      setText('formStats', f.name + ' · 匹配 ' + f.filled + ' / ' + total +
+        ' 行。建议先下载草稿审阅并修改「修改单价」列（改动自动标黄），完成后点「上传草稿回填原表」生成无色干净正式表。');
     } else if (f) {
       const usage = f.tokens == null ? '接口未返回用量' : fmtInt.format(f.tokens) + ' tokens';
       const pending = total - f.rules - f.ai;
@@ -921,6 +974,30 @@
       paintResultRows();
     });
     $('#downloadFilled').addEventListener('click', downloadFilled);
+    const fillFromDraftBtn = $('#fillFromDraftBtn');
+    const draftUploadInput = $('#draftUploadInput');
+    if (fillFromDraftBtn && draftUploadInput) {
+      fillFromDraftBtn.addEventListener('click', () => draftUploadInput.click());
+      draftUploadInput.addEventListener('change', () => {
+        const file = draftUploadInput.files && draftUploadInput.files[0];
+        draftUploadInput.value = '';
+        if (file && state.batch) {
+          uploadDraftAndFill(file, '/api/inquiry/' + state.batch + '/fill-from-draft', fillFromDraftBtn);
+        }
+      });
+    }
+    const standaloneFillBtn = $('#standaloneFillBtn');
+    const standaloneDraftInput = $('#standaloneDraftInput');
+    if (standaloneFillBtn && standaloneDraftInput) {
+      standaloneFillBtn.addEventListener('click', () => standaloneDraftInput.click());
+      standaloneDraftInput.addEventListener('change', () => {
+        const file = standaloneDraftInput.files && standaloneDraftInput.files[0];
+        standaloneDraftInput.value = '';
+        if (file) {
+          uploadDraftAndFill(file, '/api/inquiry/fill-from-draft', standaloneFillBtn);
+        }
+      });
+    }
     $('#downloadDraft').addEventListener('click', () => {
       toast('正在生成报价建议草稿…');
       setTimeout(() => markSteps(3, 3), 700);

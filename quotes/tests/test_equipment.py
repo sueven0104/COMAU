@@ -84,3 +84,30 @@ def test_seal_kits_sum_both_net_components():
     assert result().suggested_price==5000
     del pool[names[0]]
     assert result().suggested_price is None
+
+
+def test_equipment_match_count_units_bidirectional_and_excludes_lot():
+    from app import db
+    from app.matching import equipment
+
+    conn = db.connect(":memory:")
+    fid = db.upsert_source_file(conn, {
+        "path": "D:/a.xlsx", "content_hash": "h", "file_type": ".xlsx",
+        "project_code": "BAIC", "email_subject": None, "email_from": None,
+        "email_date": None, "email_body": None, "processed_at": db.now()})
+    db.insert_quote_items(conn, fid, "BAIC", [
+        {"supplier": "甲", "category": "Tool Changer", "product_name": "工具快换装置-工具侧",
+         "spec": None, "brand": None, "model": None, "qty": 1, "unit": "套",
+         "unit_price": 30000.0, "currency": "CNY", "tax_included": 0,
+         "price_status": "成交价", "quote_date": "2026-09-01", "terms": None,
+         "source_location": "R2", "confidence": 0.9, "needs_review": 0},
+    ])
+    lines = [
+        Equipment(3, "换枪盘-工具侧", unit="套", currency="CNY", tax=0),
+        Equipment(4, "换枪盘-工具侧", unit="个", currency="CNY", tax=0),
+        Equipment(5, "换枪盘-工具侧", unit="批", currency="CNY", tax=0),
+    ]
+    res = equipment.match(conn, lines, use_review=False)
+    assert res[0].suggested_price == 30000.0 and "单位兼容" not in res[0].explanation
+    assert res[1].suggested_price == 30000.0 and "清单 个 vs 历史 套" in res[1].explanation
+    assert res[2].suggested_price is None and res[2].tier == "无匹配"

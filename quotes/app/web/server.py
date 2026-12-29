@@ -337,13 +337,14 @@ def api_inquiry_upload(file: UploadFile = File(...)):
         logger.warning("清单上传被拒绝：%r 不是 Excel 清单", file.filename)
         raise HTTPException(400, "只支持 .xlsx 或 .xlsm 询价清单")
     form = stats = None
+    demo_sample = False
     if DEMO:
         from ..demo import rfq, rfq_match
         key = hashlib.file_digest(file.file, "sha256").hexdigest()
         if key in rfq.FORMS:
             form = key
-        elif key not in DEMO.samples:
-            raise HTTPException(400, "路演版仅接受内置的模拟原表，请选择样例或重新下载空表")
+        elif key in DEMO.samples:
+            demo_sample = True
         file.file.seek(0)
     # FastAPI 在线程池内执行同步路由。直接使用 UploadFile 自带的可寻址文件。
     try:
@@ -351,10 +352,10 @@ def api_inquiry_upload(file: UploadFile = File(...)):
         from zipfile import is_zipfile
         file.file.seek(0)
         source = None
-        if not DEMO and is_zipfile(file.file):
+        if not form and is_zipfile(file.file):
             file.file.seek(0)
             source = file.file.read()
-        lines = equipment.parse(source) if source else []
+        lines = equipment.parse(source) if (source and not demo_sample) else []
         if lines:
             matches = equipment.match(get_conn(), lines)
             result = _register_batch(lines, matches, None, None)
@@ -385,6 +386,8 @@ def api_inquiry_upload(file: UploadFile = File(...)):
         logger.error("清单匹配 LLM 错误：%s", exc)
         raise HTTPException(503, str(exc)) from exc
     result = _register_batch(lines, matches, form, stats)
+    if source and not demo_sample:
+        FORM_META[result["batch_id"]] = dict(draft_source=source, stem=Path(file.filename).stem)
     logger.info("清单上传完成：%r 共 %d 行，批次 %s…，耗时 %.1fs",
                 file.filename, len(lines), result["batch_id"][:8], time.perf_counter() - t0)
     return result
@@ -606,7 +609,7 @@ def api_export_estimate(batch_id: str, body: CostSettings):
 def api_inquiry_filled(batch_id: str):
     meta = FORM_META.get(batch_id, {})
     batch = BATCHES.get(batch_id)
-    if not DEMO and batch and "source" in meta:
+    if batch and "source" in meta:
         from ..matching import equipment
         if meta["revision"] != _MASK_REVISION:
             raise HTTPException(409, "脱敏设置已变化，请重新匹配")
@@ -657,12 +660,76 @@ def api_inquiry_draft(batch_id: str):
         raise HTTPException(404, "批次不存在或已过期，请重新上传")
     lines, matches, _ = BATCHES[batch_id]
     out = BytesIO()
+    meta = FORM_META.get(batch_id, {})
+    source = meta.get("source") or meta.get("draft_source")
+    if source:
+        from ..matching.equipment import extension
+        from ..export.customer_draft import customer_draft
+        suffix = extension(source)
+        stem = meta.get("stem") or Path(meta["name"]).stem.rsplit("_", 1)[0]
+        try:
+            content = customer_draft(source, get_conn(), lines, masking.mask_matches(matches),
+                                     CFG["data_root_abs"])
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        mime = ("application/vnd.ms-excel.sheet.macroEnabled.12" if suffix == ".xlsm"
+                else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        filename = quote(stem + "_核价草稿" + suffix)
+        return Response(content, media_type=mime, headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})
     draft_mod.export_draft(get_conn(), lines, masking.mask_matches(matches), out,
                            data_root=CFG["data_root_abs"])
     filename = quote("模拟报价建议草稿.xlsx" if DEMO else "报价建议草稿.xlsx")
     return Response(out.getvalue(),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})
+
+
+def _fill_from_draft_response(file: UploadFile, *, original_source=None, lines=None, fallback_stem=None):
+    from zipfile import is_zipfile
+    from ..export.customer_draft import fill_from_draft
+    raw = file.file.read()
+    if not raw or not is_zipfile(BytesIO(raw)):
+        raise HTTPException(422, "请上传有效的 .xlsx 或 .xlsm 核价草稿文件")
+    try:
+        content, stats, suffix = fill_from_draft(raw, original_source=original_source, lines=lines)
+    except (BadZipFile, OSError, KeyError, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    stem = fallback_stem or Path(file.filename or "报价单").stem
+    for tail in ("_核价草稿", "_参考回填", "_人民币未税参考", "_已回填"):
+        if stem.endswith(tail):
+            stem = stem[:-len(tail)]
+            break
+    mime = ("application/vnd.ms-excel.sheet.macroEnabled.12" if suffix == ".xlsm"
+            else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    filename = quote(stem + "_已回填" + suffix)
+    return Response(content, media_type=mime, headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
+        "X-Fill-Total": str(stats["total"]),
+        "X-Fill-Filled": str(stats["filled"]),
+        "X-Fill-Modified": str(stats["modified"]),
+        "X-Fill-Added": str(stats["added"]),
+        "X-Fill-Cleared": str(stats["cleared"]),
+        "Access-Control-Expose-Headers": (
+            "Content-Disposition, X-Fill-Total, X-Fill-Filled, "
+            "X-Fill-Modified, X-Fill-Added, X-Fill-Cleared"),
+    })
+
+
+@app.post("/api/inquiry/{batch_id}/fill-from-draft")
+def api_inquiry_fill_from_draft(batch_id: str, file: UploadFile = File(...)):
+    meta = FORM_META.get(batch_id, {})
+    batch = BATCHES.get(batch_id)
+    if batch and "source" in meta:
+        stem = Path(meta["name"]).stem.rsplit("_", 1)[0]
+        return _fill_from_draft_response(
+            file, original_source=meta["source"], lines=batch[0], fallback_stem=stem)
+    return _fill_from_draft_response(file)
+
+
+@app.post("/api/inquiry/fill-from-draft")
+def api_standalone_fill_from_draft(file: UploadFile = File(...)):
+    return _fill_from_draft_response(file)
 
 @app.get("/api/preview/{key}")
 def api_preview(key: str):

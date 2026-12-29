@@ -14,6 +14,25 @@ COLUMNS = ["行号", "产品", "规格", "品牌", "数量", "建议价", "价�
 NEED_CONFIRM = {"弱匹配", "无匹配"}
 TRACE_COL = 11  # "溯源"列（K）
 
+def source_trace(conn, ids, data_root):
+    traces = []
+    link = None
+    if ids:
+        marks = ",".join("?" for _ in ids)
+        records = conn.execute(
+            f"""SELECT sf.path, qi.source_location FROM quote_items qi
+                JOIN source_files sf ON sf.id=qi.source_file_id
+                WHERE qi.id IN ({marks}) ORDER BY qi.id""", ids)
+        for record in records:
+            rel = to_relative(record["path"])
+            traces.append(f"{rel} {record['source_location'] or ''}".strip())
+            if data_root and len(ids) == 1:
+                try:
+                    link = resolve_relative(rel, data_root)
+                except ValueError:
+                    pass
+    return traces, link
+
 def export_draft(conn, lines, matches, out_path, data_root=None):
     """data_root：当前机器的 raw_data 根；给出时溯源单元格附本地超链接（点击打开源文件）。"""
     if not hasattr(out_path, "write"):
@@ -33,22 +52,7 @@ def export_draft(conn, lines, matches, out_path, data_root=None):
             price = group.suggested_price if group else m.suggested_price
             interval = group.price_range if group else m.price_range
             currency = group.currency if group else m.currency
-            traces = []
-            link = None
-            if ids:
-                marks = ",".join("?" for _ in ids)
-                records = conn.execute(
-                    f"""SELECT sf.path, qi.source_location FROM quote_items qi
-                        JOIN source_files sf ON sf.id=qi.source_file_id
-                        WHERE qi.id IN ({marks}) ORDER BY qi.id""", ids)
-                for record in records:
-                    rel = to_relative(record["path"])
-                    traces.append(f"{rel} {record['source_location'] or ''}".strip())
-                    if data_root and len(ids) == 1:
-                        try:
-                            link = resolve_relative(rel, data_root)
-                        except ValueError:
-                            pass
+            traces, link = source_trace(conn, ids, data_root)
             ws.append([
                 f"{ln.sheet}!{ln.row_index}" if hasattr(ln, "sheet") else ln.row_index,
                 ln.product, ln.spec, ln.brand, ln.qty, price,
