@@ -245,11 +245,13 @@ def test_comparison_keeps_quotes_deals_and_estimates_separate(monkeypatch):
         def chat(self, system, user, images=None):
             assert "最低 60" not in user
             assert "中位" not in user
-            return "报价 115，成交 100"
+            return "含税报价 115，未税成交 80"
 
     result = chat.answer_question(conn, CheckPrompt(chat_responses=[INTENT, {}]), "比价")
-    group, = result["groups"]
-    assert (group["报价"], group["成交价"], group["报价减成交价"]) == (115, 100, 15)
+    groups = {g["tax_included"]: g for g in result["groups"]}
+    assert groups[1]["报价"] == 115
+    assert groups[0]["成交价"] == 80
+    assert all("报价减成交价" not in g for g in groups.values())
 
 
 def test_explicit_project_uses_line_before_directory(monkeypatch):
@@ -554,7 +556,7 @@ def test_comparison_normalizes_whitespace_and_case(monkeypatch):
     fid = conn.execute("SELECT id FROM source_files").fetchone()[0]
     db.insert_quote_items(conn, fid, "BAIC", [
         dict(product_name="机器人七轴", supplier="甲", spec="11.5 m", unit="套",
-             unit_price=120, price_status="本次报价", tax_included=True,
+             unit_price=120, price_status="本次报价", tax_included=False,
              currency="CNY", category="7-Axis"),
     ])
     out = chat.answer_question(conn, FakeLLMClient([INTENT, {"matched": [1, 2]}, "ok"]), "七轴")

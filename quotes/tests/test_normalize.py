@@ -74,7 +74,8 @@ def test_validate_item_clean():
     item, warnings = validate_item({"supplier": "KUKA", "category": "7-Axis",
         "product_name": "七轴", "spec": "5m", "qty": 1, "unit_price": 100.0,
         "currency": "cny", "tax_included": True, "price_status": "成交价"})
-    assert item["currency"] == "CNY" and item["tax_included"] is True
+    assert item["currency"] == "CNY" and item["tax_included"] is False
+    assert item["unit_price"] == 100.0
     assert warnings == []
 
 def test_cross_check():

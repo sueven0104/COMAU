@@ -5,6 +5,7 @@ import json
 import logging
 import re
 
+from .. import db, fds, timer
 from ..matching.matcher import MatchResult
 from ..pricing import comparable
 
@@ -21,8 +22,8 @@ class FormMatch(MatchResult):
 
 def _eligible(conn):
     # 同设备的报价按成交优先、日期倒序排列。保留原始记录便于从草稿打开凭证。
-    rows = conn.execute("""
-        SELECT * FROM quote_items
+    rows = conn.execute(f"""
+        SELECT * FROM ({db.QUOTE_ITEMS_SQL})
         WHERE currency = 'CNY' AND tax_included = 0 AND unit_price > 0
           AND price_status IN ('成交价', '本次报价', '历史报价')
           AND quote_date IS NOT NULL AND source_file_id IS NOT NULL
@@ -72,8 +73,14 @@ def match_forms(conn, client, lines):
     selected, pending = {}, []
     for n, line in enumerate(lines, 1):
         units = _UNITS.get(line.unit, {line.unit})
+        family = fds.device(line.product)
+        controller = timer.device(line.product)
+        if (line.product or "").strip().lower() == "fds":
+            continue
         options = [i for i, group in enumerate(groups)
-                   if group[0]["brand"] == line.brand and group[0]["unit"] in units]
+                   if group[0]["brand"] == line.brand and group[0]["unit"] in units
+                   and (not family or fds.device(group[0]["product_name"]) == family)
+                   and (not controller or timer.compatible(controller, group[0]["product_name"]))]
         direct = [i for i in options if groups[i][0]["spec"] == line.spec]
         if len(direct) == 1:
             selected[n] = (direct[0], "规格核对")

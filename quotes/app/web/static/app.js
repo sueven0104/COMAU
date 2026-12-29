@@ -170,6 +170,7 @@
       if (/状态|日期/.test(h)) return 'col-status';
       if (/项目/.test(h)) return 'col-proj';
       if (/供应商/.test(h)) return 'col-sup';
+      if (/品牌|^brand$/i.test(h)) return 'col-brand';
       if (/来源/.test(h)) return 'col-src';
       return '';
     };
@@ -188,8 +189,25 @@
         while (head.length < cols) head.push('');
         rows.forEach((r) => { while (r.length < cols) r.push(''); });
         const cls = head.map(colClass);
+        // Prefer the cited database row even if the generated table omits the brand.
+        const supplier = cls.indexOf('col-sup');
+        if (supplier >= 0 && cls.includes('col-price') && cls.includes('col-src')) {
+          let brand = cls.indexOf('col-brand');
+          if (brand < 0) {
+            brand = supplier + 1;
+            head.splice(brand, 0, '品牌');
+            cls.splice(brand, 0, 'col-brand');
+            rows.forEach(row => row.splice(brand, 0, '—'));
+          }
+          const source = cls.indexOf('col-src');
+          for (const row of rows) {
+            const record = cites[citeIndexOf(row[source], cites)];
+            if (record && Object.hasOwn(record, 'brand')) row[brand] = esc(record.brand || '—');
+          }
+        }
         const cellHTML = (c, n) => {
           const v = c == null ? '' : c;
+          if (cls[n] === 'col-brand') return '<td class="col-brand">' + v + '</td>';
           if (cls[n] === 'col-src') {
             const idx = citeIndexOf(v, cites);
             if (idx >= 0) {
@@ -200,11 +218,12 @@
           let inner = inlineFmt(v);
           if (cls[n] === 'col-status') {
             const t = String(v || '');
-            const st = /成交价/.test(t) ? 'ok' : /预估价/.test(t) ? 'wait' : /未标注/.test(t) ? ''
+            const st = /成交价/.test(t) ? 'ok' : /预估价/.test(t) ? 'wait'
+              : /本次报价|历史报价/.test(t) ? 'quote' : /未标注/.test(t) ? 'neutral'
               : /无|缺|未|失|否|^0$/.test(t) ? 'bad'
               : (/待|询|pending/i.test(t) ? 'wait'
-              : (/有|在|匹|可|是|ok|✓/i.test(t) ? 'ok' : ''));
-            if (st) inner = '<span class="st st-' + st + '">' + inner + '</span>';
+              : (/有|在|匹|可|是|ok|✓/i.test(t) ? 'ok' : 'neutral'));
+            inner = '<span class="st st-' + st + '">' + (inner || '—') + '</span>';
           }
           return '<td' + (cls[n] ? ' class="' + cls[n] + '"' : '') + '>' + inner + '</td>';
         };
@@ -651,7 +670,7 @@
     }
     body.innerHTML = list.map(({r, i}) => {
       const groups = r.currency_prices?.length ? r.currency_prices : [r];
-      const money = state.form ? v => v.toLocaleString('zh-CN', {minimumFractionDigits:2,maximumFractionDigits:2}) : num;
+      const money = num;
       const price = groups.map(g => g.suggested_price == null ? '—' :
         money(g.suggested_price) + ' ' + esc(g.currency || '币种未标注')).join('<br>');
       const range = groups.map(g => g.price_range ?

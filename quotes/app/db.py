@@ -94,7 +94,11 @@ CREATE INDEX IF NOT EXISTS idx_sap_items_split ON sap_po_items(sap_file_id, purc
 
 # 统一检索数据源：报价条目 + SAP 采购订单行，字段语义对齐，供问答检索使用。
 # 用子查询而非 VIEW：避免视图依赖阻塞历史库的列迁移（如 DROP COLUMN item_project）。
-ALL_ITEMS_SQL = """
+from . import fds
+
+# 成交金额本身就是未税价。兼容旧库和只读包，仅统一税别，不折算单价。
+QUOTE_TAX_SQL = "CASE WHEN price_status='成交价' THEN 0 ELSE tax_included END"
+ALL_ITEMS_SQL = f"""
 SELECT
   'quote' AS origin,
   'q:' || qi.id AS uid,
@@ -102,7 +106,7 @@ SELECT
   qi.project_code AS project_code,
   qi.item_project AS item_project,
   qi.supplier AS supplier,
-  qi.category AS category,
+  {fds.category_sql("qi.product_name", "qi.category")} AS category,
   qi.product_name AS product_name,
   qi.spec AS spec,
   qi.brand AS brand,
@@ -111,7 +115,7 @@ SELECT
   qi.unit AS unit,
   qi.unit_price AS unit_price,
   qi.currency AS currency,
-  qi.tax_included AS tax_included,
+  {QUOTE_TAX_SQL} AS tax_included,
   qi.price_status AS price_status,
   qi.quote_date AS quote_date,
   qi.terms AS terms,
@@ -131,7 +135,7 @@ SELECT
        THEN substr(s.wbs_element,1,instr(s.wbs_element,'-')-1)
        ELSE NULLIF(s.wbs_element,'') END AS item_project,
   s.vendor_name AS supplier,
-  s.category AS category,
+  {fds.category_sql("s.material_desc", "s.category")} AS category,
   s.material_desc AS product_name,
   COALESCE(NULLIF(s.manufacturer_part_no, ''), s.material) AS spec,
   s.manufacturer AS brand,
@@ -272,6 +276,12 @@ ITEM_COLUMNS = ["item_project", "supplier", "category", "product_name", "spec",
                 "price_status", "quote_date", "terms", "source_location",
                 "confidence", "needs_review"]
 
+QUOTE_ITEMS_SQL = "SELECT id,source_file_id,project_code," + ",".join(
+    f"{QUOTE_TAX_SQL} AS tax_included" if col == "tax_included" else col
+    for col in ITEM_COLUMNS
+) + ",created_at FROM quote_items"
+
+
 def insert_quote_items(conn, source_file_id: int, project_code: str, items: list) -> list:
     ids = []
     placeholders = ",".join("?" * (len(ITEM_COLUMNS) + 3))
@@ -279,8 +289,8 @@ def insert_quote_items(conn, source_file_id: int, project_code: str, items: list
     with (nullcontext() if conn.in_transaction else conn):
         for it in items:
             row = [it.get(c) for c in ITEM_COLUMNS]
-            row[ITEM_COLUMNS.index("tax_included")] = (
-                None if it.get("tax_included") is None else int(bool(it["tax_included"])))
+            tax = False if it.get("price_status") == "成交价" else it.get("tax_included")
+            row[ITEM_COLUMNS.index("tax_included")] = None if tax is None else int(bool(tax))
             row[ITEM_COLUMNS.index("confidence")] = it.get("confidence", 1.0)
             row[ITEM_COLUMNS.index("needs_review")] = int(bool(it.get("needs_review")))
             cur = conn.execute(
@@ -363,9 +373,10 @@ def count_items(conn, source_file_id=None) -> int:
 
 def search_items(conn, categories=None, suppliers=None, projects=None,
                  price_status=None, keyword=None, limit=500):
-    q = "SELECT * FROM quote_items WHERE 1=1"
+    q = QUOTE_ITEMS_SQL + " WHERE 1=1"
     args = []
-    for col, vals in (("LOWER(category)", categories), ("LOWER(supplier)", suppliers)):
+    category_expr = fds.category_sql("product_name", "category")
+    for col, vals in ((f"LOWER({category_expr})", categories), ("LOWER(supplier)", suppliers)):
         if vals:
             q += f" AND {col} IN ({','.join('?' * len(vals))})"
             args += [str(v).lower() for v in vals]

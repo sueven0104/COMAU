@@ -9,6 +9,7 @@ from itertools import batched, chain
 from statistics import median
 
 from .. import db, masking
+from .. import fds, timer
 from ..pricing import comparable, has_price as _has_price, is_summary as _is_summary
 from . import free, home, retriever, selection
 from .embeddings import semantic_search
@@ -71,24 +72,24 @@ SYSTEM_ANSWER = """采购报价分析助手。只用"检索结果"作答，禁�
 硬性规则：
 - 表格最多 8 行，按检索结果给的顺序自上而下取，不要自行重排；被截断时表下补一行"另有 N 条未列出"。
 - 复核交付物是否符合采购对象，设备、配件、单项服务、整包不得混比。发现疑似错项要标明需核实，不得用于最低价推荐。
-- 单价、状态·日期、来源三列原样转写，禁止改数字、禁止省略 [来源:...]、禁止合并行。
+- 品牌、单价、状态·日期、来源四列原样转写，品牌缺失保留 —，不得用供应商代替。禁止改数字、禁止省略 [来源:...]、禁止合并行。
 - 先报展示样本中同口径最低报价的供应商和金额，再列最低成交。缺少税别或规格时只陈述各笔金额，明确需核实的字段，不能直接比价。金额保留原币种。
 - 同时出现多种币种时分别比较，不跨币种计算或推荐最低价。
 - 报价仅含本次和历史报价，成交价单列，预估价单列且不得作为比价依据。明确区分报价最低与成交最低，只有同规格、单位、税别、币种才可比较。仅引用已给出的分组价差，标明样本范围。禁止：开场白、复述问题、解释检索过程、逐行点评、
   方法论说明、风险提示堆砌、"如需进一步分析"之类收尾。
 - 正文（表格行除外）合计 ≤180 字。
-- 仅 1 条数据：不建表，结论行内说清价格与来源即可，统计行省略。
+- 仅 1 条数据：不建表，结论行内说清品牌、价格与来源，统计行省略。
 - 无数据：只回"库中无对应数据，建议发起新询价。"，其余全部省略。
 
 示例（问"七轴各家报价对比"）：
 这批同规格记录里，**乙方供应商报价最低，118,000 CNY**。最低成交价是**甲方供应商的 100,000 CNY**，两笔都是未税价。
 统计：命中 3 条（供应商 3 家）；CNY 包含多种价格类型或规格口径，分组查看
 
-| 供应商 | 产品/规格 | 单价 | 状态·日期 | 来源 |
-|---|---|---|---|---|
-| 甲方供应商 | 机器人七轴 11.5m | 100,000 CNY 未税 | 成交价 2026-09 | [来源:甲方供应商报价.xlsx R2] |
-| 乙方供应商 | 机器人七轴 11.5m | 118,000 CNY 未税 | 本次报价 2026-09 | [来源:乙方供应商.xlsx R5] |
-| 丙方供应商 | 机器人七轴 11.5m | 135,000 CNY 未税 | 历史报价 2026-08 | [来源:丙方供应商.pdf 第2页] |
+| 供应商 | 品牌 | 产品/规格 | 单价 | 状态·日期 | 来源 |
+|---|---|---|---|---|---|
+| 甲方供应商 | 示例品牌 | 机器人七轴 11.5m | 100,000 CNY 未税 | 成交价 2026-09 | [来源:甲方供应商报价.xlsx R2] |
+| 乙方供应商 | 示例品牌 | 机器人七轴 11.5m | 118,000 CNY 未税 | 本次报价 2026-09 | [来源:乙方供应商.xlsx R5] |
+| 丙方供应商 | 示例品牌 | 机器人七轴 11.5m | 135,000 CNY 未税 | 历史报价 2026-08 | [来源:丙方供应商.pdf 第2页] |
 
 如果你要定议价目标，我会先参考甲方的成交价，再确认这次的供货范围是否一致。
 建议价为参考，需人工确认。"""
@@ -129,8 +130,8 @@ def _fmt_price(r) -> str:
                                   r.get("currency") or "", tax]))
 
 def _fmt_status(r) -> str:
-    """价格状态+年月压成一格；日期只留 YYYY-MM，去掉日减少噪音。"""
-    d = (r.get("quote_date") or "")[:7]
+    """与明细表一致，保留已有日期，去掉时间部分。"""
+    d = (r.get("quote_date") or "")[:10]
     return f"{r.get('price_status') or '未标注'}{' ' + d if d else ''}"
 
 def _clip(s, n) -> str:
@@ -155,14 +156,14 @@ def _fmt_rows(rows) -> tuple:
     show_material = any(r.get("origin") == "sap" for r in rows)
     header = ("项目 | " if multi_proj else "") + \
         ("物料号 | " if show_material else "") + \
-        "供应商 | 产品/规格 | 单价 | 状态·日期 | 来源"
+        "供应商 | 品牌 | 产品/规格 | 单价 | 状态·日期 | 来源"
     lines = []
     for r in rows:
         prod = _clip(f"{r.get('product_name') or ''} {r.get('spec') or ''}", PROD_CLIP) or "—"
         material = _clip(r.get("model"), MATERIAL_CLIP) if r.get("origin") == "sap" else None
         cells = ([(r.get("item_project") or r.get("project_code") or "—")] if multi_proj else []) + \
             ([material or "—"] if show_material else []) + [
-            _clip(r.get("supplier"), SUPPLIER_CLIP) or "—", prod,
+            _clip(r.get("supplier"), SUPPLIER_CLIP) or "—", home._cell(r.get("brand")), prod,
             _fmt_price(r), _fmt_status(r), _fmt_cite(r)]
         lines.append(" | ".join(cells))
     return header, "\n".join(lines)
@@ -313,11 +314,11 @@ def _vocabulary(conn):
     if cached is not None:
         return list(cached[0]), list(cached[1]), list(cached[2])
     # 词表顺序按出现频次降序，便于词表过大时优先保留高频项。
-    cats = [r[0] for r in conn.execute("""
+    cats = [r[0] for r in conn.execute(f"""
         SELECT category FROM (
-            SELECT category FROM quote_items WHERE category IS NOT NULL
+            SELECT {fds.category_sql("product_name", "category")} AS category FROM quote_items WHERE category IS NOT NULL
             UNION ALL
-            SELECT category FROM sap_po_items WHERE category IS NOT NULL
+            SELECT {fds.category_sql("material_desc", "category")} AS category FROM sap_po_items WHERE category IS NOT NULL
         ) GROUP BY category ORDER BY COUNT(*) DESC, category""")]
     sups = [r[0] for r in conn.execute("""
         SELECT supplier FROM (
@@ -500,7 +501,7 @@ def _comparison(rows):
 def _citations(shown, selected):
     return [{"item_id": r["id"], "source_path": r.get("source_path"),
              "key": r["uid"], "origin": r["origin"],
-             **{k: model_row.get(k) for k in ("product_name", "spec", "unit", "currency",
+             **{k: model_row.get(k) for k in ("brand", "product_name", "spec", "unit", "currency",
                 "tax_included", "price_status", "quote_date", "supplier", "unit_price")},
              "source_location": r.get("source_location"),
              "model_citation": _fmt_cite(model_row)}
@@ -544,7 +545,16 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
         projects.append(project)
     privacy = masking.QueryNames(suppliers, projects) if masking.is_enabled() else None
     route = "首页范围精确匹配"
-    shortcut = home.resolve(question, projects, cats, project, category, status)
+    if raw_scope is None and fds.BARE.fullmatch(question.strip()) and category not in fds.NAMES:
+        answer = "FDS 有两种设备，请指定「FDS 摩擦线」或「FDS 自流钻（Flow Drill Screw）」。两者分开查价。"
+        meta = dict(matched_count=0, citations=[], groups=[], masked=privacy is not None, sample_only=False)
+        if on_meta:
+            on_meta(meta)
+        if on_delta:
+            on_delta(answer)
+        return {"answer": answer, **meta}
+    shortcut = None if fds.QUERY.search(question) or timer.QUERY.search(question) else home.resolve(
+        question, projects, cats, project, category, status)
     if raw_scope is not None:
         shortcut = (home.RAW, raw_scope)
         route = "原始候选明细"
@@ -621,6 +631,18 @@ def answer_question(conn, client, question: str, on_delta=None, on_meta=None,
             f.categories = None
         terms = ["机器人", "robot", target.removesuffix("服务"), *(f.keyword or "").split()]
         f.keyword = " ".join(dict.fromkeys(terms))
+    # Complex queries may drop inferred categories on retry. Retain the equipment boundary.
+    equipment = fds.QUERY.search(raw_question)
+    if equipment and not re.search("配件|备件|管线包|扳手|服务|维修|送钉管", raw_question):
+        family = fds.LINE if "摩擦线" in equipment[0] else fds.DRILL
+        f.product_aliases = fds.NAMES[family]
+    controller = timer.QUERY.search(raw_question)
+    if controller and not re.search(
+            r"机器人|焊枪|焊钳|管线包|配件|软件|线缆|弧焊|凸焊|螺柱焊|激光焊|arplas|MIG|MAG|TIG|CMT|CO2", raw_question, re.I):
+        f.product_aliases = timer.names(controller)
+        if not category:
+            f.categories = ["Timer"]
+            robot, target = False, "不限"
     audit = selection.Selection(target, robot, privacy, raw_question)
     applied = f
     route = "结构化检索"

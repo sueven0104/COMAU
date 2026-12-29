@@ -6,6 +6,7 @@ import re
 from threading import Lock
 import unicodedata
 
+from .. import fds, timer
 from ..ingestion.normalize import CATEGORY_ALIASES, SUPPLIER_ALIASES
 from . import home, retriever
 
@@ -31,6 +32,8 @@ _STATUS = re.compile(r"本次报价|历史报价|预估价|未标注|成交价�
 _BLOCK = re.compile(r"排除|不含|不要|除了|除外|不包括|以外|不算|而非|不是|非成交|不考虑")
 _cache = {}
 _lock = Lock()
+_DIMPLE = re.compile(r"dimple(?:\s*(?:冲凸\s*)?枪)?(?![a-z0-9_./+-])")
+_DIMPLE_NAMES = ("dimple", "dimple枪", "dimple冲凸枪", "dimple枪/tox")
 
 
 def norm(text):
@@ -182,7 +185,11 @@ def resolve(question, index, project=None, category=None, status=None):
     # 净价的含义不能从现有字段确定；避免当成普通价格忽略该限定。字段字面值已被保护。
     if not q or len(q) > 1024 or "净价" in q or _BLOCK.search(q) or re.search("其他(项目|供应商|品类)", q):
         return None
-    if not literals and not _QUERY.search(q) and not re.search(r"物料号|物料编码|型号", q):
+    if category in fds.NAMES and fds.BARE.fullmatch(q):
+        q = re.sub("fds", category.lower(), q, count=1)
+    bare_device = _DIMPLE.fullmatch(q.rstrip(" ?？。")) or fds.QUERY.fullmatch(q.rstrip(" ?？。"))
+    bare_device = bare_device or timer.device(q.rstrip(" ?？。"))
+    if not bare_device and not literals and not _QUERY.search(q) and not re.search(r"物料号|物料编码|型号", q):
         return None
     f = retriever.QueryFilter(projects=[project] if project else None, exact_project=True,
                               categories=[category] if category else None, price_status=status)
@@ -207,6 +214,28 @@ def resolve(question, index, project=None, category=None, status=None):
             continue
         prefix = _FIELD.match(rest)
         found = None
+        if m := timer.QUERY.match(rest):
+            if f.categories and "Timer" not in f.categories:
+                return None
+            f.categories = ["Timer"]
+            f.product_aliases = timer.names(m)
+            identified = True
+            rest = rest[m.end():]
+            continue
+        if m := fds.QUERY.match(rest):
+            cat = fds.LINE if "摩擦线" in m[0] else fds.DRILL
+            if f.categories and cat not in f.categories:
+                return None
+            f.categories = [cat]
+            f.product_aliases = fds.NAMES[cat]
+            identified = True
+            rest = rest[m.end():]
+            continue
+        if m := _DIMPLE.match(rest):
+            f.product_aliases = _DIMPLE_NAMES
+            identified = True
+            rest = rest[m.end():]
+            continue
         if rest[0] == "\ue000":
             found = (*literals.pop(0), 1)
         elif prefix:

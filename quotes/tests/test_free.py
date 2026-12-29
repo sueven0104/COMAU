@@ -10,6 +10,73 @@ from .test_chat import _seed, ScopeClient
 from .test_server import _client, _seed as server_seed
 
 
+def test_brand_is_distinct_from_supplier(conn):
+    result = chat.answer_question(conn, None, "型号 RB 21_1 报价")
+    assert "供应商 | 品牌 | 产品 / 规格" in result["answer"]
+    for c in result["citations"]:
+        assert c["brand"] == conn.execute(
+            "SELECT brand FROM quote_items WHERE id=?", (c["item_id"],)).fetchone()[0]
+    assert " | Acme | " in result["answer"]
+    header, lines = chat._fmt_rows([dict(supplier="代理商", brand=None)])
+    assert "供应商 | 品牌 | 产品/规格" in header
+    assert lines.startswith("代理商 | — | ")
+
+
+def test_weld_timer_is_not_robot_or_software(conn):
+    from app.ingestion.normalize import normalize_category
+    from app.matching.inquiry import InquiryLine
+    from app.matching.matcher import match_batch
+    assert normalize_category("钢电焊机") == "Timer"
+    assert normalize_category("点焊机器人") != "Timer"
+    db.insert_quote_items(conn, 1, "BAIC", [
+        dict(product_name=name, category=cat, supplier="模拟", brand="Demo", spec="150kVA",
+             unit_price=price, currency="CNY", price_status="成交价")
+        for name, cat, price in [("自动钢点焊机", "Timer", 100), ("人工铝点焊机", "Timer", 300),
+                                 ("群控软件", "Timer", 20), ("点焊机器人", "Robot 机器人", 900),
+                                 ("自动MIG焊机", "Arc Welding", 80)]])
+    for q, prices in [("焊机", {100, 300}), ("查询焊机", {100, 300}), ("TIMER", {100, 300}),
+                      ("钢电焊机", {100}), ("钢点焊机报价", {100}), ("铝点焊机", {300}),
+                      ("点焊机器人报价", {900})]:
+        result = chat.answer_question(conn, None, q)
+        assert {r["unit_price"] for r in result["citations"]} == prices
+    lines = [InquiryLine(i, name, "150kVA", "Demo", 1)
+             for i, name in enumerate(["钢电焊机", "铝点焊机", "焊机"], 2)]
+    assert [r.suggested_price for r in match_batch(conn, None, lines)] == [100, 300, None]
+
+
+def test_fds_separates_legacy_line_drill_and_spares(conn):
+    from app.ingestion.normalize import normalize_category
+    from app.matching.inquiry import InquiryLine
+    from app.matching.matcher import match_batch
+    assert normalize_category("FDS 摩擦线") == "FDS 摩擦线"
+    assert normalize_category("Flow Drill Screw") == "FDS 自流钻"
+    db.insert_quote_items(conn, 1, "BAIC", [
+        dict(product_name=name, category="FDS 自流钻", supplier="模拟", brand="Demo",
+             spec="M6", unit_price=price, currency="CNY", price_status="成交价")
+        for name, price in [("FDS 摩擦线", 900000), ("FDS自流钻系统", 120000), ("送钉管", 30)]])
+    for question, expected in [("FDS摩擦线", 900000), ("FDS 自流钻报价", 120000),
+                               ("Flow drill screw", 120000), ("FDS自流钻（Flow drill screw）", 120000)]:
+        result = chat.answer_question(conn, None, question)
+        assert [r["unit_price"] for r in result["citations"]] == [expected]
+    ambiguous = chat.answer_question(conn, None, "FDS")
+    assert not ambiguous["citations"] and "摩擦线" in ambiguous["answer"] and "自流钻" in ambiguous["answer"]
+    lines = [InquiryLine(i, name, "M6", "Demo", 1)
+             for i, name in enumerate(["FDS摩擦线", "FDS自流钻", "FDS"], 2)]
+    assert [m.suggested_price for m in match_batch(conn, None, lines)] == [900000, 120000, None]
+
+
+def test_dimple_device_aliases(conn):
+    names = ["Dimple枪", "Dimple 冲凸枪", "Dimple枪/TOX", "搬运+Dimple 冲凸枪", "机器人系统"]
+    db.insert_quote_items(conn, 1, "BAIC", [
+        dict(product_name=name, spec="Handling+Dimple", unit_price=100, currency="CNY",
+             supplier="模拟", category="Arplas", price_status="成交价") for name in names])
+    for query in ("Dimple", "Dimple枪", "DIMPLE 枪", "dimple 冲凸枪", "查一下Dimple枪的价格"):
+        result = chat.answer_question(conn, None, query)
+        assert {c["product_name"] for c in result["citations"]} == set(names[:3])
+    assert free.resolve("Dimple-123", {}) is None
+    assert free.resolve("Dimple枪报价", {}, status="成交价")[1].price_status == "成交价"
+
+
 @pytest.fixture
 def conn(monkeypatch):
     monkeypatch.setattr(masking, "_enabled", False)

@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from statistics import median
 
-from .. import db, masking
+from .. import db, masking, fds, timer
 from ..pricing import comparable
 
 log = logging.getLogger(__name__)
@@ -87,6 +87,10 @@ def _norm_brand(s):
 
 
 def _rule_category(line, cats, cat_tokens):
+    if timer.device(line.product):
+        return "Timer"
+    if equipment := fds.device(line.product) or fds.device(line.category):
+        return equipment
     text = _tokens(" ".join(
         str(x) for x in (line.category, line.product, line.spec) if x))
     if not text or not cats:
@@ -195,6 +199,16 @@ def _prepare_candidates(conn, cat):
 
 
 def _match_with_candidates(line, cat, prepared) -> MatchResult:
+    if controller := timer.device(line.product):
+        if not controller["metal"]:
+            controller = timer.device(line.spec) or controller
+        if not controller["metal"]:
+            return MatchResult(line_id=line.row_index, tier="无匹配", explanation="请区分钢点焊机与铝点焊机")
+        prepared = [item for item in prepared if timer.compatible(controller, item[0]["product_name"])]
+    if (line.product or "").strip().lower() == "fds" and not fds.device(line.category):
+        return MatchResult(line_id=line.row_index, tier="无匹配", explanation="请区分 FDS 摩擦线与 FDS 自流钻")
+    if cat in fds.NAMES and (fds.device(line.product) or not line.product):
+        prepared = [item for item in prepared if fds.device(item[0]["product_name"]) == cat]
     if not prepared:
         log.debug("行 %d %r：无匹配（品类 %s，库中无历史报价）",
                   line.row_index, line.product, cat)

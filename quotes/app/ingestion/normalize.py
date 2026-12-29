@@ -1,4 +1,5 @@
 """抽取结果归一化：数字/状态/供应商清洗，字段校验与小计交叉核对。"""
+from .. import fds, timer
 import math
 import re
 from datetime import date, datetime
@@ -15,7 +16,7 @@ SEED_CATEGORIES = [
     "Commercial 商务费用",
     # 2026-11-15 补充：零点定位系统（锁紧单元/法兰/拉钉/快换模块/夹紧系统），
     # 注意与 NC Locator（数控定位器）区分
-    "Zero-point 零点定位",
+    "Zero-point 零点定位", fds.LINE, fds.DRILL, "Timer",
 ]
 
 # 2026-11-15 全量审计经用户确认的语义品类别名（归一脚本与入库管道共用）。
@@ -33,7 +34,7 @@ CATEGORY_ALIASES = {
     "0 point system": "Zero-point 零点定位",
     "MFG_检具": "Gauge 检具",
     "Bolting": "Tightening 拧紧工具",
-    "FDS 摩擦线": "FDS 自流钻",
+    "Flow drill screw": fds.DRILL,
     "Tool": "Tooling 工具刀具",
     "Other": "其他",
 }
@@ -77,6 +78,10 @@ def normalize_category(name):
     s = str(name).strip()
     if not s:
         return None
+    if timer.device(s):
+        return "Timer"
+    if equipment := fds.device(s):
+        return equipment
     if s in CATEGORY_ALIASES:
         return CATEGORY_ALIASES[s]
     if s.lower() in _CATEGORY_ALIASES_LOWER:
@@ -201,8 +206,8 @@ def validate_item(item: dict):
                               ("quote_date", "日期", quote_date), ("currency", "币种", currency)):
         if item.get(key) not in (None, "") and value is None:
             warnings.append(f"{label}格式无效，已留空")
-    tax = _clean_tax(item.get("tax_included"))
     status = normalize_price_status(clean_text(item.get("price_status")))
+    tax = False if status == "成交价" else _clean_tax(item.get("tax_included"))
     if price is not None:
         if currency is None:
             warnings.append("缺少币种")

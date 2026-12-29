@@ -403,7 +403,11 @@ body:has(.qi-dialog[open]){overflow:hidden}
 .qi-surface .qi-proof{top:90px}
 .qi-surface .qi-title .qi-question-text{white-space:pre-wrap}
 .qi-surface .qi-copy .col-price{font-family:inherit}
-.qi-surface .qi-copy .col-status{white-space:normal;min-width:5.5em}
+.qi-surface .qi-copy .col-status{white-space:nowrap}
+.qi-surface .qi-copy .col-status .st{box-sizing:border-box;min-width:12.5em;justify-content:center;line-height:1.6;font-variant-numeric:tabular-nums}
+.qi-surface .qi-copy .st-quote{color:#bcd6ff;background:#629fff1a;border-color:#629fff55}
+.qi-surface .qi-copy .st-neutral{color:inherit;background:#8595ac18;border-color:#8595ac55}
+html[data-theme="light"] .qi-copy .st-quote{color:#214e9b;background:#edf4ff;border-color:#bed5fa}
 .qi-surface .qi-copy .col-src button{overflow-wrap:anywhere;white-space:normal}
 @container(max-width:690px){
  .qi-surface .qi-ready .qi-panel{overflow:visible}
@@ -413,6 +417,7 @@ body:has(.qi-dialog[open]){overflow:hidden}
 .qi-surface .qi-writing>p:last-child::after{content:'';display:inline-block;width:3px;height:1em;margin-left:4px;background:#bac4ff;box-shadow:0 0 9px #92a6ff;vertical-align:-.1em}
 .qi-surface .qi-layout{transition:grid-template-columns .28s ease}
 .qi-surface .qi-copy .col-sup{min-width:6em}
+.qi-surface .qi-copy .col-brand{min-width:4em;overflow-wrap:anywhere}
 .qi-surface .qi-ready .qi-rail{align-self:start;position:sticky;top:85px}
 .qi-surface .qi-layout .qi-proof{scroll-margin-bottom:90px}
 .qi-surface .qi-result .qi-copy table th:last-child{width:auto}

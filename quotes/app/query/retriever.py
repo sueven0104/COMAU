@@ -24,6 +24,7 @@ class QueryFilter:
     spec: str = None
     brand: str = None
     origin: str = None
+    product_aliases: tuple = ()
 
 def filter_from_dict(d: dict) -> QueryFilter:
     def clean(v):
@@ -70,6 +71,11 @@ def _where(f: QueryFilter):
         if value:
             q += f" AND LOWER(v.{field})=?"
             args.append(_sql_lower(value))
+    if f.product_aliases:
+        # Only complete product names qualify. A mention in a robot package is not a gun price.
+        q += (" AND LOWER(REPLACE(REPLACE(v.product_name,' ',''),'　','')) IN ("
+              + ",".join("?" * len(f.product_aliases)) + ")")
+        args.extend(f.product_aliases)
     if f.projects and f.exact_project:
         vals = [_sql_lower(v) for v in f.projects]
         q += f" AND LOWER(COALESCE(NULLIF(v.item_project,''),v.project_code)) IN ({','.join('?' * len(vals))})"

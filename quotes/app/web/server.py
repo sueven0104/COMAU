@@ -45,7 +45,8 @@ CFG = load_config()
 if DEMO:
     CFG = DEMO.configure(CFG)
     os.environ.pop("QUOTES_LOG_FILE", None)
-    masking.set_enabled(False)  # 仅模拟数据，方便直接演示原件和通讯录。
+# 只在服务启动时初始化，刷新页面不覆盖用户手动选择的脱敏状态。
+masking.set_enabled(False)
 setup_logging()
 logger.info("服务初始化：db=%s text=%s vision=%s embed=%s query=%s",
             CFG["db_path_abs"], CFG["text_model"], CFG["vision_model"],

@@ -1,6 +1,6 @@
 """数据脱敏：价格按随机系数缩放，供应商名称打码。
 
-默认开启（重启服务后随机系数重新抽取），可在「数据管理」页关闭。
+模块初始开启保护，Web 服务启动时关闭，可在「数据管理」页手动开启。
 开启期间所有价格统一乘该系数，保证同一次演示内的数字自洽。
 """
 import hashlib
@@ -215,6 +215,6 @@ class QueryNames:
     def model_row(self, row):
         protected = dict(row)
         for key in ("supplier", "project_code", "item_project", "product_name", "spec",
-                    "model", "source_location", "source_path"):
+                    "brand", "model", "source_location", "source_path"):
             protected[key] = self.hide(row.get(key))
         return protected

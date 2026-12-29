@@ -252,6 +252,8 @@ function createQuoteChat({
   const label = (c) => meta.category_labels?.[c] ?? (Object.hasOwn(names, c) ? names[c] : c?.match(/^.+?\s+([一-龥].*)$/)?.[1] || c);
   const english = (c) => (c.endsWith(' ' + label(c)) ? c.slice(0, -label(c).length).trim() : c);
   const place = (s) => [s.project, label(s.category)].filter(Boolean).join(' ');
+  const integerPrice = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 });
+  const displayPrice = (value) => value == null ? '—' : integerPrice.format(value);
   const money = (n) => (n == null ? '—' : Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 6 }));
   const button = (attr, txt) => '<button ' + attr + '>' + txt + '</button>';
   const projects = () => [...new Set((meta.projects || []).filter((p) => p && p !== '_root'))];
@@ -643,22 +645,28 @@ function createQuoteChat({
     el.querySelectorAll('tbody tr').forEach((row) => {
       const ref = row.querySelector('.col-src [data-src]'),
         cell = row.querySelector('.col-price');
-      if (!ref || !cell) return;
+      if (!cell) return;
+      // Match the original amount before rounding so nearby prices keep distinct sources.
+      const v = cell.textContent.trim();
+      const match = v.match(/^-?[\d,]+(?:\.\d+)?/);
+      const amount = match && Number(match[0].replaceAll(',', ''));
+      if (match && Number.isFinite(amount) && match[0].includes('.') && !v.includes('万元'))
+        cell.textContent = displayPrice(amount) + v.slice(match[0].length);
+      if (!ref) return;
       const i = +ref.dataset.src,
-        c = cites[i],
-        v = cell.textContent.trim();
+        c = cites[i];
       ref.textContent =
         [c.source_path?.match(/\.(\w+)$/)?.[1].toUpperCase(), c.source_location?.replace(/^PO .* 行/, '行')]
           .filter(Boolean)
           .join(' · ') || '来源 ' + (i + 1);
-      const match = v.match(/^[\d,]+(?:\.\d+)?/);
       if (
         match &&
         c.unit_price != null &&
-        Number(match[0].replaceAll(',', '')) === Number(Number(c.unit_price).toFixed(2)) &&
+        !v.includes('万元') &&
+        (amount === Number(c.unit_price) || amount === Number(Number(c.unit_price).toFixed(2))) &&
         (!c.currency || v.toUpperCase().includes(c.currency.toUpperCase()))
       )
-        cell.innerHTML = sourceButton(i, match[0], 'price') + esc(v.slice(match[0].length));
+        cell.innerHTML = sourceButton(i, displayPrice(c.unit_price), 'price') + esc(v.slice(match[0].length));
     });
     if (!scanBody) {
       mark(el);
@@ -682,7 +690,7 @@ function createQuoteChat({
         const matches = cites.filter(
           (c) =>
             c.unit_price != null &&
-            Number(Number(c.unit_price).toFixed(2)) === amount &&
+            (Number(c.unit_price) === amount || Number(Number(c.unit_price).toFixed(2)) === amount) &&
             (!c.currency ||
               c.currency.toUpperCase() === currency ||
               (['元', 'RMB', 'CNY'].includes(currency) && ['CNY', 'RMB'].includes(c.currency))),
@@ -691,9 +699,9 @@ function createQuoteChat({
           const b = document.createElement('button');
           b.dataset.src = cites.indexOf(matches[0]);
           b.className = 'price';
-          b.textContent = part;
+          b.textContent = displayPrice(matches[0].unit_price);
           fragment.append(b);
-        } else fragment.append(part);
+        } else fragment.append(j % 2 && matches.length ? displayPrice(amount) : part);
       });
       n.replaceWith(fragment);
     }
@@ -847,6 +855,7 @@ function createQuoteChat({
     const safe = !!(t.meta.masked || masked);
     const details = [
       ['供应商', c.supplier],
+      ['品牌', c.brand || '—'],
       ['产品', c.product_name],
       ['规格', c.spec],
       ['价格类型', c.price_status],
@@ -865,7 +874,7 @@ function createQuoteChat({
       esc(c.source_location) +
       '</p>' +
       '<div class="excerpt"></div><div class="receipt">' +
-      esc(money(c.unit_price) + ' ' + (c.currency || '') + (c.unit ? ' / ' + c.unit : '')) +
+      esc(displayPrice(c.unit_price) + ' ' + (c.currency || '') + (c.unit ? ' / ' + c.unit : '')) +
       '</div>' +
       details
         .filter(([, v]) => v)

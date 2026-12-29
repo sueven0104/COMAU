@@ -158,7 +158,7 @@ def _line(r, scope, privacy, group):
         cells.append(r["item_project"] or r["project_code"])
     if not scope.categories:
         cells.append(r["category"])
-    cells.extend([r["supplier"], product, amount,
+    cells.extend([r["supplier"], r.get("brand"), product, amount,
                   (r["price_status"] or "未标注") + " " + (r["quote_date"] or "")[:10]])
     if group is not None:
         cells.append(group or "—")
@@ -229,7 +229,7 @@ def render(prepared, action, scope, privacy, page):
         headers = (["项目"] if not scope.projects and not privacy else [])
         if not scope.categories:
             headers.append("品类")
-        headers.extend(["供应商", "产品 / 规格", "单价", "状态 · 日期"])
+        headers.extend(["供应商", "品牌", "产品 / 规格", "单价", "状态 · 日期"])
         if ranked:
             headers.append("同组最低报价" if compare else "同组最低成交价" if lowest else "同组区间")
         headers.append("来源")

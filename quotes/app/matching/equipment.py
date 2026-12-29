@@ -13,6 +13,7 @@ from openpyxl.utils import get_column_letter, column_index_from_string
 from . import tesla
 from .inquiry import InquiryLine
 from .matcher import MatchResult
+from .. import db
 from ..pricing import comparable
 
 
@@ -119,7 +120,7 @@ def match(conn, lines, *, use_review=True):
         from .tesla_ai import reviewed_matches
         reviewed = reviewed_matches(conn, lines)
     lookup = defaultdict(list)
-    for rec in conn.execute("SELECT * FROM quote_items WHERE unit_price>0 ORDER BY quote_date DESC,id DESC"):
+    for rec in conn.execute(db.QUOTE_ITEMS_SQL + " WHERE unit_price>0 ORDER BY quote_date DESC,id DESC"):
         item = dict(rec)
         if comparable(item):
             lookup[norm(item["product_name"])].append(item)

@@ -21,6 +21,7 @@ from ..sap.importer import find_header as find_sap_header
 from . import chunker, msg_parser, pdf_parser, scanner, xlsx_parser
 from .extractor import extract_from_payload
 from .llm_client import LLMClient
+from .. import fds, timer
 from .normalize import (SEED_CATEGORIES, SUPPLIER_ALIASES, normalize_category,
                         normalize_supplier)
 from .quality import check_items
@@ -425,7 +426,12 @@ def run_ingestion(root, conn, client, report_path, workers=1,
                     it["terms"] = email_terms
                 it.setdefault("confidence", 0.9)  # 置信度仅供参考，不做复核标记
                 # 归一防复发：别名存档 + 规则（2026-11-15 全量审计后加）
-                if it.get("category"):
+                equipment = fds.device(it.get("product_name")) or fds.device(it.get("category"))
+                if timer.device(it.get("product_name")):
+                    it["category"] = "Timer"
+                elif equipment:
+                    it["category"] = equipment
+                elif it.get("category"):
                     it["category"] = normalize_category(
                         aliases["category"].get(it["category"], it["category"]))
                 if it.get("item_project"):

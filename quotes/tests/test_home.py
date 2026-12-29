@@ -56,18 +56,19 @@ def test_group_extremes_use_all_rows_and_every_source_is_reachable(conn):
     add(conn, "历史报价", 0.2)
     q = "BAIC 七轴 最低成交价是多少？"
     out = chat.answer_question(conn, None, q)
-    assert out["citations"][0]["unit_price"] == 3
-    assert out["groups"][0]["min"] == 3 and "最低成交价" in out["answer"]
+    # 旧记录的空税别、含税标记和未税标记均按未税成交价同组比较。
+    assert out["citations"][0]["unit_price"] == 1
+    assert out["groups"][0]["min"] == 1 and "最低成交价" in out["answer"]
     other = chat.answer_question(conn, None, q, page=1)
     ids = [r["key"] for r in out["citations"] + other["citations"]]
     assert len(ids) == len(set(ids)) == out["matched_count"] == 43
     bands = chat.answer_question(conn, None, "BAIC 七轴 价格区间是多少？")
-    assert (bands["groups"][0]["min"], bands["groups"][0]["max"]) == (3, 100)
+    assert (bands["groups"][0]["min"], bands["groups"][0]["max"]) == (1, 100)
 
 
 def test_same_spec_competition_and_masked_paging(conn, monkeypatch):
     conn.execute("UPDATE quote_items SET price_status='本次报价'")
-    add(conn, "本次报价", 95)
+    add(conn, "本次报价", 95, tax=0)
     add(conn, "历史报价", 40)
     add(conn, "成交价", 60)
     add(conn, "预估价", 1)
