@@ -3,6 +3,25 @@ from app.matching import tesla
 from collections import defaultdict
 
 
+def test_equipment_sparse_rows_without_sheet_dimensions():
+    """An exported sheet can omit its dimension and all trailing empty cells."""
+    from io import BytesIO
+    from openpyxl import Workbook
+    from app.matching.equipment import parse
+
+    book = Workbook(write_only=True)
+    sheet = book.create_sheet("设备")
+    sheet.append(["序号", "设备名称", "数量", "单价", "品牌"])
+    sheet.append([1, "换枪盘", 2])
+    sheet.append([])
+    sheet.append(["备注"])
+    sheet.append([2, "已有报价", 1, 90])
+    data = BytesIO()
+    book.save(data)
+    rows = parse(data.getvalue())
+    assert [(r.product, r.target, r.brand) for r in rows] == [("换枪盘", "D2", None)]
+
+
 def test_tesla_scope_and_currency():
     line = Equipment(14,"Robot 7-axis",unit="each",detail="Manufacturing-Line Robot 7th Axis",
                      code="41.31.19.03")

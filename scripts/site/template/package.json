@@ -1,0 +1,19 @@
+{
+  "name": "quoteintel-roadshow",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "validate": "node scripts/validate-artifact.mjs",
+    "test:parity": "node tests/parity.mjs",
+    "test:home": "node tests/home-parity.mjs",
+    "test:browser": "node tests/browser.mjs",
+    "test:workbooks": "node tests/workbook-parity.mjs",
+    "test:browser-workbooks": "node tests/browser-workbooks.mjs"
+  },
+  "devDependencies": {
+    "three": "0.180.0",
+    "esbuild": "0.25.12",
+    "pyodide": "0.28.3"
+  }
+}

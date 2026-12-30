@@ -1,0 +1,6 @@
+.ai-mode {display:flex;gap:.6rem;align-items:flex-start;font-size:.875rem;line-height:1.6;cursor:pointer;margin:.85rem 0;color:inherit}
+.ai-mode input {margin:.18rem 0 0;accent-color:#787aff;flex:0 0 auto;width:1rem;height:1rem}
+.ai-mode:has(:disabled) {opacity:.65;cursor:default}
+.ai-mode[hidden], #sampleMode[hidden]{display:none!important}
+#signOut{display:inline-flex;align-items:center;justify-content:center;border-radius:50%;flex:0 0 34px;width:34px;height:34px}
+#modelLabel{font-weight:inherit}

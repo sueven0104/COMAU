@@ -8,6 +8,11 @@
 /demo/*
 !/demo/CURRENT
 !/demo/set-928011f6c509/
+!/scripts/
+/scripts/*
+!/scripts/build_site.py
+!/scripts/site/
+!/构建站点.command
 !/启动路演版.cmd
 !/启动路演版.command
 !/启动正式版.cmd

@@ -64,7 +64,7 @@ def parse(data):
                 if sheet.title == "CostBreakdown":
                     if (names[0],p,qty[0]) != (5,10,11) or "GeneralInfo" not in book:
                         break
-                    if sheet.max_column > 38 or book["GeneralInfo"]["D24"].value not in ("CNY","EUR"):
+                    if (sheet.max_column or len(keys)) > 38 or book["GeneralInfo"]["D24"].value not in ("CNY","EUR"):
                         raise ValueError("请使用未回填的 Tesla 原始空表")
                     with closing(openpyxl.load_workbook(BytesIO(data),read_only=True,data_only=True)) as cached:
                         codes = {i:r[7] for i,r in enumerate(cached[sheet.title].values,1)}
@@ -87,13 +87,16 @@ def parse(data):
                     return next((str(values[i]).strip() for i,k in enumerate(keys)
                                  if k in aliases and values[i]), None)
                 if sheet.title=="CostBreakdown":
-                    rows = enumerate(sheet.iter_rows(min_row=n+1),n+1)
+                    rows = enumerate(sheet.iter_rows(min_row=n+1, max_col=len(keys)),n+1)
                 for r, values in rows:
                     if sheet.title=="CostBreakdown":
                         if values[p].value is not None and book["GeneralInfo"]["D24"].value != "CNY":
                             raise ValueError("已有外币单价，不能直接改变表头币种")
                         style = getattr(values[p],"_style_id",0)
                         values = tuple(c.value for c in values)
+                    # 未声明工作表范围的导出表会省略行尾空单元格，按表头补齐后再取列。
+                    if len(values) < len(keys):
+                        values = tuple(values) + (None,) * (len(keys) - len(values))
                     name, count = values[names[0]], values[qty[0]]
                     if not isinstance(name,str) or not name.strip() or name.startswith("="):
                         continue
