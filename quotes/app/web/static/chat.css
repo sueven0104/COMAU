@@ -12,12 +12,10 @@
 .qi-surface button:focus-visible,.qi-surface textarea:focus-visible{outline:2px solid #bbcaff;outline-offset:2px}
 .qi-surface button:not(:disabled):active{transform:scale(.98)}
 .qi-surface :is(svg,i[data-lucide]){display:inline-block;width:1.18em;height:1.18em;flex:none;stroke-width:1.75}
-.qi-surface .qi-app{--pad:clamp(16px,2.25cqw,36px);--line:1px solid var(--rule);position:relative;overflow:hidden;background:radial-gradient(1100px 620px at 18% 0%,#2a2352 0%,transparent 70%),radial-gradient(900px 560px at 85% 9%,#2c2050 0%,transparent 70%),radial-gradient(1200px 600px at 50% 120%,#1d1740,transparent 70%),#0d0917;padding:16px var(--pad) var(--pad);font-size:clamp(14px,1.16cqw,17px);line-height:1.55}
+.qi-surface .qi-app{--pad:clamp(16px,1.45cqw,22px);--line:1px solid var(--rule);position:relative;font-size:clamp(14px,1.16cqw,17px);line-height:1.55}
 .qi-surface .qi-head,.qi-surface .qi-between,.qi-surface .qi-brand,.qi-surface .qi-tools,.qi-surface nav,.qi-surface .qi-tools span,.qi-surface .qi-label,.qi-surface .qi-parts,.qi-surface .qi-parts span,.qi-surface .qi-projects .qiref-projs,.qi-surface .qi-number,.qi-surface .qiref-conditions,.qi-surface .qi-options,.qi-surface .qi-rail,.qi-surface .qi-title{display:flex;align-items:center}
 .qi-surface .qi-between,.qi-surface .qi-head{justify-content:space-between;gap:8px}
-.qi-surface .qi-content{display:grid;grid-template-columns:minmax(0,36%) minmax(0,1fr);gap:var(--pad);max-width:1510px;margin:auto;align-items:stretch}
-/* 数据就绪前不绘制内容，就绪后一次性入场，避免填充过程把输入框顶动 */
-.qi-surface .qi-app.qi-boot .qi-content{opacity:0}
+.qi-surface .qi-content{display:grid;grid-template-columns:minmax(0,37%) minmax(0,1fr);gap:var(--pad);max-width:1510px;margin:auto;align-items:stretch}
 .qi-surface .qi-overview{min-width:0;display:flex;flex-direction:column;padding:8px 3px 2px}
 .qi-surface .qi-projects,.qi-surface .qi-cats{border-top:var(--line);padding:1.27em 0 1.38em}
 .qi-surface .qi-projects .qiref-projs{gap:7px;margin-top:13px;flex-wrap:wrap}
@@ -34,7 +32,7 @@
 .qi-surface .qi-track{height:5px;background:#a5b2ed1e;border-radius:5px}
 .qi-surface .qi-track span{display:block;height:100%;background:linear-gradient(90deg,#7989f3,#bcc7ff);box-shadow:0 0 9px #687bf250;border-radius:5px}
 .qi-surface .qiref-categories strong{font-size:.95em;font-weight:500;text-align:right;color:#d7def4}
-.qi-surface .qi-panel{position:relative;display:flex;flex-direction:column;justify-content:center;min-width:0;border-radius:23px;background:radial-gradient(900px 480px at 50% -10%,#6a55b83b,transparent 70%),linear-gradient(160deg,#2c2452bd,#1b1530eb 47%,#161029f5 90%);border:1px solid #c5cdfa36;box-shadow:inset 0 1px 0 #ffffff17,0 15px 42px #00000036;overflow:hidden;--inner:clamp(26px,4.1cqw,85px);padding:1.5em var(--inner) 1.85em;gap:1.55em}
+.qi-surface .qi-panel{position:relative;display:flex;flex-direction:column;justify-content:center;min-width:0;border-radius:22px;border:1px solid var(--qi-border);overflow:hidden;--inner:clamp(26px,4.1cqw,85px);padding:1.5em var(--inner) 1.85em;gap:1.55em}
 .qi-surface .qi-landing{text-align:center}
 .qi-surface .qi-art{position:relative;margin:0 calc(-1 * var(--inner));height:clamp(92px,8.9cqw,136px);display:grid;place-items:center}
 .qi-surface .qi-art canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
@@ -44,7 +42,7 @@
 .qi-surface .qi-landing h2 em{font-style:normal;color:#b7bfff;white-space:nowrap}
 .qi-surface .qi-landing h2 em span{color:#878aff}
 .qi-surface .qi-landing p{font-size:1em;color:var(--soft);text-wrap:balance}
-.qi-surface .qi-input{border-radius:18px;border:1px solid #adb9ff75;padding:16px 16px 12px 19px;background:linear-gradient(125deg,#332a5eba,#271f45c2);box-shadow:0 0 0 4px #8f93ff08,0 10px 24px #070c1f55,inset 0 1px #ffffff0d;transition:border-color .15s}
+.qi-surface .qi-input{border-radius:16px;border:1px solid #9da9ff8c;padding:16px 16px 12px 19px;background:linear-gradient(120deg,#363160c2,#222042db);box-shadow:0 0 0 4px #8f93ff08,0 10px 24px #070c1f55,inset 0 1px #ffffff0d;transition:border-color .15s}
 .qi-surface .qi-input:focus-within{border-color:#b3beff;box-shadow:0 0 0 4px #9293fc1f,0 8px 24px #070a1f66}
 .qi-surface textarea{font:inherit;font-size:1.12em;line-height:1.55;border:0;resize:none;background:none;width:100%;display:block;color:white;min-height:40px;max-height:126px;padding:0;margin:0;letter-spacing:0;box-shadow:none}
 .qi-surface textarea:focus-visible{outline-offset:4px}
@@ -52,7 +50,7 @@
 .qi-surface .qiref-conditions{font-size:max(13px,.87em);gap:6px;color:var(--faint);flex-wrap:wrap}
 .qi-surface .qiref-conditions button{padding:4px 9px;background:#8596ff1f;color:#dbe1ff;border:1px solid #a2afff4a;border-radius:8px;gap:6px}
 .qi-surface .qiref-conditions svg{width:14px;height:14px}
-.qi-surface .qi-send{width:39px;height:39px;border-radius:50%;background:linear-gradient(140deg,#a8b5ff,#6f7be8 75%);color:white;box-shadow:inset 0 1px 1px #faedff99,0 3px 14px #5764eb55;font-size:1.33em;flex:none}
+.qi-surface .qi-send{width:42px;height:42px;border-radius:12px;background:var(--qi-key);color:var(--qi-on-key);box-shadow:var(--qi-key-shadow);font-size:1.33em;flex:none}
 .qi-surface .qi-send svg{stroke-width:2}
 .qi-surface .qi-send:hover{box-shadow:0 0 0 4px #aeb9ff24,0 4px 20px #4856eb88}
 .qi-surface .qi-suggest h3{font-size:max(13px,.9em);font-weight:400;color:var(--soft)}
@@ -105,7 +103,7 @@
 .qi-surface .qi-proof h3 svg{color:#b6c3ff}
 .qi-surface .qi-proof .qi-name{border-top:var(--line);padding-top:1em;margin-top:.7em;font-weight:500;overflow-wrap:anywhere}
 .qi-surface .qi-proof p{color:var(--soft);font-size:max(.89em,13px);margin:.25em 0 1em}
-.qi-surface .qi-proof .qi-between:not(:first-child){font-size:.94em;margin-top:12px;color:var(--soft)}
+.qi-surface .qi-proof .qi-between:not(:first-child){font-size:.94em;margin-top:6px;color:var(--soft)}
 .qi-surface .qi-proof .qi-between strong{color:var(--ink);font-weight:500}
 .qi-surface .qi-proof .qi-note{margin-top:1em}
 .qi-surface .qi-wait{display:flex;align-items:center;gap:10px;margin-top:42px;font-size:1.2em;color:var(--lit)}
@@ -171,7 +169,7 @@ body:has(.qi-dialog[open]){overflow:hidden}
  .qi-surface .qi-options button{padding:6px 10px}
 }
 @container (max-width:460px){
- .qi-surface .qi-app{--pad:10px;padding-top:10px}
+ .qi-surface .qi-app{--pad:10px}
  .qi-surface .qi-panel{--inner:13px;border-radius:17px}
  .qi-surface .qi-ready .qi-panel{padding:13px 10px}
  .qi-surface .qi-layout :is(td,th),.qi-surface .qi-layout.paired :is(td,th){padding:10px 3px;font-size:13px}
@@ -184,7 +182,35 @@ body:has(.qi-dialog[open]){overflow:hidden}
 @media(prefers-reduced-motion:reduce){.qi-surface *{transition:none!important;animation:none!important}}
 
 
-.qi-surface .qi-overview{padding-top:5px}
+/* The scope panel lets the trajectories show through, the work surface gives text a quieter ground. */
+.qi-surface .qi-overview{
+  padding:clamp(12px,2dvh,24px) clamp(16px,1.65cqw,24px);
+  border-radius:22px;border:1px solid var(--qi-border);
+  background:var(--qi-face);box-shadow:var(--qi-shadow);
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+}
+.qi-surface .qi-panel{
+  background:radial-gradient(90% 60% at 51% -10%,#755ae434,transparent 90%),var(--qi-sheet);
+  box-shadow:var(--qi-shadow);
+  -webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px);
+}
+.qi-surface .qi-ready .qi-panel{border-radius:var(--radius)}
+.qi-surface .qi-projects .qiref-projs button{position:relative;background:var(--qi-control);padding-inline:clamp(6px,calc(1.9cqw - 16px),10px);font-size:13px;letter-spacing:.02em}
+.qi-surface .qi-projects .qiref-projs button:hover{border-color:var(--lit)}
+.qi-surface .qi-overview .qiref-projs button[aria-pressed=true]{
+  border-color:transparent;background:var(--qi-key);color:var(--qi-on-key);box-shadow:var(--qi-key-shadow);
+}
+.qi-surface .qiref-categories strong{font-variant-numeric:tabular-nums;font-weight:600}
+.qi-surface .qi-cats .qi-track{height:7px}
+.qi-surface .qi-cats .qi-track span{position:relative}
+.qi-surface .qi-cats .qi-track span::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;
+  background:repeating-linear-gradient(90deg,transparent 0 6px,#ffffff45 6px 7px);
+}
+.qi-surface .qi-landing h2,.qi-surface .qi-overview h3{font-weight:600}
+.qi-surface .qi-ready .qi-rail button:is(:hover,:focus-visible){background:var(--hot)}
+.qi-surface .qi-ready .qi-rail{border-radius:14px;box-shadow:var(--qi-shadow);background:var(--qi-sheet);padding:5px 3px}
+
 .qi-surface .qi-projects{padding:1em 0 1.08em}
 .qi-surface .qi-cats{padding-top:1em}
 .qi-surface .qiref-categories{margin-top:5px}
@@ -219,8 +245,6 @@ body:has(.qi-dialog[open]){overflow:hidden}
 @container (max-width:960px){
  .qi-surface .qi-tip{gap:4px}
  .qi-surface .qi-tech{margin:0 0 5px}
- .qi-surface .qi-asktips:has([data-act="recent"]:not([hidden])) .qi-tip :is(span,svg,i){display:none}
- .qi-surface .qi-asktips:has([data-act="recent"]:not([hidden])) .qi-tip strong{border:0}
 }
 @container (max-width:690px){
  .qi-surface .qi-overview{padding:0}
@@ -250,7 +274,7 @@ body:has(.qi-dialog[open]){overflow:hidden}
 .qi-surface .qi-story,.qi-surface .qi-origins{display:none}
 .qi-surface.story .qi-story,.qi-surface.origins .qi-origins{display:block}
 .qi-surface .qi-story,.qi-surface .qi-origins{padding:0 0 1em}
-.qi-surface .qi-story h2{font-weight:500;font-size:clamp(32px,3.05cqw,50px);line-height:1.21;letter-spacing:-.03em}
+.qi-surface .qi-story h2{font-weight:600;font-size:clamp(32px,3.05cqw,50px);line-height:1.21;letter-spacing:-.03em}
 .qi-surface .qi-story em{color:#ae97ff;font-style:normal}
 .qi-surface .qi-story em span{color:#858cff}
 .qi-surface.story .qi-landing h2{font-size:clamp(22px,2.1cqw,32px);font-weight:500}
@@ -276,9 +300,15 @@ body:has(.qi-dialog[open]){overflow:hidden}
 
 
 .qi-surface .qi-ready .qi-panel{min-height:clamp(565px,45cqw,690px);padding:1.12em clamp(18px,2.25cqw,38px);gap:1em}
-.qi-surface .qi-ready .qi-flow{display:flex;flex-direction:column;gap:.35em}
+.qi-surface .qi-ready .qi-flow{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px 24px}
+.qi-surface .qi-ready .qi-agent{grid-area:1/1;max-width:56cqw;overflow-wrap:anywhere}
+.qi-surface .qi-ready .qi-title{grid-area:1/2;min-width:0}
+@container(max-width:910px){
+  .qi-surface .qi-ready .qi-flow{display:flex;flex-direction:column;align-items:stretch}
+  .qi-surface .qi-ready .qi-agent{max-width:none}
+}
 .qi-surface .qi-title{width:100%;display:flex;justify-content:flex-end;align-items:center;gap:12px}
-.qi-surface .qi-title .qi-question-text{max-width:82%;margin-left:auto;overflow-wrap:anywhere;font-size:1.02em;line-height:1.52;font-weight:400;color:#f2f4ff;padding:.56em 1.06em;border-radius:16px 5px 16px 16px;background:linear-gradient(117deg,#485999a6,#49528bac);border:1px solid #a6b1ff57;box-shadow:inset 0 1px #ffffff10,0 6px 18px #070d1b24}
+.qi-surface .qi-title .qi-question-text{max-width:100%;margin-left:auto;overflow-wrap:anywhere;font-size:1.02em;line-height:1.52;font-weight:400;color:#f2f4ff;padding:.56em 1.06em;border-radius:16px 5px 16px 16px;background:linear-gradient(117deg,#485999a6,#49528bac);border:1px solid #a6b1ff57;box-shadow:inset 0 1px #ffffff10,0 6px 18px #070d1b24}
 .qi-surface .qi-title .qi-last{font-size:13px;color:var(--soft);gap:5px;max-width:50%;text-align:left}
 .qi-surface .qi-title .qi-last span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .qi-surface .qi-agent{display:flex;align-items:center;gap:9px;min-height:31px;font-size:max(13px,.89em);line-height:1.4;color:var(--soft)}
@@ -311,7 +341,6 @@ body:has(.qi-dialog[open]){overflow:hidden}
 .qi-surface .qi-page option{color:#17284d;background:#fff}
 .qi-surface .qi-result .qi-note{line-height:1.5}
 .qi-surface .qi-proof{padding:.9em 1.05em}
-.qi-surface .qi-proof .qi-between:not(:first-child){margin-top:9px}
 .qi-surface .qi-proof .qi-name{padding-top:.75em}
 .qi-surface .qi-proof .qi-note{margin-top:.7em}
 .qi-surface .qi-result .qi-detail[data-src]{color:#c5ceff;font-weight:500;border-bottom:1px dotted #acb9ff}
@@ -337,8 +366,8 @@ body:has(.qi-dialog[open]){overflow:hidden}
 }
 @container (max-width:690px){
  .qi-surface .qi-ready .qi-panel{padding:14px 12px;min-height:480px}
- .qi-surface .qi-title .qi-last{max-width:86%;margin-right:auto}
- .qi-surface .qi-title .qi-question-text{max-width:94%}
+ .qi-surface .qi-title .qi-last{max-width:100%;margin-right:auto}
+ .qi-surface .qi-title .qi-question-text{max-width:96%;font-size:14px}
  .qi-surface .qi-flow .qi-agent{flex-wrap:wrap;gap:6px}
  .qi-surface .qi-step{font-size:12px;gap:4px}
  .qi-surface .qi-step:before{margin:0 2px}
@@ -358,34 +387,139 @@ body:has(.qi-dialog[open]){overflow:hidden}
 
 /* Integration with the shared workspace and model Markdown. */
 #maskLabel{color:#c6cbff;font-size:13px}
-.qi-surface .qi-app{background:none;padding:0;overflow:visible}
 .qi-surface .qi-content{transition:grid-template-columns .38s cubic-bezier(.22,.72,.31,1)}
 .qi-surface .qi-ready .qi-content{grid-template-columns:minmax(0,58px) minmax(0,1fr)}
-.qi-surface .qi-ready .qi-entry{position:sticky;bottom:8px;z-index:2}
+/* In long answers only the editor sticks. Keep the assistant below the
+   results so it never floats over a price, a chart label or a citation. */
+.qi-surface .qi-ready .qi-entry{display:contents}
+.qi-surface .qi-ready .qi-input{position:sticky;bottom:8px;z-index:2}
 .qi-surface .qi-ready .qi-panel{overflow:clip}
 .qi-surface textarea:focus-visible{outline:none}
-.qi-surface .qi-copy{font-size:1.03em;line-height:1.8;overflow-wrap:anywhere}
-.qi-surface .qi-copy p:first-child{font-size:1.16em;color:#f3f6ff}
+.qi-surface .qi-copy{font-size:15px;line-height:1.72;overflow-wrap:anywhere}
+.qi-surface .qi-copy p:first-child{font-size:16px;color:var(--ink)}
+.qi-surface .qi-copy p.qi-answer-summary:first-child{font-size:14px;line-height:1.7;color:var(--soft)}
+.qi-surface .qi-copy .qi-answer-summary>strong:first-child,
+.qi-surface .qi-copy p.qi-directory-intro:first-child{
+  display:block;font-size:clamp(17px,1.46cqw,21px);font-weight:600;
+  line-height:1.5;letter-spacing:-.015em;color:var(--ink);margin-bottom:5px;
+}
+.qi-surface .qi-answer-summary>strong:first-child + br{display:none}
+.qi-surface .qi-result>.qi-options{padding:12px 0 6px;border-top:var(--line);margin-top:12px}
+.qi-surface .qi-result>.qi-options :is(button,select){min-height:36px;border-radius:9px;font-size:13px}
+.qi-surface .qi-result>.qi-options .qi-page{background:var(--qi-control);border:1px solid var(--qi-border)}
+.qi-surface .qi-result>.qi-options button:is([data-follow],[data-act=raw]){font-weight:500}
+.qi-surface .qi-result>.qi-options button:focus-visible{scroll-margin-bottom:120px}
 .qi-surface .qi-copy p+p{margin-top:.42em}
 .qi-surface .qi-copy strong{font-weight:500}
 .qi-surface .qi-copy .md-table{table-layout:auto;margin:0;white-space:normal;line-height:1.5;font-size:.93em}
-.qi-surface .qi-copy .md-table th{font:inherit;color:#b4c3e7}
-.qi-surface .qi-copy .md-table .col-price{text-align:right}
-.qi-surface .qi-copy .md-table .col-src{width:auto}
+.qi-surface .qi-copy .md-table th{font:500 13px/1.5 var(--font);letter-spacing:.02em;color:var(--soft)}
+.qi-surface .qi-copy .md-table td{font-size:14px;line-height:1.55;vertical-align:middle}
+.qi-surface .qi-copy .md-table td button.price{font-size:15px;font-weight:600;min-height:25px}
+.qi-surface .qi-copy .md-table .qi-rate-unit{display:block;font-size:12px;color:var(--soft)}
+.qi-surface .qi-copy .md-table .col-price{white-space:normal;min-width:8em}
+.qi-surface .qi-copy .md-table :is(.col-sup,.col-brand){min-width:6.5em;text-wrap:balance}
+.qi-surface .qi-copy .md-table-wrap{margin:14px 0 10px}
+.qi-surface .qi-copy .md-table-wrap button{scroll-margin-block:88px 132px}
+.qi-surface .qi-layout.paired .md-table :is(th,td){padding-inline:7px}
+.qi-surface .qi-copy .md-table .col-price button{white-space:nowrap;font-variant-numeric:tabular-nums}
+.qi-surface .qi-copy .md-table .col-src button{display:inline-block;min-height:28px;max-width:12em;line-height:1.4}
+.qi-surface .qi-copy .md-table-wrap{overscroll-behavior-inline:contain}
+.qi-surface .qi-copy .md-table .col-price{text-align:right;overflow-wrap:anywhere}
+.qi-surface .qi-copy .md-table .col-src{width:auto;min-width:116px}
 .qi-surface .qi-copy .md-table td:not([class]){min-width:8em}
+/* Leave room for the source link alongside a desktop receipt. Dates can
+   wrap below the quote status while the price stays on a single line. */
+@container(min-width:1141px){
+  .qi-surface .qi-layout.paired{grid-template-columns:minmax(0,1fr) clamp(282px,28%,350px);gap:18px}
+  .qi-surface .qi-layout.paired .qi-record-table :is(td,th){padding-inline:5px}
+  .qi-surface .paired .qi-copy .qi-record-table .col-src{min-width:92px}
+  .qi-surface .paired .qi-copy .qi-record-table .col-src button{padding-inline:4px;font-size:12px}
+  .qi-surface .paired .qi-copy .qi-record-table :is(.col-sup,.col-brand){min-width:5em;overflow-wrap:anywhere}
+  .qi-surface .paired .qi-copy .qi-record-table .col-price{min-width:6.5em}
+  .qi-surface .paired .qi-copy .qi-record-table td:not([class]){min-width:7em;overflow-wrap:anywhere}
+  .qi-surface .paired .qi-copy .qi-record-table .col-status{width:100px;text-align:center}
+  .qi-surface .paired .qi-copy .qi-record-table .st{
+    min-width:84px;max-width:90px;white-space:normal;text-wrap:balance;
+    padding:3px 4px;border-radius:7px;text-align:center;font-size:12px
+  }
+}
+/* Smaller PC windows can fit four fields per line beside the receipt. */
+@container(801px <= width <= 1140px){
+  .qi-surface .paired .qi-copy .qi-record-table,
+  .qi-surface .paired .qi-copy .qi-record-table tbody{display:block}
+  .qi-surface .paired .qi-record-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .qi-surface .paired .qi-record-table tbody tr{
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:var(--line);padding:6px
+  }
+  .qi-surface .paired .qi-copy .qi-record-table tbody tr td{
+    min-width:0;width:auto;border:0;white-space:normal;overflow-wrap:anywhere;
+    padding:6px;text-align:left;line-height:1.45
+  }
+  .qi-surface .paired .qi-record-table td::before{
+    content:attr(data-field);display:block;font-size:12px;color:var(--soft);margin-bottom:4px;font-weight:400
+  }
+  .qi-surface .paired .qi-copy .qi-record-table .col-status .st{
+    min-width:0;white-space:normal;text-wrap:balance;text-align:center;padding:3px 5px;border-radius:7px;font-size:12px
+  }
+  .qi-surface .paired .qi-copy .qi-record-table .col-src button{max-width:100%;padding:3px 5px;text-align:left}
+}
 .qi-surface .qi-copy button[data-src]{color:#c0cdff;width:auto;height:auto;font:inherit;border-radius:5px}
 .qi-surface .qi-copy button.price{font-weight:500;border-bottom:1px dashed #acaff9aa}
 .qi-surface .qi-copy button.cite-ref{font-size:.92em;padding:3px 7px;background:#9caefa15}
 .qi-surface .qi-copy button[data-src]:is(:hover,[aria-pressed=true]),.qi-surface .receipt,.qi-surface .excerpt mark{color:white;background:#7277ed66;box-shadow:0 0 15px #7362fc38}
 .qi-surface .qi-copy tr.picked td{background:#8f97fc21}
-.qi-surface .qi-proof{min-width:0;overflow-wrap:anywhere;position:sticky;top:12px}
+.qi-surface .qi-proof{
+  min-width:0;overflow-wrap:anywhere;position:sticky;top:90px;font-size:14px;
+  color:var(--ink);overscroll-behavior:contain;
+}
+.qi-surface .qi-proof .qi-between:first-child{
+  padding-bottom:8px;border-bottom:var(--line);
+}
+.qi-surface .qi-proof .qi-between:first-child h3{font-size:16px;font-weight:600}
+.qi-surface .qi-proof button[data-act=unselect]{
+  width:32px;height:32px;border:1px solid var(--qi-border);background:var(--qi-control);
+  color:var(--ink);border-radius:8px;
+}
+.qi-surface .qi-proof .receipt{
+  margin:10px 0 12px;font-size:18px;font-weight:600;line-height:1.4;
+  padding:9px 12px;border-radius:9px;font-variant-numeric:tabular-nums;
+}
+.qi-surface .qi-proof .qi-between:not(:first-child){align-items:baseline;gap:14px;font-size:14px}
+.qi-surface .qi-proof .qi-name{font-size:13px;font-weight:500}
+.qi-surface .qi-proof .excerpt{font-size:13px;font-variant-numeric:tabular-nums}
+.qi-surface .qi-proof .excerpt:not(:empty){margin-top:12px}
+.qi-surface .qi-proof button[data-act=file]{
+  margin:0;min-height:35px;padding:6px 12px;border-radius:9px;
+  border:1px solid var(--qi-border);background:var(--qi-control);font-size:14px;
+}
+.qi-surface .qi-proof button:is([data-act=file],[data-act=unselect]):hover{background:var(--hot)}
+.qi-surface dialog.qi-proof[open]{
+  position:fixed;inset:0;margin:auto;width:min(460px,calc(100vw - 24px));max-width:none;
+  max-height:calc(100dvh - 32px);overflow:auto;padding:16px;
+}
+.qi-surface dialog.qi-proof::backdrop{background:rgba(8,12,35,.5);backdrop-filter:blur(6px)}
+body:has(dialog.qi-proof[open]){overflow:hidden}
+@container (min-width:691px){
+  /* Long source paths may need more lines. Leave the file action above the composer. */
+  .qi-surface aside.qi-proof{max-height:max(160px,calc(100dvh - 210px));overflow:auto}
+}
+@media (max-height:800px){
+  .qi-surface .qi-proof{padding:12px;line-height:1.4}
+  .qi-surface .qi-proof .qi-name{padding-top:8px;margin-top:6px}
+  .qi-surface .qi-proof p{margin-bottom:6px}
+  .qi-surface .qi-proof .qi-between:not(:first-child){margin-top:4px}
+  .qi-surface .qi-proof .excerpt :is(mark,span){padding-block:4px}
+}
+@media (max-width:1020px){
+  .qi-surface .qi-proof{top:12px}
+}
 .qi-surface .qi-proof .qi-between span{flex:none}
 .qi-surface .qi-proof strong{text-align:right}
 .qi-surface .excerpt{color:#bcc7e0;font-size:.94em}
 .qi-surface .excerpt :is(mark,span),.qi-surface .receipt{display:block;padding:6px 10px;margin-top:4px;border-radius:6px}
 .qi-surface .excerpt span{background:#c3caff09}
 .qi-surface .receipt{font-size:1.12em;font-weight:500}
-.qi-surface [data-act=file]{margin-top:16px;color:#c0cbff}
+.qi-surface [data-act=file]{color:#c0cbff}
 .qi-surface .qiref-extra{max-height:min(76dvh,calc(100dvh - 122px));overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
 .qi-surface .qiref-extra>button{display:block;padding:10px 0;text-align:left}
 .qi-surface .qi-rush{display:none}
@@ -393,48 +527,63 @@ body:has(.qi-dialog[open]){overflow:hidden}
 .qi-generating .qi-rush span{animation:qi-sweep 1.6s linear infinite}
 @keyframes qi-sweep{from{transform:translateX(-100%)}to{transform:translateX(140%)}}
 @container(max-width:690px){
- .qi-surface .qi-proof{position:static}
+ .qi-surface aside.qi-proof{position:static;max-height:none;overflow:visible}
  .qi-surface .qi-ready .qi-content{display:flex}
  .qi-surface .qi-copy .md-table td{padding-inline:7px!important}
 }
 .qi-surface .qi-copy p.qi-meta{font-size:.9em;color:var(--soft)}
 .qi-surface .qi-ready .qi-input{background:#151d32;box-shadow:0 0 14px #141b2c}
 .qi-surface .qiref-extra input{width:100%;position:sticky;top:0;z-index:1;font:inherit;line-height:1.4;background:#111b33;border:1px solid var(--rule);color:white;border-radius:10px;padding:8px 12px;margin-bottom:12px}
-.qi-surface .qi-proof{top:90px}
 .qi-surface .qi-title .qi-question-text{white-space:pre-wrap}
 .qi-surface .qi-copy .col-price{font-family:inherit}
 .qi-surface .qi-copy .col-status{white-space:nowrap}
-.qi-surface .qi-copy .col-status .st{box-sizing:border-box;min-width:12.5em;justify-content:center;line-height:1.6;font-variant-numeric:tabular-nums}
+.qi-surface .qi-copy .col-status .st{box-sizing:border-box;min-width:11.4em;justify-content:center;line-height:1.6;font-variant-numeric:tabular-nums}
 .qi-surface .qi-copy .st-quote{color:#bcd6ff;background:#629fff1a;border-color:#629fff55}
 .qi-surface .qi-copy .st-neutral{color:inherit;background:#8595ac18;border-color:#8595ac55}
 html[data-theme="light"] .qi-copy .st-quote{color:#214e9b;background:#edf4ff;border-color:#bed5fa}
 .qi-surface .qi-copy .col-src button{overflow-wrap:anywhere;white-space:normal}
 @container(max-width:690px){
  .qi-surface .qi-ready .qi-panel{overflow:visible}
- .qi-surface .qi-ready .qi-entry{bottom:2px}
+ .qi-surface .qi-ready .qi-input{bottom:2px}
 }
 .qi-surface .qi-writing:has(>p:last-child)::after{display:none}
 .qi-surface .qi-writing>p:last-child::after{content:'';display:inline-block;width:3px;height:1em;margin-left:4px;background:#bac4ff;box-shadow:0 0 9px #92a6ff;vertical-align:-.1em}
 .qi-surface .qi-layout{transition:grid-template-columns .28s ease}
 .qi-surface .qi-copy .col-sup{min-width:6em}
-.qi-surface .qi-copy .col-brand{min-width:4em;overflow-wrap:anywhere}
+.qi-surface .qi-copy .col-brand{min-width:6em;overflow-wrap:break-word}
 .qi-surface .qi-ready .qi-rail{align-self:start;position:sticky;top:85px}
 .qi-surface .qi-layout .qi-proof{scroll-margin-bottom:90px}
 .qi-surface .qi-result .qi-copy table th:last-child{width:auto}
 .qi-surface .qi-title button.qi-last{min-width:0}
+@container(max-width:800px){
+  /* On phones keep every field and the receipt link in the same record. */
+  .qi-surface .qi-copy .md-table-wrap:has(.qi-record-table){overflow:visible;border:0;box-shadow:none;background:none}
+  .qi-surface .qi-copy .qi-record-table,.qi-surface .qi-copy .qi-record-table tbody{display:block}
+  .qi-surface .qi-copy .qi-record-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .qi-surface .qi-copy .qi-record-table tr{
+    display:block;border:1px solid var(--qi-border);border-radius:12px;background:var(--qi-face);
+    margin-bottom:10px;padding:9px 12px;
+  }
+  .qi-surface .qi-copy .qi-record-table tr.picked{border-color:var(--lit);background:var(--hot)}
+  .qi-surface .qi-layout .qi-copy .qi-record-table tbody tr td{
+    display:grid;align-items:baseline;grid-template-columns:6.65em minmax(0,1fr);gap:6px;
+    min-width:0;padding:4px 0!important;white-space:normal;border:0;text-align:left;
+    color:var(--ink);background:none;box-shadow:none;font-size:14px;
+  }
+  .qi-surface .qi-copy .qi-record-table td::before{
+    content:attr(data-field);font-size:13px;line-height:1.55;color:var(--soft);font-weight:400
+  }
+  .qi-surface .qi-copy .qi-record-table td.col-price .qi-rate-unit{display:inline;font-size:12px}
+  .qi-surface .qi-copy .qi-record-table td.col-price button.price{font-size:17px}
+  .qi-surface .qi-copy .qi-record-table td.col-status .st{min-width:0;max-width:100%;white-space:normal;font-size:12px}
+  .qi-surface .qi-copy .qi-record-table td.col-src button{max-width:100%;margin:0;text-align:left;min-height:32px}
+  .qi-surface .qi-copy .qi-record-table td.col-src{border-top:var(--line);padding-top:8px}
+  .qi-surface .qi-result>.qi-options{padding-top:10px}
+}
 @container(max-width:910px){
  .qi-surface .qi-ready .qi-rail{position:static}
 }
 @media(max-width:540px){
- .pillbar{gap:7px;padding:7px 9px}
- .top-actions{gap:4px}
- .top-actions .status{font-size:11px;padding:5px 7px}
- .top-actions #helpBtn{padding:6px 8px}
- .brand{gap:6px}
- .brand-mark{width:25px;height:25px}
- .brand-text b{font-size:15px}
- .brand-word{width:88px}
- .brand-sep{height:21px;margin:0 2px}
  .qi-surface .qi-app:not(.qi-ready) .qi-content{min-height:0;gap:14px}
  .qi-surface .qi-overview{padding:0}
  .qi-surface .qi-panel .qi-tech{margin-inline:0}
@@ -483,7 +632,7 @@ html[data-theme="light"] .qi-copy .st-quote{color:#214e9b;background:#edf4ff;bor
     flex:1 0 auto;
     width:100%;
     display:grid;
-    padding-block:clamp(10px, calc(5dvh - 24px), 24px);
+    padding-block:clamp(10px, calc(4dvh - 20px), 22px);
   }
   #view-chat.active:has(.qi-app:not(.qi-ready)),
   .qi-surface:has(.qi-app:not(.qi-ready)),
@@ -501,10 +650,10 @@ html[data-theme="light"] .qi-copy .st-quote{color:#214e9b;background:#edf4ff;bor
     gap:clamp(10px,calc(4dvh - 20px),26px);
     padding-block:clamp(12px,calc(6dvh - 30px),40px);
   }
-  .qi-surface .qi-landing .qi-art {height:clamp(60px,calc(20dvh - 66px),164px)}
+  .qi-surface .qi-landing .qi-art {height:clamp(66px,calc(17dvh - 58px),148px);margin-bottom:10px}
   /* 行高封顶：高屏上品类不再被拉成大开间，多余高度让给术语映射之前的留白 */
-  .qi-surface .qiref-categories {grid-template-rows:none;grid-auto-rows:minmax(min-content,clamp(26px,4.2dvh,52px));align-content:start}
-  .qi-surface .qi-story h2 {font-size:clamp(32px,min(3.25cqw,5.3dvh),50px)}
+  .qi-surface .qiref-categories {grid-template-rows:none;grid-auto-rows:minmax(min-content,clamp(26px,5.5dvh,52px));align-content:start}
+  .qi-surface .qi-story h2 {font-size:clamp(31px,min(2.9cqw,5dvh),44px)}
   .qi-surface .qiref-projs button {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .qi-surface .qi-app:not(.qi-ready) .qiref-question {min-height:clamp(32px,calc(10dvh - 38px),78px)}
 }
@@ -520,8 +669,10 @@ html[data-theme="light"] .qi-copy .st-quote{color:#214e9b;background:#edf4ff;bor
   }
   .qi-surface .qi-projects {padding-block:.75em}
   .qi-surface .qi-projects .qiref-projs {gap:5px;margin-top:6px}
-  .qi-surface .qi-projects .qiref-projs button {min-height:30px;padding-block:4px}
+  .qi-surface .qi-projects .qiref-projs button {min-height:30px;padding:4px 7px}
   .qi-surface .qi-story {padding-bottom:.4em}
+  .qi-surface .qi-overview{padding-block:12px}
+  .qi-surface .qiref-categories{grid-auto-rows:minmax(min-content,clamp(30px,4.8dvh,42px))}
   .qi-surface .qi-story h2 {font-size:clamp(32px,min(3.25cqw,4.9dvh),46px)}
   .qi-surface .qi-cats {padding-top:.75em}
   .qi-surface .qi-terms {margin-top:.5em;padding-top:.65em}
@@ -550,7 +701,7 @@ html[data-theme="light"] .qi-copy .st-quote{color:#214e9b;background:#edf4ff;bor
   .qi-surface .qi-terms {margin-top:4px;padding-top:5px}
 }
 
-.qi-surface .qi-selection{margin:0 0 1em;color:var(--soft);font-size:max(13px,.88em);line-height:1.65;overflow-wrap:anywhere}
+.qi-surface .qi-selection{margin:0 0 10px;color:var(--soft);font-size:max(13px,.88em);line-height:1.65;overflow-wrap:anywhere}
 .qi-surface .qi-selection summary{cursor:pointer;color:#bfcfff;width:fit-content;max-width:100%}
 .qi-surface .qi-selection summary:hover{color:white}
 .qi-surface .qi-selection[open]{padding:10px 14px;border:1px solid #9baee136;border-radius:12px;background:#97acff09}
@@ -568,9 +719,23 @@ html[data-theme="light"] .qi-copy .st-quote{color:#214e9b;background:#edf4ff;bor
  .qi-surface .qiref-categories button:nth-child(n+6){display:grid}
 }
 .qi-surface .qiref-categories:has(>button):not(:has(>button:nth-child(5))){grid-template-rows:repeat(5,minmax(min-content,1fr))}
-.qi-surface .qi-asktips .qi-tip{margin-right:auto}
+.qi-surface .qi-asktips{gap:12px;flex-wrap:wrap}
+.qi-surface .qi-asktips h3{margin-right:auto;font-size:16px;font-weight:600;color:var(--ink)}
+.qi-surface .qi-perch .qi-tip{margin-right:auto;pointer-events:auto;white-space:nowrap;flex:none}
+.qi-surface .qi-ready .qi-perch .qi-tip{display:none}
+.qi-surface .qi-perch .qi-tip strong{color:var(--lit)}
+.qi-surface .qi-perch .qi-tip span{font-size:13px}
+@container(max-width:1120px){
+ .qi-surface .qi-tip :is(span,svg){display:none}
+ .qi-surface .qi-tip strong{padding:0;border:none}
+}
 .qi-surface .qi-asktips .qi-link+.qi-link{margin-left:10px}
-.qi-surface .qi-story{background:url('/static/assets/arm.svg') right center / 50% 100% no-repeat}
+.qi-surface .qi-story{position:relative}
+.qi-surface .qi-arm{
+ position:absolute;right:0;top:-3%;height:100%;width:min(53%,100% - 12.25em - 28px);
+ pointer-events:none;user-select:none;
+}
+.qi-surface .qi-arm img{display:block;width:100%;height:100%;object-fit:contain}
 .qi-surface .qi-overview h3{display:flex;align-items:center;gap:8px}
 .qi-surface .qi-overview h3 svg{color:#afbaff}
 .qi-surface .qi-cats .qi-between>span{margin-right:auto;padding-left:4px}
@@ -597,7 +762,7 @@ html[data-theme="light"] .qi-copy .st-quote{color:#214e9b;background:#edf4ff;bor
  display:grid;align-items:center;justify-content:center;grid-template-columns:auto auto;gap:0 .85em;
  white-space:nowrap;line-height:1.4;border-right:var(--line);
 }
-.qi-surface .qi-stat strong{font-size:1.45em;color:var(--ink);letter-spacing:.01em;line-height:1.27}
+.qi-surface .qi-stat strong{font-size:1.5em;color:var(--ink);font-weight:600;letter-spacing:-.02em;line-height:1.27}
 .qi-surface .qi-stat svg{
  grid-row:1/3;width:1.6em;height:1.6em;color:#9bbcff;stroke-width:1.55;
 }
@@ -626,7 +791,7 @@ html[data-theme="light"] .qi-copy .st-quote{color:#214e9b;background:#edf4ff;bor
 .qi-surface .qiref-examples button{
  --accent:#a6c5ff;--wash:#6b96ff1a;
  display:grid;grid-template-columns:auto 1fr auto;align-content:center;gap:.8em .58em;text-align:left;
- border:1px solid #aabfff30;border-radius:15px;padding:clamp(12px,2dvh,25px) 1em;
+ border:1px solid #aabfff38;border-radius:12px;padding:clamp(12px,1.7dvh,22px) 1em;
  background:linear-gradient(135deg,var(--wash),#ffffff03);
 }
 .qi-surface .qiref-examples button:nth-child(2){--accent:#c5adff;--wash:#ae7fff1a}
@@ -650,25 +815,30 @@ html[data-theme="light"] .qi-copy .st-quote{color:#214e9b;background:#edf4ff;bor
  .qi-surface .qiref-examples{gap:8px}
  .qi-surface .qiref-examples button{padding-inline:9px;column-gap:6px;font-size:13px}
  .qi-surface .qi-coverage{font-size:13px}
+ .qi-surface .qiref-examples .qi-q{column-gap:2px;font-size:12px}
  .qi-surface .qi-stat,.qi-surface .qi-yearly{column-gap:.6em}
 }
 @container(max-width:1020px){
  .qi-surface .qi-panel{--inner:22px}
  .qi-surface .qi-coverage .qi-stat svg{display:none}
  .qi-surface .qi-stat{grid-template-columns:auto}
- .qi-surface .qi-story{background-size:43% auto;background-position:right top}
  .qi-surface .qi-story h2{font-size:clamp(25px,3cqw,32px)}
 }
 @container(max-width:960px){
+ /* In two narrow columns the arm fits beside the heading, above the library link. */
+ .qi-surface .qi-arm{width:42%;height:64%}
  .qi-surface .qiref-examples{grid-template-columns:minmax(0,1fr)}
  .qi-surface .qiref-examples button{font-size:14px;grid-template-columns:auto 1fr auto;gap:10px;padding:9px 10px;border-radius:12px}
- .qi-surface .qiref-examples .qi-q{grid-row:1;grid-column:2}
+ .qi-surface .qiref-examples .qi-q{grid-row:1;grid-column:2;font-size:14px}
  .qi-surface .qiref-examples small{display:none}
  .qi-surface .qi-cats .qi-between>span{display:none}
  .qi-surface .qiref-projs button{max-width:100%;overflow-wrap:anywhere}
 }
 @container(max-width:690px){
- .qi-surface .qi-story{background-size:30% 100%;background-position:right center}
+ .qi-surface .qi-arm{width:min(35%,100% - 204px);height:112%;top:-6%}
+ .qi-surface .qi-overview{padding:10px 12px 12px;border-radius:16px}
+ .qi-surface .qi-story button{font-size:12px}
+ .qi-surface .qi-ready .qi-rail{width:100%;justify-content:space-around}
  .qi-surface .qi-story h2{font-size:clamp(20px,5.7cqw,30px)}
  .qi-surface .qi-overview :is(.qi-projects,.qi-cats){padding:0}
  .qi-surface .qi-overview .qi-between{gap:4px;justify-content:center}
@@ -684,8 +854,6 @@ html[data-theme="light"] .qi-copy .st-quote{color:#214e9b;background:#edf4ff;bor
  .qi-surface .qi-mini{gap:2px;height:1.55em}
  .qi-surface .qi-mini span{width:4px}
  .qi-surface .qiref-conditions{font-size:12px}
- .qi-surface .qi-asktips .qi-tip :is(span,svg){display:none}
- .qi-surface .qi-asktips .qi-tip strong{border:0;padding-right:0}
  .qi-surface .qi-asktips .qi-link{font-size:12px}
  .qi-surface .qi-suggest .qiref-examples{gap:6px;margin-top:9px}
  .qi-surface .qi-suggest .qiref-examples button{padding-block:6px}
@@ -700,113 +868,165 @@ html[data-theme="light"] .qi-copy .st-quote{color:#214e9b;background:#edf4ff;bor
  .qi-surface .qi-yearly svg,.qi-surface .qi-split,.qi-surface .qi-years tr>:last-child{display:none}
  .qi-surface .qi-coverage{font-size:11px}
  .qi-surface .qi-panel{--inner:10px}
- .qi-surface .qi-story{background:none}
 }
 
-/* The hands overlap the input border while the head moves independently. */
+/* The chassis sits on the top rail. Its optics can turn without moving the
+   field or enlarging the hit area into the text editor. */
 .qi-surface .qi-perch{
- --bot-size:clamp(52px,5cqw,70px);
+ --bot-size:clamp(58px,12cqw - 68px,98px);
  display:flex;align-items:center;justify-content:flex-end;gap:10px;
- height:calc(var(--bot-size) * .81);padding-right:clamp(12px,2cqw,30px);
+ height:calc(clamp(48px,4.7cqw,62px) * .81);padding-right:clamp(8px,5cqw - 45px,24px);
  position:relative;pointer-events:none;
 }
-.qi-surface .qi-ready .qi-perch{--bot-size:46px}
+.qi-surface .qi-app:not(.qi-ready) .qi-perch{margin-top:-6px}
+.qi-surface .qi-ready .qi-perch{--bot-size:54px;height:45px;margin-bottom:-1em}
+.qi-surface .qi-ready .qi-bot{scroll-margin-bottom:80px}
 .qi-surface .qi-bot{
- width:var(--bot-size);height:var(--bot-size);align-self:flex-start;flex:none;
- border-radius:50%;pointer-events:auto;
- filter:drop-shadow(0 5px 7px #0a0620a6) drop-shadow(0 0 9px #7b7cff2b);
+ width:var(--bot-size);aspect-ratio:104/86;align-self:flex-end;flex:none;
+ position:relative;pointer-events:auto;border-radius:40% 40% 6px 6px;
+ filter:drop-shadow(0 3px 4px #090a1e8a) drop-shadow(0 0 10px #58a4ff26);
 }
-.qi-surface .qi-bot svg{width:100%;height:100%;pointer-events:none}
-.qi-surface .qi-headpiece{transform-origin:32px 47px;transform:rotate(-5deg)}
+.qi-surface .qi-bot :is(canvas,img){
+ display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;
+}
+/* The extra transparent area lets the scanner reach the input rail. */
+.qi-surface .qi-bot canvas{left:-75%;width:175%}
+.qi-surface .qi-bot::after{
+ content:"";position:absolute;inset:auto 0 0;height:7%;pointer-events:none;
+ background:linear-gradient(transparent,#0a112577);
+ mask:linear-gradient(90deg,transparent 3%,black 13% 87%,transparent 97%);
+}
 .qi-surface .qi-bubble{
- --edge:#dcdfff;--accent:#6651cf;--glow:#9385ff40;
- position:relative;display:flex;align-items:center;gap:7px;
- padding:6px 14px 6px 12px;border-radius:13px 13px 5px 13px;
- color:#282057;background:linear-gradient(108deg,#fbfaff,var(--edge) 88%);
- box-shadow:inset 0 1px 0 #ffffffed,inset 0 -1px 1px #5144ac20,inset 0 0 0 1px #a9aef04d;
- filter:drop-shadow(0 3px 5px #0e0a2938) drop-shadow(0 0 8px var(--glow));
+ --accent:#7cddff;--edge:#87cfff47;
+ position:relative;display:flex;align-items:center;gap:8px;
+ padding:5px 11px;border-radius:7px;border:1px solid var(--edge);
+ color:#d1e6ff;background:linear-gradient(112deg,#213955b0,#23335180);
+ box-shadow:inset 0 1px 0 #d2f5ff0c;
  font-size:clamp(13px,1cqw,15px);font-weight:500;line-height:1.45;
- transform-origin:right 65%;
 }
-.qi-surface .qi-bubble.qi-greeting{
- --edge:#bcf5fa;--accent:#077d99;--glow:#6bdff948;color:#153e59;
-}
+.qi-surface .qi-bubble.qi-greeting{--edge:#71dfff7d;color:#e6fbff}
 .qi-surface .qi-bubble::before{
- content:"";flex:none;width:16px;height:16px;background:var(--accent);
- mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 3Q7 8 12 9Q7 10 6 15Q5 10 0 9Q5 8 6 3M12.5 0Q13 3 16 3.5Q13 4 12.5 7Q12 4 9 3.5Q12 3 12.5 0'/%3E%3C/svg%3E") center/contain no-repeat;
+ content:"";flex:none;width:5px;height:5px;border-radius:50%;
+ background:var(--accent);box-shadow:0 0 7px var(--accent);
 }
 .qi-surface .qi-bubble::after{
- content:"";position:absolute;right:-6px;bottom:5px;width:13px;height:11px;
- background:var(--edge);clip-path:path("M0 0H6Q7 6 13 9Q6 11 0 9Z");
+ content:"";position:absolute;left:100%;top:50%;width:12px;height:1px;
+ background:linear-gradient(90deg,var(--edge),var(--accent));
 }
-@container(max-width:360px){
- .qi-surface .qi-bubble{font-size:12px;gap:4px;padding:5px 9px}
- .qi-surface .qi-bubble::before{width:13px;height:13px}
+@container(max-width:1220px){
+ .qi-surface .qi-perch .qi-tip{gap:4px}
 }
-@container(max-width:320px){
+@container (min-width:341px) and (max-width:690px){
+ .qi-surface .qi-app:not(.qi-ready) .qi-perch{margin-top:4px;--bot-size:62px}
+}
+@container(max-width:410px){
+ .qi-surface .qi-bubble{font-size:12px;gap:5px;padding:5px 8px}
+ .qi-surface .qi-bubble::after{width:7px}
+ .qi-surface .qi-perch{gap:6px;padding-right:6px}
+}
+@container(max-width:340px){
+ .qi-surface .qi-bubble{padding-inline:5px}
  .qi-surface .qi-bubble::before{display:none}
- .qi-surface .qi-perch{padding-right:6px}
+ .qi-surface .qi-perch{padding-right:2px}
 }
-.qi-surface .qi-beacon{filter:drop-shadow(0 0 3px #62faffb3)}
-.qi-surface .qi-generating .qi-beacon{fill:#fff;filter:drop-shadow(0 0 4px #62faff)}
 @media(prefers-reduced-motion:no-preference){
- .qi-surface .qi-headpiece{animation:qi-peek 4s ease-in-out infinite}
- .qi-surface .qi-eyes{transform-origin:31px 31px;animation:qi-blink 4.6s infinite}
- .qi-surface .qi-bot:is(:hover,:focus-visible) .qi-hand{transform-origin:50px 55px;animation:qi-wave .45s ease-in-out 3}
- .qi-surface .qi-generating .qi-beacon{animation:qi-pulse 1.2s ease-in-out infinite}
- .qi-surface .qi-bubble{animation:qi-pop .36s ease-out both,qi-fade .35s 5.65s ease-in forwards}
- .qi-surface .qi-bubble.qi-greeting{animation:qi-pop .28s ease-out both}
- .qi-surface .qi-bubble.qi-greeting::before{animation:qi-twinkle .65s ease-out}
+ .qi-surface .qi-bubble{animation:qi-pop .32s ease-out both,qi-fade .35s 5.65s ease-in forwards}
+ .qi-surface .qi-bubble.qi-greeting{animation:qi-pop .22s ease-out both}
 }
-@keyframes qi-pop{
- from{opacity:0;transform:translate(4px,2px) scale(.87)}
- 65%{opacity:1;transform:scale(1.025)}
- to{opacity:1;transform:none}
-}
+@keyframes qi-pop{from{opacity:0;transform:translateX(6px)}to{opacity:1;transform:none}}
 @keyframes qi-fade{to{opacity:0;transform:translateY(-3px)}}
-@keyframes qi-twinkle{50%{transform:rotate(18deg) scale(1.18)}}
-@keyframes qi-peek{50%{transform:translateY(2px) rotate(3deg)}}
-@keyframes qi-blink{0%,46%,51%,100%{transform:scaleY(1)}48.5%{transform:scaleY(.08)}}
-@keyframes qi-wave{50%{transform:translate(3px,-6px) rotate(35deg)}}
-@keyframes qi-pulse{50%{opacity:.35}}
 
-.qi-surface .qi-directory-title{margin:1.25em 0 .35em}
-.qi-surface .qi-match{display:inline-block;margin-left:.7em;padding:1px 7px;border-radius:5px;font-size:max(12px,.82em);line-height:1.6;white-space:nowrap;background:var(--hot);color:var(--lit)}
+.qi-surface .qi-directory-title{
+  margin:20px 0 8px;display:flex;align-items:center;gap:8px;font-size:17px;font-weight:600;
+}
+.qi-surface .qi-directory-title::before{
+  content:"";width:6px;height:1em;border-radius:1px;
+  background:linear-gradient(90deg,var(--violet-2) 50%,transparent 50% 72%,var(--qi-aqua) 72%);
+}
+.qi-surface .qi-match{display:inline-block;margin-left:.7em;padding:2px 8px;border-radius:6px;font-size:12px;line-height:1.6;white-space:nowrap;background:var(--hot);color:var(--lit)}
 .qi-surface .qi-match.related{background:var(--rule);color:var(--soft)}
-.qi-surface .qi-contact-preview{margin-left:.8em;font-size:.9em;font-weight:400;color:var(--soft)}
+.qi-surface .qi-contact-preview{min-width:0;font-size:13px;font-weight:400;color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qi-surface .qi-contact[open] .qi-contact-preview{display:none}
-.qi-surface .qi-contact{border:1px solid #91a3de59;border-radius:14px;padding:12px 16px;margin-top:12px;background:#879cee0a}
-.qi-surface .qi-contact summary{cursor:pointer;font-weight:500}
-.qi-surface .qi-contact section{padding:10px 0;border-top:1px solid #91a3de40;margin-top:8px}
-.qi-surface .qi-contact small{opacity:.8}
-.qi-surface .qi-email{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0}
-.qi-surface .qi-contact button{border:1px solid #91a3de80;border-radius:9px;background:#829afa24;padding:4px 12px;font-size:.9em;color:inherit;min-height:34px}
-.qi-surface .qi-contact button:hover{background:#829afa45}
+.qi-surface .qi-contact{border:1px solid var(--qi-border);border-radius:12px;padding:0 16px;margin-top:9px;background:var(--qi-face);font-size:14px}
+.qi-surface .qi-contact[open]{padding-bottom:12px}
+.qi-surface .qi-contact summary{cursor:pointer;color:var(--qi-accent)}
+.qi-surface .qi-contact>summary{
+  display:flex;align-items:center;flex-wrap:wrap;min-height:52px;gap:6px 12px;
+  padding-block:10px;list-style:none;color:var(--ink);
+}
+.qi-surface .qi-contact>summary::-webkit-details-marker{display:none}
+.qi-surface .qi-contact>summary::before{
+  content:"";width:6px;height:6px;flex:none;border:solid var(--lit);border-width:0 1.5px 1.5px 0;
+  transform:rotate(-45deg);transition:transform var(--qi-short);
+}
+.qi-surface .qi-contact[open]>summary::before{transform:rotate(45deg)}
+.qi-surface .qi-contact>summary b{font-size:15px;font-weight:600}
+.qi-surface .qi-contact>summary .qi-match{margin:0}
+.qi-surface .qi-contact section{
+  display:grid;grid-template-columns:minmax(136px,20%) minmax(0,1fr) minmax(0,36%);
+  gap:10px 20px;padding:12px 0;border-top:var(--line);line-height:1.6;
+}
+.qi-surface .qi-contact section b{font-size:15px;font-weight:600}
+.qi-surface .qi-contact small{font-size:12px;color:var(--soft)}
+.qi-surface .qi-email{display:flex;gap:5px 10px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
+.qi-surface .qi-email>span{flex:1 0 min(168px,100%)}
+.qi-surface .qi-contact button{border:1px solid var(--qi-border);border-radius:8px;background:var(--qi-control);padding:4px 12px;font-size:13px;color:var(--lit);min-height:34px}
+.qi-surface .qi-contact button:hover{background:var(--hot)}
 .qi-surface .qi-contact input{width:100%;padding:6px}
+@container(max-width:800px){
+ .qi-surface .qi-contact{padding-inline:12px}
+ .qi-surface .qi-contact section{grid-template-columns:minmax(0,1fr);gap:8px}
+ .qi-surface .qi-contact section>div:first-child{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+ .qi-surface .qi-contact .qi-email>span{flex:1;font-size:13px}
+ .qi-surface .qi-contact .qi-email button{padding-inline:9px}
+}
 .qi-surface .qi-quote-suppliers{margin-top:.65em}
 .qi-surface .qi-quote-suppliers summary{padding:8px 0;color:var(--lit);cursor:pointer;border-top:var(--line)}
 .qi-surface .qi-quote-supplier{display:grid;grid-template-columns:minmax(0,40%) 1fr auto;gap:4px 12px;align-items:baseline;padding:9px 0;border-top:var(--line)}
 .qi-surface .qi-quote-supplier>span,.qi-surface .qi-quote-supplier small{color:var(--soft)}
 @container(max-width:690px){
- .qi-surface .qi-contact-preview{display:block;margin:.25em 0 0}
+ .qi-surface .qi-contact-preview{display:block;width:100%;padding-left:18px}
  .qi-surface .qi-quote-supplier{grid-template-columns:1fr auto}
  .qi-surface .qi-quote-supplier>span{grid-area:2 / 1 / 3 / -1}
 }
 
 /* 首页快捷搜供应商 */
-.qi-surface .qi-quick{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:6px;font-size:max(12px,.84em);color:var(--faint)}
+.qi-surface .qi-quick{
+  display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:clamp(10px,1.8dvh,20px);
+  font-size:14px;color:var(--soft)
+}
 .qi-surface .qi-quick-title{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .qi-surface .qi-quick-title svg{color:#85dbe7}
 .qi-surface .qi-quick-title strong{color:var(--ink)}
-.qi-surface .qi-quick button{padding:3px 9px;border:1px solid #a6bdf42e;background:#b2c5ff08;color:#d5def2;border-radius:8px;font-size:inherit;line-height:1.45}
+.qi-surface .qi-quick button{padding:6px 12px;border:1px solid #a6bdf42e;background:#b2c5ff08;color:#d5def2;border-radius:8px;font-size:inherit;line-height:1.45}
 .qi-surface .qi-quick button:hover{border-color:#a9b8ff75;background:var(--hot)}
+@container(max-width:1070px){
+ .qi-surface .qi-quick{gap:6px;font-size:13px}
+ .qi-surface .qi-quick button{padding-inline:8px}
+}
+@container(max-width:890px){
+ .qi-surface .qi-quick{display:grid;grid-template-columns:1fr 1.1fr 1.4fr}
+ .qi-surface .qi-quick button{min-height:38px;height:100%;justify-content:center;padding:5px 4px;text-wrap:balance}
+ .qi-surface .qi-quick-title{grid-column:1/-1;font-size:14px}
+}
 @container(max-width:690px){
- .qi-surface .qi-quick{gap:5px;margin-bottom:4px}
+ .qi-surface .qi-landing .qi-art{height:64px}
+ .qi-surface .qi-landing p{line-height:1.55}
+ .qi-surface .qi-landing p span{display:none}
+ .qi-surface .qi-perch .qi-tip{min-height:34px;font-size:13px}
+ .qi-surface .qi-perch .qi-tip strong{text-decoration:underline;text-decoration-color:var(--rule);text-underline-offset:4px}
+ .qi-surface .qi-asktips{gap:6px 9px}
+ .qi-surface .qi-asktips h3{font-size:15px}
+ .qi-surface .qi-quick{margin-top:14px}
+}
+@container(max-width:350px){
+ .qi-surface .qi-quick button{font-size:12px}
+ .qi-surface .qi-perch{gap:5px}
+ .qi-surface .qi-asktips .qi-link+.qi-link{margin-left:0}
 }
 
 /* Keep the hit areas and the layout fixed. Reflections and focus rings sit on top. */
 .qi-surface{
-  --qi-ease:cubic-bezier(.2,.78,.22,1);
   --qi-quote:#91b8ff;
   --qi-order:#be9dff;
   --qi-light:#b5caff;
@@ -848,28 +1068,21 @@ html[data-theme="light"] .qi-copy .st-quote{color:#214e9b;background:#edf4ff;bor
 .qi-surface .qi-proof .excerpt mark{box-shadow:inset 3px 0 var(--qi-receipt)}
 
 @media (prefers-reduced-motion:no-preference){
-  /* Show the stack only while the initial metadata request is pending. */
-  .qi-surface .qi-boot::before,.qi-surface .qi-boot::after{
-    content:"";pointer-events:none;position:absolute;left:50%;top:42%;margin:-19px;width:38px;height:38px;
-    border-radius:10px;border:1px solid var(--qi-light);background:linear-gradient(135deg,#aacfff88,#886aff33);
-    box-shadow:inset 1px 1px 2px #fff8,0 0 22px #808aff4d;
-    animation:qi-sheets 1.35s ease-in-out .16s infinite backwards;
-  }
-  .qi-surface .qi-boot::after{--sheet:16px;animation-delay:.26s}
   /* Each panel settles back to its normal, untransformed layout. Keep the
      scroll surface, sticky composer and proof column out of the sequence. */
-  .qi-surface .qi-app:not(.qi-ready,.qi-boot) :is(.qi-story,.qi-projects,.qi-cats,.qi-terms){
+  .qi-surface .qi-app:not(.qi-ready) :is(.qi-story,.qi-projects,.qi-cats,.qi-terms){
     transform-origin:left 45%;animation:qi-depth-turn .46s var(--depth-ease) backwards;
   }
-  .qi-surface .qi-app:not(.qi-ready,.qi-boot) .qi-projects{animation-delay:.035s}
-  .qi-surface .qi-app:not(.qi-ready,.qi-boot) .qi-cats{animation-delay:.065s}
-  .qi-surface .qi-app:not(.qi-ready,.qi-boot) .qi-terms{animation-delay:.1s}
-  .qi-surface .qi-app:not(.qi-ready,.qi-boot) :is(.qi-landing,.qi-input,.qi-coverage,.qi-quick,.qi-asktips,.qiref-examples button){
+  .qi-surface .qi-app:not(.qi-ready) .qi-projects{animation-delay:.035s}
+  .qi-surface .qi-app:not(.qi-ready) .qi-cats{animation-delay:.065s}
+  .qi-surface .qi-app:not(.qi-ready) .qi-terms{animation-delay:.1s}
+  .qi-surface .qi-app:not(.qi-ready) :is(.qi-landing,.qi-input,.qi-coverage,.qi-quick,.qi-asktips,.qiref-examples button){
     animation:qi-depth-rise .45s var(--depth-ease) var(--arrival,0s) backwards;
   }
   .qi-surface .qi-input{--arrival:35ms}
-  .qi-surface .qi-coverage{--arrival:70ms}
-  .qi-surface .qi-quick,.qi-surface .qi-asktips{--arrival:95ms}
+  .qi-surface .qi-coverage{--arrival:200ms}
+  .qi-surface .qi-quick{--arrival:165ms}
+  .qi-surface .qi-asktips{--arrival:70ms}
   .qi-surface .qiref-examples button{--arrival:110ms}
   .qi-surface .qiref-examples button:nth-child(2){--arrival:145ms}
   .qi-surface .qiref-examples button:nth-child(3){--arrival:180ms}
@@ -887,7 +1100,6 @@ html[data-theme="light"] .qi-copy .st-quote{color:#214e9b;background:#edf4ff;bor
     --turn-angle:-18deg;transform-origin:right top;animation:qi-depth-turn .36s var(--depth-ease);
   }
   .qi-surface .qi-rail button,.qi-surface .qi-agent{animation:qi-depth-row .33s var(--depth-ease) backwards}
-  .qi-surface .qi-generating .qi-agent-logo{animation:qi-thinking 1.65s ease-in-out infinite}
   .qi-surface .qi-send svg{--turn-angle:-76deg;animation:qi-depth-turn .32s var(--depth-ease)}
   .qi-surface :is(.qi-input,.qiref-examples button){
     transition:box-shadow .28s var(--qi-ease),border-color .22s,background-color .22s,transform .22s var(--qi-ease);
@@ -948,12 +1160,4 @@ html[data-theme="light"] .qi-copy .st-quote{color:#214e9b;background:#edf4ff;bor
   from{transform:perspective(440px) translateZ(-25px) rotateX(-40deg);box-shadow:inset 0 0 0 1px var(--qi-light),0 0 0 3px var(--hot)}
 }
 @keyframes qi-expand{from{transform:perspective(480px) rotateX(-65deg) scaleX(0)}}
-@keyframes qi-sheets{
-  0%,100%{opacity:0;transform:perspective(320px) rotateX(57deg) rotateZ(45deg) translateZ(-16px)}
-  45%,65%{opacity:.95;transform:perspective(320px) rotateX(57deg) rotateZ(135deg) translateZ(var(--sheet,0px))}
-}
-@keyframes qi-thinking{
-  0%,100%{transform:perspective(160px) rotateY(-18deg) rotateX(10deg)}
-  50%{transform:perspective(160px) translateZ(9px) rotateY(32deg) rotateX(-10deg);box-shadow:-3px 2px #778ce6,0 0 13px #9ec4ff66}
-}
 @keyframes qi-receive{from{transform:translateX(-90%)}to{transform:translateX(90%)}}

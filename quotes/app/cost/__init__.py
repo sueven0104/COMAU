@@ -8,7 +8,7 @@ from .presets import (
     FCA_COMPONENTS,
     get_presets_payload,
 )
-from .engine import calculate_cost, seed_bottomup_from_topdown
+from .engine import calculate_cost, seed_bottomup
 
 __all__ = [
     "V13_ROWS",
@@ -19,5 +19,5 @@ __all__ = [
     "FCA_COMPONENTS",
     "get_presets_payload",
     "calculate_cost",
-    "seed_bottomup_from_topdown",
+    "seed_bottomup",
 ]

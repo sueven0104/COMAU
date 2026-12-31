@@ -296,9 +296,13 @@ DOMESTIC_SITE_ALLOWANCE = 70.0
 
 
 def get_presets_payload() -> dict:
+    from .engineering import engineering_defaults
+    presets = deepcopy(PRESETS)
+    for preset in presets.values():
+        preset["engineering"] = engineering_defaults(preset["business"], preset["region"])
     return {
         "rows": deepcopy(V13_ROWS),
-        "presets": deepcopy(PRESETS),
+        "presets": presets,
         "bottomup_jobs": deepcopy(BOTTOMUP_JOBS),
         "fca_components": deepcopy(FCA_COMPONENTS),
         "travel_rate": OVERSEAS_TRAVEL_RATE,

@@ -21,6 +21,7 @@ include = ["app*"]
 
 [tool.setuptools.package-data]
 "app.demo" = ["frequent.txt", "forms/*.xlsx"]
+"app.cost" = ["templates/*.xlsm"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

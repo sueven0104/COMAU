@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="referrer" content="no-referrer">
+  <title>登录 · COMAU QuoteIntel 报价决策中枢</title>
+  <link rel="icon" href="/login-assets/favicon.png">
+  <script>
+    try {
+      if (localStorage.getItem('qi-theme') === 'light') document.documentElement.dataset.theme = 'light';
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="/login-assets/login.css">
+</head>
+<body>
+<div class="shell">
+  <header>
+    <div class="brand">
+      <img id="mark" src="/login-assets/logo-mark.png" alt="">
+      <img id="word" src="/login-assets/logo-word.png" alt="COMAU">
+      <strong>QUOTE<span>INTEL</span></strong>
+    </div>
+    <div class="tools">
+      <span class="mode demo">路演版 <i></i> 模拟数据</span>
+      <span class="mode live">正式版</span>
+      <button id="theme" type="button" aria-label="切换浅色主题">
+        <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        <svg class="moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
+    </div>
+  </header>
+  <main>
+    <section class="gallery" aria-label="三维模型">
+      <div class="drawing">
+        <svg class="draft" viewBox="0 0 680 540" aria-hidden="true" fill="none" stroke="currentColor" stroke-width=".8">
+          <g transform="translate(340 270)">
+            <circle r="227" opacity=".55"/>
+            <circle r="210" stroke-dasharray="1.5 5" opacity=".42"/>
+            <circle r="243" pathLength="360" stroke-dasharray=".17 .83" stroke-width="5" opacity=".5"/>
+            <circle r="240" pathLength="360" stroke-dasharray=".25 14.75" stroke-width="11"/>
+            <g class="graduation">
+              <circle r="232" pathLength="360" stroke-dasharray="22 158" stroke-width="1.8"/>
+              <circle cx="232" r="3.6" fill="currentColor"/>
+              <circle cx="-232" r="3" fill="currentColor"/>
+            </g>
+            <path d="M-340 0H340M0 -265V265M-296 138 296 -138" opacity=".55"/>
+            <path d="M-301 -6v12M301 -6v12M-5 -256h10M-5 256h10"/>
+            <g transform="rotate(-25)">
+              <ellipse rx="337" ry="106" opacity=".7"/>
+              <circle cx="337" r="2.5" fill="currentColor"/>
+              <circle cx="-337" r="2.5" fill="currentColor"/>
+            </g>
+          </g>
+        </svg>
+        <canvas id="model" aria-hidden="true"></canvas>
+        <canvas id="wire" aria-hidden="true"></canvas>
+        <div class="stage" hidden>
+          <img class="still" src="/login-assets/still.webp" alt="" draggable="false">
+          <canvas id="studio" aria-hidden="true"></canvas>
+          <div class="shots" role="group" aria-label="切换焊接视角" hidden>
+            <button type="button" data-shot="wide" aria-pressed="true">全景</button>
+            <button type="button" data-shot="arm" aria-pressed="false">机械臂</button>
+            <button type="button" data-shot="weld" aria-pressed="false">焊点</button>
+          </div>
+        </div>
+      </div>
+      <div class="caption"><b id="name">前车门</b><span id="english" lang="en">Front door</span></div>
+      <div class="steps" role="group" aria-label="切换模型">
+        <button data-index="0" type="button" aria-label="前车门" aria-pressed="true"></button>
+        <button data-index="1" type="button" aria-label="前翼子板" aria-pressed="false"></button>
+        <button data-index="2" type="button" aria-label="发动机舱盖" aria-pressed="false"></button>
+        <button data-index="3" type="button" aria-label="焊接工位" aria-pressed="false"></button>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="heading">
+      <div class="emblem" aria-hidden="true">
+        <svg viewBox="0 0 48 48" fill="none">
+          <path d="m4 30 20 11 20-11v5L24 46 4 35z" fill="#7eafff"/>
+          <path d="m4 21 20 11 20-11v5L24 37 4 26z" fill="#c5dcff"/>
+          <path d="M4 12 24 1l20 11-20 11z" fill="white"/>
+          <path d="M4 12l20 11v5L4 17z" fill="#dddfff"/>
+          <path d="M44 12 24 23v5l20-11z" fill="#a1bffe"/>
+        </svg>
+      </div>
+      <h1 id="heading">登录工作台</h1>
+      <p class="intro">QuoteIntel <i></i> 报价决策中枢</p>
+      <form method="post" action="/api/login">
+        <div class="credentials">
+          <label for="username">用户名</label>
+          <div class="field">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 21v-1.5a6 6 0 0 1 6-6h3a6 6 0 0 1 6 6V21"/></svg>
+            <input id="username" name="username" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="请输入用户名">
+          </div>
+          <label for="password">密码</label>
+          <div class="field">
+            <svg viewBox="0 0 24 24"><rect x="4" y="10.5" width="16" height="11" rx="2.8"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2.5"/></svg>
+            <input id="password" name="password" type="password" autocomplete="current-password" required placeholder="请输入密码">
+            <button id="eye" type="button" aria-label="显示密码" aria-pressed="false">
+              <svg viewBox="0 0 24 24"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.1"/><path class="slash" d="M4 4L20 20"/></svg>
+            </button>
+          </div>
+        </div>
+        <button type="submit" id="submit"><span>登录</span></button>
+        <div role="alert" id="error"></div>
+      </form>
+    </section>
+  </main>
+  <footer><span>COMAU</span><i></i>QuoteIntel <span class="rule"></span>报价决策中枢</footer>
+</div>
+<script src="/login-assets/tunnel.js"></script>
+<script src="/login-assets/login.js"></script>
+<script src="/login-assets/weld.min.js"></script>
+<script src="/login-assets/sculpture.js"></script>
+</body>
+</html>

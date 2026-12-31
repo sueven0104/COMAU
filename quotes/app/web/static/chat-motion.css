@@ -1,0 +1,57 @@
+/* Hold the real layout while the library loads. The question field and
+   supplier shortcuts stay available, even on the first visit. */
+.qi-surface .qi-boot-wait {
+  display:inline-flex;align-items:center;gap:9px;color:var(--lit);
+}
+.qi-surface .qi-ready .qi-boot-wait {display:none}
+.qi-surface .qi-boot :is(.qiref-projs,.qiref-terms) i {
+  height:clamp(30px,4dvh,36px);width:calc(16.66% - 8px);
+  border-radius:9px;background:var(--rule);opacity:.67;
+}
+.qi-surface .qi-boot .qiref-terms i {width:calc(33.33% - 8px)}
+.qi-surface .qi-boot .qiref-categories i {
+  display:grid;grid-template-columns:1.28fr 1fr 12%;align-items:center;
+  gap:12px;min-height:30px;padding-inline:8px;
+}
+.qi-surface .qi-boot .qiref-categories i::before,
+.qi-surface .qi-boot .qiref-categories i::after,
+.qi-surface .qi-boot .qiref-categories i span {
+  content:"";height:10px;border-radius:5px;background:var(--rule);
+}
+.qi-surface .qi-boot .qiref-categories i::before {width:67%}
+.qi-surface .qi-boot .qiref-categories i span {height:5px}
+.qi-surface .qi-boot .qi-q {min-height:1.55em;align-items:center}
+.qi-surface .qi-boot .qi-q::before,
+.qi-surface .qi-coverage[aria-busy] [data-count]::before {
+  content:"";display:block;width:75%;height:.66em;border-radius:5px;background:var(--rule);
+}
+.qi-surface .qi-coverage[aria-busy] [data-count] {position:relative}
+.qi-surface .qi-coverage[aria-busy] [data-count]::before {
+  position:absolute;top:25%;visibility:visible;
+}
+.qi-surface .qi-track span {transform-origin:left center}
+
+/* A pending request has its own clock, independent of the ambient switch.
+   Without motion the five strokes keep the same silhouette. */
+.qi-surface .qi-signal {
+  display:inline-flex;align-items:center;justify-content:space-between;
+  width:18px;height:18px;pointer-events:none;flex:none;color:var(--lit);
+}
+.qi-surface .qi-signal i {width:13%;height:46%;border-radius:4px;background:currentColor}
+.qi-surface .qi-signal i:nth-child(even) {height:74%}
+.qi-surface .qi-signal i:nth-child(3) {height:100%}
+.qi-surface .qi-agent-logo .qi-signal {color:var(--violet)}
+.qi-surface .qi-app:not(.qi-generating) .qi-agent-logo .qi-signal,
+.qi-surface .qi-generating .qi-agent-logo .mark {display:none}
+.qi-surface .qi-art[data-offscreen] .dial {animation-play-state:paused}
+@media screen and (prefers-reduced-motion:no-preference) {
+  .qi-surface .qi-signal i {animation:qi-beat 1.08s ease-in-out infinite}
+  .qi-surface .qi-signal i:nth-child(1) {animation-delay:-.44s}
+  .qi-surface .qi-signal i:nth-child(2) {animation-delay:-.33s}
+  .qi-surface .qi-signal i:nth-child(3) {animation-delay:-.22s}
+  .qi-surface .qi-signal i:nth-child(4) {animation-delay:-.11s}
+}
+@keyframes qi-beat {
+  0%,100% {transform:scaleY(.4);opacity:.72}
+  45% {transform:scaleY(1);opacity:1}
+}

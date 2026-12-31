@@ -2,6 +2,7 @@ import io
 import openpyxl
 import pytest
 from fastapi.testclient import TestClient
+from .http_client import signed_in_client
 from app import db
 from app.web import server
 
@@ -10,7 +11,7 @@ def _client(monkeypatch, tmp_path):
     conn = db.connect(tmp_path / "test.db")
     server._CONN = conn
     monkeypatch.setattr(server, "get_conn", lambda: conn)
-    return TestClient(server.app), conn
+    return signed_in_client(server.app), conn
 
 def _seed(conn):
     fid = conn.execute("""INSERT INTO source_files(path,content_hash,file_type,
@@ -279,9 +280,17 @@ def test_source_endpoint(monkeypatch, tmp_path):
     assert tc.get("/api/source", params={"path": "raw_data/BAIC/missing.pdf"}).status_code == 404
 
 
-def test_static_assets(monkeypatch, tmp_path):
-    tc, _ = _client(monkeypatch, tmp_path)
-    assert tc.get("/").status_code == 200
+def test_static_assets():
+    tc = TestClient(server.app)
+    for path in ("/", "/static/index.html"):
+        response = tc.get(path)
+        assert response.status_code == 200 and 'data-login="local"' in response.text
+        assert 'data-mode="live"' in response.text and 'id="view-chat"' not in response.text
+        assert 'data-demo-user="demo"' in response.text and 'data-demo-pass="QuoteIntel2026"' in response.text
+    assert tc.post("/api/login", json={}, headers={"X-QuoteIntel": "roadshow"}).status_code == 401
+    assert tc.get("/api/files").status_code == 401
+    tc = signed_in_client(server.app)
+    assert 'id="view-chat"' in tc.get("/").text
     assert tc.get("/static/assets/logo-mark.png").status_code == 200
     assert tc.get("/favicon.ico").status_code == 200
 
@@ -317,7 +326,7 @@ def test_slow_inquiry_upload_keeps_other_routes_responsive(monkeypatch, tmp_path
 
     async def check():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=tc.app),
-                                     base_url="http://test") as client:
+                                     base_url=tc.base_url, cookies=tc.cookies) as client:
             upload = asyncio.create_task(
                 client.post("/api/inquiry/upload", files={"file": ("list.xlsx", b"data")}))
             try:
@@ -515,7 +524,9 @@ def test_files_includes_sap_and_static_no_cache_and_preview_tolerance(monkeypatc
     sap_entry = next(f for f in files if f["origin"] == "sap")
     assert sap_entry["path"] == "SAP/CD6.xlsx" and sap_entry["item_count"] == 1
     for asset in ("/static/app.css", "/static/app.js", "/static/chat.js", "/static/theme-light.css",
-                  "/static/depth.css", "/static/depth.js"):
+                  "/static/depth.css", "/static/depth.js", "/static/chat-motion.css",
+                  "/static/insights.css", "/static/insights.js", "/static/price-chart.css",
+                  "/static/price-chart.js", "/static/match-chart.css", "/static/match-chart.js"):
         r = tc.get(asset)
         assert r.status_code == 200 and r.headers.get("cache-control") == "no-cache"
     excerpt = excel_excerpt(sap_file, {"origin": "sap", "source_location": "PO PO1/10 行2", "unit_price": 100.0})

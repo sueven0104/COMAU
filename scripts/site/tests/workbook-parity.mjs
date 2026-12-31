@@ -35,7 +35,7 @@ from app import masking
 masking.set_enabled(False)
 masking._new_coefficient = lambda: 0.86
 from workbooks import handle, INPUT, OUTPUT
-from workbook_checks import check_clean, check_prices, edit, snapshot
+from workbook_checks import change_locked_column, check_clean, check_prices, edit, snapshot
 handle
 `);
 const output = '/tmp/output.xlsx';
@@ -91,6 +91,15 @@ for (const {label, data, payload, sample, calls, upload, exports} of cases) {
         assert.throws(() => action('refill', {batch_id,filename:'设备表_核价草稿.xlsx'}),
           error => error.message.includes(expected.invalid));
         assert(!py.FS.analyzePath(output).exists);
+        for (const [column, reason] of Object.entries(expected.locked)) {
+          py.globals.set('column',column);
+          py.runPython('INPUT.write_bytes(change_locked_column(draft, column))');
+          for (const args of [{batch_id}, {}]) {
+            assert.throws(() => action('refill', {...args,filename:'设备表_核价草稿.xlsx'}),
+              error => error.message.includes(reason));
+            assert(!py.FS.analyzePath(output).exists);
+          }
+        }
         py.runPython('INPUT.write_bytes(edit(draft))');
       }
       books++;

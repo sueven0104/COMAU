@@ -137,6 +137,10 @@ window.roadshow=(()=>{
       bundle=index.bundle;
       if(!files.size)for(const f of index.files.files)files.set(f.path,'/data/sources/'+f.path.split('/').map(encodeURIComponent).join('/'));
       if(['/api/meta','/api/files','/api/environment'].includes(route))return json(index[route.slice(5)]);
+      if(route.startsWith('/api/cost/')){
+        const {costApi}=await import('./cost-hub-api.js');
+        return await costApi({route,params,body,method:options.method,workbook,current,masked,bundle});
+      }
       if(route.startsWith('/api/demo/plans')||route.endsWith('/plans'))return json(await planApi(route,body,options.method));
       if(route==='/api/inquiry/upload')return json(await upload(body.get('file')));
       if(route.startsWith('/api/demo/'))return fetch(path(route));

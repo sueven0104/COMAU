@@ -9,7 +9,8 @@
     "test:home": "node tests/home-parity.mjs",
     "test:browser": "node tests/browser.mjs",
     "test:workbooks": "node tests/workbook-parity.mjs",
-    "test:browser-workbooks": "node tests/browser-workbooks.mjs"
+    "test:browser-workbooks": "node tests/browser-workbooks.mjs",
+    "test:browser-cost": "node tests/browser-cost-hub.mjs"
   },
   "devDependencies": {
     "three": "0.180.0",

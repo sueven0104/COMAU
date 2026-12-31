@@ -1,7 +1,7 @@
 import json
 import openpyxl
 import pytest
-from fastapi.testclient import TestClient
+from .http_client import signed_in_client
 from app import db, masking, contacts
 from app.web import server
 
@@ -25,7 +25,7 @@ def test_directory(tmp_path, monkeypatch):
     assert conn.execute('select count(*) from supplier_contacts').fetchone()[0] == 3
     monkeypatch.setattr(server, 'get_conn', lambda: conn)
     monkeypatch.setattr(server, 'get_query_llm', lambda: pytest.fail('unexpected model call'))
-    client = TestClient(server.app)
+    client = signed_in_client(server.app)
     q = dict(question='做滚床的供应商有哪些？')
     for masked in (True, False):
         monkeypatch.setattr(masking, '_enabled', masked)
@@ -197,7 +197,7 @@ def test_supplier_search_stream_and_masked_product_labels(supplier_search, monke
     monkeypatch.setattr(server, 'get_conn', lambda: supplier_search)
     monkeypatch.setattr(server, 'get_query_llm', lambda: pytest.fail('unexpected model call'))
     supplier_search.execute("UPDATE quote_items SET product_name='内部项目 气动拉铆枪' WHERE product_name='气动拉铆枪'")
-    client = TestClient(server.app)
+    client = signed_in_client(server.app)
     query = dict(question='搜索铆接枪的供应商')
     result = client.post('/api/chat', json=query).json()
     stream = client.post('/api/chat/stream', json=query).text

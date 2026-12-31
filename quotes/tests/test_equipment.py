@@ -236,7 +236,11 @@ def test_ba_summary_deal_price_priority_and_tesla_domain_rules():
     assert res["CostBreakdown", 20].suggested_price == 108000.0 and "BA汇总" in res["CostBreakdown", 20].basis
     assert res["CostBreakdown", 21].suggested_price == 136000.0
     assert res["CostBreakdown", 24].suggested_price == res["CostBreakdown", 21].suggested_price
-    assert res["CostBreakdown", 27].suggested_price == 665.0
+    # 围栏只有米价时，each 缺少长度，禁止自动填成一米的价格。
+    assert res["CostBreakdown", 27].suggested_price is None
+    assert "长度" in res["CostBreakdown", 27].explanation
+    by_meter = tesla_ai.reviewed_matches(conn, [mk(27, "Fence", "Fences and Gates", "meter")])
+    assert by_meter["CostBreakdown", 27].suggested_price == 665.0
     assert res["CostBreakdown", 28].suggested_price == 1313.0
     assert res["CostBreakdown", 29].suggested_price == 6674.4 and "Both Hands Button" in res["CostBreakdown", 29].basis
 

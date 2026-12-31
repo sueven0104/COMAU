@@ -17,6 +17,17 @@ function createQuoteChat({
     response = get('.qiref-response');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const motion = () => !reducedMotion.matches;
+  const ambient = () => motion() && !document.hidden && document.documentElement.dataset.ambient !== 'off';
+  // Only data-dependent controls wait for metadata. The composer stays usable.
+  const signal = '<span class="qi-signal" aria-hidden="true">' + '<i></i>'.repeat(5) + '</span>';
+  const pending = root.querySelectorAll('.qi-overview, .qi-coverage, .qiref-examples');
+  pending.forEach(el => el.inert = true);
+  // choices() replaces the placeholders in place once the first request settles.
+  get('.qiref-projs').innerHTML = '<i></i>'.repeat(12);
+  get('.qiref-categories').innerHTML = '<i><span></span></i>'.repeat(5);
+  get('.qiref-terms').innerHTML = '<i></i>'.repeat(6);
+  get('.qiref-conditions').innerHTML =
+    '<span class="qi-boot-wait" role="status">' + signal + '正在读取报价知识库</span>';
   const icon = (name) =>
     '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="/static/assets/chat-icons.svg#' +
     name +
@@ -30,7 +41,7 @@ function createQuoteChat({
   let meta = {},
     scope = {},
     history = [];
-  const ease = 'cubic-bezier(.2,.78,.22,1)';
+  const ease = 'cubic-bezier(.16,1,.3,1)';
   // Cancel only our entrance effect, leaving the element's hover and focus transitions intact.
   const effects = new WeakMap();
   function play(node, frames, duration, delay = 0) {
@@ -48,7 +59,7 @@ function createQuoteChat({
     ], duration, delay);
   }
   reducedMotion.addEventListener('change', () => {
-    if (!motion()) root.getAnimations({ subtree: true }).forEach(a => {
+    if (!motion() && root.getAnimations) root.getAnimations({ subtree: true }).forEach(a => {
       if (effects.get(a.effect?.target) === a) a.cancel();
     });
   });
@@ -146,22 +157,18 @@ function createQuoteChat({
   function syncRibbon() {
     cancelAnimationFrame(ribbon);
     lastFrame = 0;
-    if (!inView || document.hidden || !canvas.clientWidth || !canvas.clientHeight) return;
-    if (motion()) ribbon = requestAnimationFrame(draw);
+    if (!ambient()) pulseStart = -Infinity;
+    if (!c || !inView || document.hidden || !canvas.clientWidth || !canvas.clientHeight) return;
+    if (ambient()) ribbon = requestAnimationFrame(draw);
     else waves();
   }
-  new ResizeObserver(syncRibbon).observe(canvas);
-  new IntersectionObserver(([entry]) => {
-    inView = entry.isIntersecting;
-    syncRibbon();
-  }).observe(canvas);
-  document.addEventListener('visibilitychange', syncRibbon);
-  reducedMotion.addEventListener('change', syncRibbon);
-  window.addEventListener('qi-theme-change', () => waves());
+  if (window.ResizeObserver) new ResizeObserver(syncRibbon).observe(canvas);
+  else window.addEventListener('resize', syncRibbon);
+  window.addEventListener('qi-theme-change', syncRibbon);
 
   function flow() {
     if (!motion() || busy || current) return;
-    pulseStart = performance.now();
+    if (ambient()) pulseStart = performance.now();
     play(get('.qi-gem'), [
       { transform: 'none' },
       { transform: 'perspective(360px) translateZ(-14px) rotateY(-30deg) rotateX(12deg)', offset: .26 },
@@ -177,6 +184,7 @@ function createQuoteChat({
   let lightFrame = 0;
   get('.qi-panel').addEventListener('pointermove', e => {
     if (!finePointer.matches || !motion() || e.pointerType === 'touch' || lightFrame) return;
+    assistant?.lookAt(e.clientX, e.clientY);
     const face = e.target.closest('.qiref-examples button, .qi-input');
     if (!face) return;
     lightFrame = requestAnimationFrame(() => {
@@ -194,14 +202,13 @@ function createQuoteChat({
 
   const bot = get('.qi-bot');
   const bubble = get('.qi-bubble');
-  const greetings = ['嗨，很高兴见到你！', '你好呀，今天也加油！', '嘿，我在这儿呢～', '辛苦啦，喝口水吧！'];
+  const assistant = window.createQuoteAssistant?.(bot);
   const tips = [
-    '今天想查什么设备呀？',
-    '给我物料号，帮你查价～',
-    '要比比各家的报价吗？',
+    '输入物料号，查询报价',
+    '可按供应商对比报价',
     '试试问「七轴最近成交价」',
-    '选个项目，查得更准哦！',
-    '点点我，看看怎么提问。',
+    '选择项目，缩小查询范围',
+    '点击查看提问指南',
   ];
   let tipTimer, botVisible = false;
   function say(lines) {
@@ -216,24 +223,80 @@ function createQuoteChat({
       tipTimer = setTimeout(showTip, 8000 + Math.random() * 8000);
     }, 6000);
   }
+  function syncAssistant() {
+    assistant?.update({
+      running: !bot.hasAttribute('data-still'),
+      greeting: bubble.classList.contains('qi-greeting'),
+      typing: input.matches(':focus'),
+      busy,
+    });
+  }
   function syncTips() {
     clearTimeout(tipTimer);
-    const greeting = botVisible && !document.hidden && bot.matches(':hover');
+    bot.toggleAttribute('data-still', !botVisible || !ambient());
+    const greeting = botVisible && !document.hidden && bot.matches(':hover, :focus-visible');
     bubble.classList.toggle('qi-greeting', greeting);
-    if (greeting) return say(greetings);
+    syncAssistant();
+    if (greeting) {
+      bubble.textContent = '点击查看提问指南';
+      bubble.hidden = false;
+      return;
+    }
     bubble.hidden = true;
-    if (botVisible && !document.hidden && !current && !input.value &&
+    if (botVisible && ambient() && !current && !input.value &&
         !input.matches(':focus') && !app.classList.contains('qi-boot')) {
       tipTimer = setTimeout(showTip, 900);
     }
   }
-  new IntersectionObserver(([entry]) => {
-    botVisible = entry.isIntersecting;
+  // Keep the still in place while the transparent welding loop loads. Only
+  // request the larger asset once the overview is visible and motion is on.
+  const arm = get('.qi-arm');
+  const [armStill, armLoop] = arm.children;
+  let armVisible = false;
+  function syncArm() {
+    const active = armVisible && ambient();
+    if (active && !armLoop.src) armLoop.src = armLoop.dataset.src;
+    armLoop.hidden = !active || !armLoop.complete || !armLoop.naturalWidth;
+    armStill.hidden = !armLoop.hidden;
+  }
+  armLoop.addEventListener('load', syncArm);
+  function syncAmbient() {
+    syncArm();
+    syncRibbon();
     syncTips();
-  }).observe(bot);
+  }
+  if (window.IntersectionObserver) {
+    const visibility = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.target === bot) {
+          botVisible = entry.isIntersecting;
+          syncTips();
+        } else if (entry.target === arm) {
+          armVisible = entry.isIntersecting;
+          syncArm();
+        } else {
+          inView = entry.isIntersecting;
+          canvas.parentElement.toggleAttribute('data-offscreen', !inView);
+          syncRibbon();
+        }
+      }
+    });
+    visibility.observe(canvas);
+    visibility.observe(bot);
+    visibility.observe(arm);
+  } else {
+    inView = botVisible = armVisible = true;
+    syncAmbient();
+  }
+  new MutationObserver(syncAmbient).observe(document.documentElement, {
+    attributeFilter: ['data-ambient'],
+  });
+  reducedMotion.addEventListener('change', syncAmbient);
+  document.addEventListener('visibilitychange', syncAmbient);
   bot.addEventListener('mouseenter', syncTips);
   bot.addEventListener('mouseleave', syncTips);
-  document.addEventListener('visibilitychange', syncTips);
+  bot.addEventListener('focus', syncTips);
+  bot.addEventListener('blur', syncTips);
   input.addEventListener('focus', syncTips);
   input.addEventListener('blur', syncTips);
 
@@ -252,8 +315,8 @@ function createQuoteChat({
   const label = (c) => meta.category_labels?.[c] ?? (Object.hasOwn(names, c) ? names[c] : c?.match(/^.+?\s+([一-龥].*)$/)?.[1] || c);
   const english = (c) => (c.endsWith(' ' + label(c)) ? c.slice(0, -label(c).length).trim() : c);
   const place = (s) => [s.project, label(s.category)].filter(Boolean).join(' ');
-  const integerPrice = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 });
-  const displayPrice = (value) => value == null ? '—' : integerPrice.format(value);
+  const priceFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 6 });
+  const displayPrice = (value) => value == null ? '—' : priceFormat.format(value);
   const money = (n) => (n == null ? '—' : Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 6 }));
   const button = (attr, txt) => '<button ' + attr + '>' + txt + '</button>';
   const projects = () => [...new Set((meta.projects || []).filter((p) => p && p !== '_root'))];
@@ -280,6 +343,7 @@ function createQuoteChat({
 
   // Coverage counts are raw rows in the chosen scope, before a question is evaluated.
   const coverageButton = get('.qi-coverage');
+  const updateSkyline = QuoteCharts.skyline(get('.qi-category-plot'), get('.qiref-categories'));
   let coverage, coverageRequest;
   // Present only the new, verified value. Animate changed places from the units
   // column outward, keeping the accessible text and clipboard free of old digits.
@@ -295,11 +359,11 @@ function createQuoteChat({
       const digit = document.createElement('span');
       digit.className = 'qi-digit';
       digit.textContent = ch;
-      const angle = before > value ? 78 : -78;
+      const angle = before > value ? 52 : -52;
       const animation = play(digit, [
         { opacity: .18, transform: `perspective(140px) translateZ(-9px) rotateX(${angle}deg)` },
         { opacity: 1, transform: 'none' },
-      ], 350, Math.min(110, (place - 1) * 26));
+      ], 310, Math.min(110, (place - 1) * 22));
       if (!lastDigit) {
         lastDigit = digit;
         lastAnimation = animation;
@@ -313,6 +377,18 @@ function createQuoteChat({
     lastAnimation.onfinish = lastAnimation.oncancel = () => {
       if (lastDigit.parentNode === el) el.textContent = text;
     };
+  }
+  // Grow from the previous share. Shrink using the actual dimension so a
+  // one-pixel minimum or a rounded corner is never magnified beyond the track.
+  function growBar(bar, previous, vertical, index) {
+    const axis = vertical ? 'height' : 'width';
+    const next = parseFloat(bar.style[axis]);
+    const from = parseFloat(previous) || 0;
+    if (from === next) return;
+    const frames = from > next
+      ? [{ [axis]: previous }, { [axis]: bar.style[axis] }]
+      : [{ transform: `scale${vertical ? 'Y' : 'X'}(${from / next})` }, { transform: 'none' }];
+    play(bar, frames, 420, index * 22);
   }
   function drawCoverage(data) {
     coverageButton.querySelectorAll('[data-count]').forEach((el) => {
@@ -348,12 +424,7 @@ function createQuoteChat({
         column.append(bar);
         bar.style.setProperty('--share', 100 * row.quote / (total || 1) + '%');
         bar.style.height = 100 * total / peak + '%';
-        const from = heights.get(String(year)) || '0%';
-        if (from !== bar.style.height)
-          play(bar, [
-            { height: from, transform: 'perspective(140px) rotateY(-55deg)' },
-            { height: bar.style.height, transform: 'none' },
-          ], 440, (year - recent[0].year) * 24);
+        growBar(bar, heights.get(String(year)), true, year - recent[0].year);
       }
     }
   }
@@ -368,14 +439,14 @@ function createQuoteChat({
     coverageButton.disabled = true;
     coverageButton.removeAttribute('title');
     const heading = get('.qi-yearly span');
-    heading.textContent = '年度分布';
+    heading.textContent = '正在统计';
     const overview = params.size ? null : { ...meta.counts, suppliers: meta.suppliers?.length };
     // Preserve the previous bars as the transition origin while the control is
     // disabled. Suppress stale values and never apply an out-of-order response.
-    if (!coverage) drawCoverage(overview);
     try {
       const data = await api('/api/coverage?' + params, { signal: request.signal });
       if (request.signal.aborted) return;
+      heading.textContent = '年度分布';
       drawCoverage(data);
       coverage = data;
       coverageButton.title = (place(scope) || '全库') + ' · 查看年度记录分布';
@@ -409,18 +480,20 @@ function createQuoteChat({
     ).join('');
     modal('年度记录分布',
       '<p>' + esc(place(scope) || '全部项目与品类') + ' · 供应商 ' + money(suppliers) + ' 家</p>' +
+      (years.length ? '<div class="year-plot"></div>' : '') +
       (rows.length ?
         '<table class="qi-years"><thead><tr><th>年份</th><th>报价明细</th><th>SAP 订单行</th><th>记录量</th></tr></thead>' +
         '<tbody>' + breakdown + '</tbody><tfoot><tr><th>合计</th><td>' + money(quote) + '</td><td>' + money(sap) +
         '</td><td></td></tr></tfoot></table>' : '<p>此范围内暂无记录。</p>') +
       '<p class="qi-note">按报价日期和采购订单日期统计原始行数，含未参与比价的记录。供应商按非空名称去重。</p>');
-    get('.qi-focus-year')?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    if (years.length) QuoteCharts.years(get('.qi-dialog .year-plot'), coverage, year);
   }
   function choices(changedKey) {
     if (current) {
       input.placeholder = '输入新问题，或用上方选项继续追问';
       return;
     }
+    if (app.classList.contains('qi-boot')) return;
     if (changedKey !== 'category') {
       const all = projects();
       if (scope.project && !all.includes(scope.project)) delete scope.project;
@@ -472,11 +545,7 @@ function createQuoteChat({
       [...list.children].forEach((el, index) => {
         const old = prior.get(el.dataset.value);
         const fill = el.querySelector('.qi-track span');
-        if (old?.width !== fill.style.width)
-          play(fill, [
-            { width: old?.width || '0%', transform: 'perspective(380px) rotateX(-62deg)' },
-            { width: fill.style.width, transform: 'none' },
-          ], 480, index * 22);
+        growBar(fill, old?.width, false, index);
         if (old?.index !== index) reveal(el.firstElementChild, old ? 0 : -5,
           old ? 6 * Math.sign(old.index - index) : 0, 240, index * 12);
         presentCount(el.querySelector('strong'), old?.count, cats[index].count);
@@ -488,6 +557,7 @@ function createQuoteChat({
         )
         .join('');
     }
+    updateSkyline(changedKey === 'category' ? null : cats.slice(0, 8), scope.category);
     get('.qi-cats .qi-narrow').textContent = label(scope.category) || (cats.length ? '选择品类' : '暂无品类');
     get('[data-act="recent"]').hidden = !history.length;
     get('.qiref-conditions').innerHTML =
@@ -559,6 +629,7 @@ function createQuoteChat({
     send.innerHTML = icon(busy ? 'square' : 'arrow-up');
     send.setAttribute('aria-label', busy ? '停止生成' : '发送问题');
     app.classList.toggle('qi-generating', busy);
+    syncAssistant();
     root.querySelectorAll('.qi-rail button,.qi-last').forEach((b) => (b.disabled = busy));
   }
   function show(t) {
@@ -578,7 +649,8 @@ function createQuoteChat({
         : '') +
       '<div class="qi-question-text">' +
       esc(t.display) +
-      '</div></div><div class="qi-agent"><span class="qi-agent-logo"><span class="mark" aria-hidden="true"></span></span><b>QuoteIntel</b><div class="qi-step" role="status"></div></div></div>' +
+      '</div></div><div class="qi-agent"><span class="qi-agent-logo">' + signal +
+      '<span class="mark" aria-hidden="true"></span></span><b>QuoteIntel</b><div class="qi-step" role="status"></div></div></div>' +
       '<div class="qi-layout"><section class="qi-result"><details class="qi-selection" hidden></details><div class="qi-copy"></div><div class="qi-note"></div><div class="qi-options"></div></section></div>';
     controls();
     choices();
@@ -646,7 +718,7 @@ function createQuoteChat({
       const ref = row.querySelector('.col-src [data-src]'),
         cell = row.querySelector('.col-price');
       if (!cell) return;
-      // Match the original amount before rounding so nearby prices keep distinct sources.
+      // Match the original amount before formatting so nearby prices keep distinct sources.
       const v = cell.textContent.trim();
       const match = v.match(/^-?[\d,]+(?:\.\d+)?/);
       const amount = match && Number(match[0].replaceAll(',', ''));
@@ -666,7 +738,8 @@ function createQuoteChat({
         (amount === Number(c.unit_price) || amount === Number(Number(c.unit_price).toFixed(2))) &&
         (!c.currency || v.toUpperCase().includes(c.currency.toUpperCase()))
       )
-        cell.innerHTML = sourceButton(i, displayPrice(c.unit_price), 'price') + esc(v.slice(match[0].length));
+        cell.innerHTML = sourceButton(i, displayPrice(c.unit_price), 'price') +
+          '<span class="qi-rate-unit">' + esc(v.slice(match[0].length)) + '</span>';
     });
     if (!scanBody) {
       mark(el);
@@ -741,6 +814,24 @@ function createQuoteChat({
         '，按币种区分，剔除汇总、无效单价和预估价。报价与成交价仅在展示样本内按相同规格、单位和税别比较。');
     el.hidden = false;
   }
+  // Narrow layouts reuse the same cells, links and values with field labels.
+  function formatRecords(content, overview) {
+    const lead = content.querySelector('p:first-child');
+    if (overview && lead?.firstElementChild?.matches('strong')) lead.className = 'qi-answer-summary';
+    for (const table of content.querySelectorAll('.md-table')) {
+      if (!overview && !table.querySelector('th.col-src')) continue;
+      const headings = [...table.tHead.rows[0].cells].map(cell => cell.textContent);
+      table.classList.add('qi-record-table');
+      for (const row of table.tBodies[0].rows) {
+        for (const cell of row.cells) {
+          cell.dataset.field = headings[cell.cellIndex];
+          const body = document.createElement('div');
+          body.append(...cell.childNodes);
+          cell.append(body);
+        }
+      }
+    }
+  }
   function paint(t) {
     if (current !== t) return;
     const data = t.meta,
@@ -776,6 +867,7 @@ function createQuoteChat({
     const next = document.createElement('div');
     next.innerHTML = renderAnswer(raw.trimEnd().replace(/建议价为参考，需人工确认。$/, ''), cites);
     linkPrices(next, cites, !busy);
+    if (data && !busy) formatRecords(next, data.overview);
     const copy = get('.qi-copy');
     reconcile(copy, next);
     copy.classList.toggle('qi-writing', busy && !!raw);
@@ -830,14 +922,23 @@ function createQuoteChat({
             .join(''));
     mark(opts);
     reveal(opts);
+    if (!t.error && cites.length > 1) window.renderPriceChart?.(copy, data, esc, mark);
   }
   let anchor;
+  // Opening the desktop receipt reflows the rows above the selected price.
+  function keepRecordVisible() {
+    if (anchor?.closest('.md-table-wrap'))
+      anchor.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: 'instant'});
+  }
   function unselect() {
     selected = -1;
-    get('.qi-proof')?.remove();
+    const proof = get('.qi-proof');
+    proof?.close?.();
+    proof?.remove();
     get('.qi-layout')?.classList.remove('paired');
     mark(response);
-    anchor?.focus({ preventScroll: root.clientWidth > 690 });
+    anchor?.focus({ preventScroll: true });
+    if (proof?.matches('aside')) keepRecordVisible();
   }
   async function proof(i, target) {
     const t = current,
@@ -848,10 +949,12 @@ function createQuoteChat({
     anchor = target;
     mark(response);
     const layout = get('.qi-layout');
-    layout.classList.add('paired');
+    const compact = root.clientWidth <= 800;
+    layout.classList.toggle('paired', !compact);
     get('.qi-proof')?.remove();
-    const aside = document.createElement('aside');
+    const aside = document.createElement(compact ? 'dialog' : 'aside');
     aside.className = 'qi-proof';
+    aside.setAttribute('aria-label', '来源凭证');
     const safe = !!(t.meta.masked || masked);
     const details = [
       ['供应商', c.supplier],
@@ -868,12 +971,7 @@ function createQuoteChat({
       '来源凭证</h3>' +
       button('data-act="unselect" aria-label="关闭凭证"', icon('x')) +
       '</div>' +
-      '<div class="qi-name">' +
-      esc(safe ? '脱敏记录 ' + (i + 1) : c.source_path || '记录 ' + (i + 1)) +
-      '</div><p>' +
-      esc(c.source_location) +
-      '</p>' +
-      '<div class="excerpt"></div><div class="receipt">' +
+      '<div class="receipt">' +
       esc(displayPrice(c.unit_price) + ' ' + (c.currency || '') + (c.unit ? ' / ' + c.unit : '')) +
       '</div>' +
       details
@@ -882,12 +980,29 @@ function createQuoteChat({
           ([k, v]) => '<div class="qi-between"><span>' + k + '</span><strong>' + esc(v) + '</strong></div>',
         )
         .join('') +
+      '<div class="qi-name">' +
+      esc(safe ? '脱敏记录 ' + (i + 1) : c.source_path || '记录 ' + (i + 1)) +
+      '</div><p>' +
+      esc(c.source_location) +
+      '</p>' +
       (safe
         ? '<div class="qi-note">金额已缩放，供应商代号仅限本轮。原件已隐藏。</div>'
         : c.source_path
           ? button('data-act="file"', icon('file-text') + '打开原文件')
-          : '');
+          : '') +
+      '<div class="excerpt"></div>';
     layout.append(aside);
+    if (compact) {
+      aside.addEventListener('cancel', unselect);
+      aside.addEventListener('keydown', e => e.stopPropagation());
+      aside.addEventListener('click', e => {
+        if (e.target !== aside) return;
+        const rect = aside.getBoundingClientRect();
+        if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)
+          unselect();
+      });
+      aside.showModal();
+    } else keepRecordVisible();
     const excerpt = aside.querySelector('.excerpt');
     excerpt.textContent = safe ? '脱敏摘要' : '记录摘要';
     if (switching) reveal(aside.querySelector('.qi-name'), 0, 4, 210);
@@ -896,8 +1011,6 @@ function createQuoteChat({
       { opacity: 1, transform: 'none' },
     ], 390);
     reveal(aside.querySelector('.receipt'), 0, 5, 235, switching ? 0 : 85);
-    if (root.clientWidth <= 690)
-      aside.scrollIntoView({ block: 'center', behavior: motion() ? 'smooth' : 'instant' });
     if (safe || !c.key) return;
     try {
       const doc = await api('/api/preview/' + encodeURIComponent(c.key));
@@ -1149,12 +1262,15 @@ function createQuoteChat({
         modal(
           '选择品类 · ' + cats.length,
           '<input type="search" placeholder="搜索中文或英文品类名" aria-label="搜索品类">' +
+          '<div id="categoryPickerPlot"><div class="qi-skyline" aria-hidden="true"></div></div>' +
           '<div class="qi-category-list">' +
           cats.map(({ name, count }) => pick('category', name,
             '<span>' + categoryText(name) + '</span><strong>' + money(count) + ' 条</strong>')).join('') +
           '</div><p class="qi-note">按' + (scope.project ? '当前项目' : '全库') +
           '记录数排序，其他和商务费用列在最后。</p>',
         );
+        const plot = get('#categoryPickerPlot');
+        QuoteCharts.skyline(plot, get('.qi-category-list'))(cats.slice(0, 5), scope.category);
         break;
       }
       case 'more':
@@ -1205,8 +1321,7 @@ function createQuoteChat({
     }
   });
   document.addEventListener('keydown', (e) => {
-    if (!root.offsetWidth) return;
-    if (e.key !== 'Escape') return;
+    if (e.key !== 'Escape' || !root.offsetWidth || root.closest('[inert]')) return;
     if (dialog.open) close();
     else if (selected >= 0) unselect();
   });
@@ -1214,12 +1329,14 @@ function createQuoteChat({
     ask: (q) => ask(q, {}),
     update(data) {
       meta = data || {};
-      choices();
-      flow();
       if (app.classList.contains('qi-boot')) {
         app.classList.remove('qi-boot');
+        pending.forEach(el => el.inert = false);
+        get('.qi-boot-wait')?.remove();
         syncTips();
       }
+      choices();
+      flow();
     },
     mask(on) {
       document.querySelector('#maskLabel').hidden = !on;
@@ -1242,7 +1359,7 @@ function renderDirectory(t, get, ask, edit) {
   get('.qi-step').textContent = '供应商搜索 · 全部项目' + (data.masked ? ' · 已脱敏' : '');
   get('.qi-question-text').textContent = t.draft;
   const box = get('.qi-copy'), opts = get('.qi-result > .qi-options');
-  box.textContent = t.text || '正在查询…';
+  box.replaceChildren();
   opts.replaceChildren();
   const add = (parent, tag, text = '') => {
     const el = document.createElement(tag);
@@ -1282,6 +1399,7 @@ function renderDirectory(t, get, ask, edit) {
   }
   const page = n => ask(t.draft, t.filters, null, null,
     { mode: 'directory', directory_page: n, directory_version: data.version || '' });
+  add(box, 'p', t.text || '正在查询…').className = 'qi-directory-intro';
   if (data.choose) {
     action(opts, '看联系方式', () => page(0));
     action(opts, '查历史报价', () => edit('历史报价'));
@@ -1292,7 +1410,9 @@ function renderDirectory(t, get, ask, edit) {
     card.className = 'qi-contact';
     if (i < 6) card.style.setProperty('--contact-delay', i * 32 + 'ms');
     card.open = !i && (data.company_count === 1 || /供应商|供应厂家|供货商|代理商|总代|经销商|分销商|渠道商|贸易商|厂家|厂商|生产厂家|制造商|原厂|联系|联络|找谁买|选哪|哪几家|谁做|谁卖/.test(t.draft));
-    const summary = add(card, 'summary', (supplier.company || '公司待核对') + '　' + supplier.contacts.length + ' 条');
+    const summary = add(card, 'summary');
+    add(summary, 'b', supplier.company || '公司待核对');
+    add(summary, 'small', supplier.contacts.length + ' 条');
     matchLabel(summary, supplier.match_kind);
     const first = supplier.contacts[0];
     const preview = [first.brand, first.product].filter(Boolean).join(' · ');
@@ -1306,11 +1426,16 @@ function renderDirectory(t, get, ask, edit) {
     const mixed = supplier.contacts.some(c => c.match_kind !== supplier.match_kind);
     supplier.contacts.forEach(c => {
       const person = add(card, 'section');
-      add(person, 'b', [c.name || '未登记姓名', c.phone].filter(Boolean).join('　'));
-      if (mixed) matchLabel(person, c.match_kind);
-      add(person, 'div', [c.brand, c.product, c.agent ? '代理' : ''].filter(Boolean).join(' · '));
+      const identity = add(person, 'div');
+      add(identity, 'b', c.name || '未登记姓名');
+      if (mixed) matchLabel(identity, c.match_kind);
+      if (c.phone) add(identity, 'div', c.phone);
+      add(identity, 'small', 'DB 第 ' + c.rows.join('、') + ' 行');
+      const scope = add(person, 'div');
+      add(scope, 'div', [c.brand, c.product, c.agent ? '代理' : ''].filter(Boolean).join(' · '));
+      const mail = add(person, 'div');
       c.emails.forEach(e => {
-        const line = add(person, 'div');
+        const line = add(mail, 'div');
         line.className = 'qi-email';
         add(line, 'span', e.address);
         if (!data.masked) {
@@ -1321,13 +1446,12 @@ function renderDirectory(t, get, ask, edit) {
         }
         if (e.shared) add(line, 'small', '其他公司也登记了此邮箱');
       });
-      if (c.flags.length) add(person, 'div', c.flags.join(' · '));
+      if (c.flags.length) add(scope, 'div', c.flags.join(' · '));
       if (c.remarks) {
-        const remarks = add(person, 'details');
+        const remarks = add(scope, 'details');
         add(remarks, 'summary', '查看备注');
         add(remarks, 'div', c.remarks);
       }
-      add(person, 'small', 'DB 第 ' + c.rows.join('、') + ' 行');
     });
     if (!data.masked && unique.size > 1 && supplier.company)
       copy(card, '复制本公司 ' + unique.size + ' 个邮箱', [...unique.values()].join('; '));

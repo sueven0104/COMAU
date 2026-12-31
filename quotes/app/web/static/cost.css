@@ -1,5 +1,40 @@
-/* Four demo RFQs only */
-#resultStage:has(#costSummary:not([hidden])){scroll-margin-top:94px}
+/* 清单试算与成本中枢共用同一条报价摘要。外框承接投影，弧纹只出现在主读数一侧。 */
+.cost-strip,.ch-kpi-strip{
+  display:grid;grid-template-columns:1.35fr repeat(3,minmax(0,1fr));
+  background:var(--qi-sheet);border:1px solid var(--qi-border);border-radius:14px;
+  box-shadow:var(--qi-shadow);overflow:hidden;
+}
+.cost-strip>div,.ch-kpi-cell{
+  border-left:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;
+  padding:16px 20px;gap:4px;min-width:0;overflow-wrap:anywhere;
+}
+.cost-strip .cost-main,.ch-kpi-cell.main{
+  position:relative;isolation:isolate;border-left:0;
+  background:linear-gradient(115deg,color-mix(in srgb,var(--violet) 21%,transparent),transparent),var(--glass-2);
+}
+:is(.cost-main,.ch-kpi-cell.main)::before{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:repeating-radial-gradient(ellipse 85% 165% at 120% -18%,var(--qi-accent),transparent 1px 9px);
+  mask-image:linear-gradient(110deg,transparent 45%,black);opacity:.18;
+}
+:is(.cost-strip,.ch-kpi-strip) :is(span,small){font-size:12px;color:var(--dim)}
+:is(.cost-strip,.ch-kpi-strip) strong{
+  font-weight:600;font-size:clamp(18px,1.75vw,26px);letter-spacing:-.025em;color:var(--text);line-height:1.25;
+}
+:is(.cost-strip,.ch-kpi-strip)>div:first-child strong{font-size:clamp(24px,2.25vw,34px);font-weight:650;color:var(--violet-3)}
+.cost-subhead h3,.ch-card-head h3{
+  display:flex;gap:8px;align-items:center;font-size:16px;font-weight:600;letter-spacing:-.01em;line-height:1.4;
+}
+:is(.cost-subhead,.ch-card-head) h3::before{
+  content:"";width:2px;height:1em;flex:none;border-radius:2px;background:var(--qi-accent);
+  box-shadow:4px 0 color-mix(in srgb,var(--qi-accent) 45%,transparent);margin-right:4px;
+}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active),print{
+  .cost-strip,.ch-kpi-strip,.cost-strip .cost-main,.ch-kpi-cell.main{background:var(--surface);box-shadow:none}
+  :is(.cost-main,.ch-kpi-cell.main)::before{content:none}
+}
+
+/* 主机厂样表的清单试算 */
 #costSummary{margin-bottom:20px;font-variant-numeric:tabular-nums;--positive:#6bebcd}
 [data-theme="light"] #costSummary{--positive:#007a63}
 .cost-head,.cost-title,.cost-actions,.cost-subhead,.cost-crew,.cost-quick,.cost-detail,.cost-rate,.cost-margin{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -9,16 +44,10 @@
 .cost-chip{padding:2px 10px;border-radius:99px;background:rgba(132,143,255,.14);color:var(--violet-3);font-size:12px}
 .cost-caption,.cost-kind,.cost-subhead span,.cost-memo,.cost-crew span,.cost-quick,.cost-fees small{color:var(--dim);font-size:12px}
 .cost-caption{margin-top:6px}
-.cost-strip{display:grid;grid-template-columns:1.28fr repeat(3,1fr);border:1px solid var(--line-2);border-radius:13px;overflow:hidden;margin:16px 0 20px;background:var(--glass-2)}
-.cost-strip>div{border-left:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;padding:13px 22px;gap:4px;min-width:0}
-.cost-strip .cost-main{border:0;background:linear-gradient(110deg,rgba(103,116,255,.24),rgba(122,153,255,.055))}
-.cost-strip span,.cost-strip small{font-size:12px;color:var(--dim)}
-.cost-strip strong{font-weight:550;font-size:clamp(18px,1.75vw,26px);letter-spacing:-.025em;color:var(--text);line-height:1.2;overflow-wrap:anywhere}
-.cost-main strong{font-size:clamp(24px,2.25vw,34px);font-weight:650;color:var(--violet-3)}
+.cost-strip{margin:16px 0 20px}
 .cost-main small.is-different,.cost-crew b{color:var(--positive);font-weight:600}
 .cost-split{display:grid;grid-template-columns:1fr 1.07fr;gap:clamp(20px,3vw,45px);align-items:start}
 .cost-chart,.cost-edit{min-width:0}
-.cost-subhead h3{font-size:17px;font-weight:600;letter-spacing:0}
 .cost-stack{height:10px;margin:15px 0 10px;display:flex;border-radius:4px;overflow:hidden;background:var(--line)}
 .cost-stack i{display:block;box-shadow:inset -2px 0 0 var(--surface),inset 0 1px rgba(255,255,255,.28),inset 0 -2px 3px rgba(15,23,42,.14)}
 .cost-stack:has(.is-linked) i:not(.is-linked){opacity:.36}
@@ -59,7 +88,7 @@
 .cost-detail{font-size:13px;padding:5px 4px;border-bottom:1px solid var(--line)}
 .cost-edit{padding:0 0 0 clamp(20px,3vw,44px);margin:0;border:0;border-left:1px solid var(--line-2)}
 .cost-hidden{position:absolute;clip:rect(0 0 0 0)}
-.cost-edit input,.cost-edit select,.cost-quick button{font:inherit;color:var(--text);border:1px solid var(--line-2);border-radius:7px;min-width:0;background:var(--surface-2);padding:6px 10px;outline-offset:2px}
+.cost-edit input,.cost-edit select,.cost-quick button{font:inherit;color:var(--text);border:1px solid var(--qi-border);border-radius:8px;min-width:0;background:var(--qi-control);padding:6px 10px;outline-offset:2px}
 .cost-edit input:focus-visible,.cost-edit select:focus-visible,.cost-quick button:focus-visible{outline:2px solid var(--violet-2)}
 .cost-edit input[type=number]{width:100%;text-align:right;height:32px;font-variant-numeric:tabular-nums;color:var(--violet-3);font-weight:600}
 .cost-edit input::-webkit-inner-spin-button{appearance:none}
@@ -87,26 +116,23 @@
 .cost-loading:before{content:"";width:14px;height:14px;flex:none;border-radius:50%;border:2px solid var(--line-2);border-top-color:var(--violet-2)}
 @media(max-width:1120px){
   .cost-job{grid-template-columns:minmax(96px,1fr) 62px 80px 92px;gap:8px}
-  .cost-strip>div{padding:12px}
+  .cost-strip>div,.ch-kpi-cell{padding:12px}
   .cost-fees>div{gap:9px}
 }
 @media(max-width:1020px){
-  #resultStage:has(#costSummary:not([hidden])){scroll-margin-top:10px}
   .cost-split{grid-template-columns:1fr}
   .cost-edit{border:0;padding:0;grid-row:1}
-  .cost-strip{grid-template-columns:1.2fr 1fr}
-  .cost-strip>div:nth-child(n+3){border-top:1px solid var(--line)}
+  .cost-strip,.ch-kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+  :is(.cost-strip,.ch-kpi-strip)>div:nth-child(n+3){border-top:1px solid var(--line)}
+  :is(.cost-strip,.ch-kpi-strip)>div:nth-child(odd){border-left:0}
 }
 @media(max-width:600px){
   #costSummary{padding:14px}
   .cost-title,.cost-margin,.cost-actions{gap:8px}
   .cost-title h2{font-size:19px}
-  .cost-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .cost-strip>div{padding:9px}
-  .cost-strip .cost-main{grid-column:1/-1}
-  .cost-strip>div:nth-child(2){display:none}
-  .cost-strip strong{font-size:16px}
-  .cost-main strong{font-size:24px}
+  .cost-strip>div,.ch-kpi-cell{padding:10px}
+  :is(.cost-strip,.ch-kpi-strip) strong{font-size:clamp(16px,4.2vw,22px)}
+  :is(.cost-strip,.ch-kpi-strip)>div:first-child strong{font-size:clamp(18px,4.5vw,24px)}
   .cost-fees>div{grid-template-columns:1fr}
   .cost-job{grid-template-columns:minmax(80px,1fr) 48px 63px 75px;gap:5px;font-size:11px}
   .cost-job input[type=number]{padding:5px}
@@ -115,6 +141,17 @@
   .cost-quick span{display:none}
   .cost-value{width:80px}
 }
+@media(max-width:480px){
+  .cost-strip,.ch-kpi-strip{grid-template-columns:minmax(0,1fr)}
+  :is(.cost-strip,.ch-kpi-strip)>div+div{
+    display:grid;grid-template-columns:1fr auto;align-items:center;
+    border-left:0;border-top:1px solid var(--line);row-gap:0;
+  }
+  :is(.cost-strip,.ch-kpi-strip) small{grid-column:1/-1}
+  :is(.cost-strip,.ch-kpi-strip)>div:first-child strong{font-size:24px}
+  .cost-crew,.cost-margin{flex-wrap:wrap}
+  .cost-job{grid-template-columns:minmax(0,1fr) 46px 56px 70px;gap:4px}
+}
 /* Expandable V13 controls */
 #costSummary{overflow:visible}
 .cost-comparison,.adv-summary,.adv-controls,.adv-presets,.adv-result,.adv-panel nav{display:flex;align-items:center;flex-wrap:wrap;gap:10px 20px}
@@ -122,7 +159,7 @@
 .cost-comparison b,.adv-summary b,.adv-result output{font-size:15px;color:var(--text);margin-left:5px}
 .cost-comparison span:last-child{font-size:12px}
 .cost-edit [readonly]{background:var(--glass);border-style:dashed;cursor:help}
-#costSummary .adv-panel{scroll-margin-top:92px;margin-top:14px;border:1px solid var(--line-2);border-radius:13px;padding:0;background:var(--glass-2)}
+#costSummary .adv-panel{margin-top:14px;border:1px solid var(--line-2);border-radius:13px;padding:0;background:var(--glass-2)}
 #costSummary .adv-panel>summary{padding:13px 17px;font-size:15px}
 .adv-panel>summary span,.adv-panel>summary b{margin-left:16px;font-size:12px;font-weight:400;color:var(--dim)}
 .adv-panel>summary b{color:var(--positive)}
@@ -132,8 +169,9 @@
 .adv-summary strong{font-size:20px;color:var(--positive);margin-left:5px}
 .adv-summary button[data-default],.adv-controls button{margin-left:auto}
 .adv-panel nav,.adv-presets{gap:6px}
-.adv-panel nav button,.adv-controls select,.adv-presets button{border:1px solid var(--line-2);background:var(--surface-2);color:var(--text);border-radius:8px;cursor:pointer;font:inherit;padding:7px 12px;max-width:100%}
-.adv-panel nav button[aria-pressed=true],.adv-panel nav button:hover,.adv-presets button:hover{color:var(--violet-3);background:rgba(133,145,255,.18);border-color:var(--violet-2)}
+.adv-panel nav button,.adv-controls select,.adv-presets button{border:1px solid var(--qi-border);background:var(--qi-control);color:var(--text);border-radius:8px;cursor:pointer;font:inherit;padding:7px 12px;max-width:100%}
+.adv-panel nav button:hover,.adv-presets button:hover{color:var(--violet-3);background:rgba(133,145,255,.18);border-color:var(--violet-2)}
+.adv-panel nav button[aria-pressed=true]{background:var(--qi-key);color:var(--qi-on-key);box-shadow:var(--qi-key-shadow);border-color:transparent}
 .adv-panel [data-error]{margin:8px 6px 0;font-size:13px;color:var(--rose)}
 .adv-controls{margin:14px 0 8px;gap:8px 14px}
 .adv-guide,.adv-controls span,.adv-foot{color:var(--dim);font-size:12px}
@@ -178,7 +216,7 @@
  .adv-body td{padding:6px 5px}
  .adv-presets{font-size:11px}
 }
-#planLibrary{margin-bottom:18px;padding:15px 20px;scroll-margin-top:95px}
+#planLibrary{margin-bottom:16px;padding:12px 18px}
 #planLibrary summary{font-weight:600;cursor:pointer;color:var(--violet-3)}
 #planLibrary summary span,#planLibrary small,#planLibrary p,.plan-save span{font-weight:400;color:var(--dim);font-size:13px}
 #planLibrary summary span{margin-left:14px}
@@ -198,9 +236,17 @@
 .plan-diff td:last-child{color:var(--violet-3)}
 .plan-save:not([hidden]){display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 16px}
 .plan-save span{margin-right:auto;overflow-wrap:anywhere}
-.plan-save input,#planLibrary select{padding:8px 12px;color:var(--text);background:var(--surface-2);border:1px solid var(--line-2);border-radius:8px;max-width:100%}
+.plan-save input,#planLibrary select{padding:8px 12px;color:var(--text);background:var(--qi-control);border:1px solid var(--qi-border);border-radius:10px;max-width:100%}
 #planLibrary select{margin-top:12px}
 .plan-save a{color:var(--violet-3);font-size:13px}
+@media (hover:hover) and (pointer:fine){
+  :is(.ch-table,.adv-body,.plan-table) tbody tr:hover td,.ch-legend-row:hover{
+    background-color:color-mix(in srgb,var(--qi-accent) 8%,transparent);
+  }
+}
+:is(.ch-table,.adv-body,.plan-table) tbody tr:focus-within td{
+  background-color:color-mix(in srgb,var(--qi-accent) 11%,transparent);
+}
 
 /* 以组件挂载、展开和表格换页为触发点。试算中的数值更新沿用上面的局部反馈。 */
 @media(prefers-reduced-motion:no-preference){

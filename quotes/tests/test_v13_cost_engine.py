@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.cost import calculate_cost, get_presets_payload, seed_bottomup_from_topdown
+from app.cost import calculate_cost, get_presets_payload, seed_bottomup
 from app.cost.parser import parse_confirmed_workbook
 from app.cost.v13_export import export_v13_xlsm, find_template_path
 
@@ -96,6 +96,7 @@ def test_topdown_100_percent_auto_rebalance_on_share_edit():
         "anchor_amount": 12_000_000,
         "anchor_rows": ["D4", "D10"],
         "anchor_breakdown": {"D4": 10_000_000, "D10": 2_000_000},
+        "anchor_status": {"D4": "complete", "D10": "complete"},
         "use_anchor_breakdown": True,
         "topdown": {"edited_share": {"key": "D4", "pct": 40.0}},
     })
@@ -132,16 +133,19 @@ def test_topdown_100_percent_auto_rebalance_on_share_edit():
 
 
 def test_bottomup_and_hybrid_fusion_divergence_alerts():
-    base = calculate_cost({"business": "biw", "region": "domestic", "anchor_amount": 10_000_000})
-    seeded = seed_bottomup_from_topdown(base["topdown"], "biw", "domestic")
-    # 将所有机器人编程工时翻倍，触发 >20% 偏差预警
+    request = {"business": "biw", "region": "domestic", "anchor_amount": 10_000_000}
+    seeded = seed_bottomup(request)
+    # 单独锁定对照组 D9，使单项偏差从 0 增至 100%，不假设两套模型的默认估价相等。
+    original = calculate_cost(request)["bottomup"]["amounts"]["D9"]
+    assert original > 0
+    request["topdown"] = {"locked_amounts": {"D9": original}}
+    before = calculate_cost(request)
+    assert not next(r for r in before["comparison"]["rows"] if r["key"] == "D9")["alert"]
     for j in seeded["jobs"]:
         if j["row"] in (14, 20):
-            j["hours"] = round(j["hours"] * 2.0, 2)
+            j.update(hours=round(j["hours"] * 2.0, 2), source="manual")
     res = calculate_cost({
-        "business": "biw",
-        "region": "domestic",
-        "anchor_amount": 10_000_000,
+        **request,
         "bottomup": seeded,
         "fusion": {
             "default_mode": "topdown",
@@ -151,7 +155,10 @@ def test_bottomup_and_hybrid_fusion_divergence_alerts():
     })
     d9_cmp = next(r for r in res["comparison"]["rows"] if r["key"] == "D9")
     assert d9_cmp["alert"] is True
-    assert d9_cmp["diff_pct"] == pytest.approx(100.0, abs=1.0)
+    assert d9_cmp["diff_pct"] == pytest.approx(100.0)
+    assert res["comparison"]["verified_jobs"] == 2
+    assert res["bottomup"]["amounts"]["D9"] == pytest.approx(original * 2)
+    assert res["topdown"]["amounts"] == before["topdown"]["amounts"]
     assert res["fused"]["amounts"]["D9"] == pytest.approx(res["bottomup"]["amounts"]["D9"], rel=1e-4)
     assert res["fused"]["amounts"]["D19"] == pytest.approx(250_000.0)
     assert res["fca"]["reconcile_diff"] == 0.0
@@ -233,10 +240,10 @@ def test_v13_xlsm_lossless_export_preserves_macros_and_fixes_bugs():
 
 
 def test_http_cost_apis_and_plans_roundtrip():
-    from fastapi.testclient import TestClient
+    from .http_client import signed_in_client
     from app.web.server import app
 
-    client = TestClient(app)
+    client = signed_in_client(app)
 
     r = client.get("/api/cost/presets")
     assert r.status_code == 200

@@ -23,7 +23,7 @@ export function bundlePython(assets){
     'workbooks.py':readFileSync('engine/workbooks.py','utf8')};
   add('/engine/spreadsheets.zip','application/zip',readFileSync('engine/spreadsheets.zip'));
   for(const file of readdirSync('engine/app',{recursive:true}).sort()){
-    if(!/^(?:query\/|ingestion\/|matching\/|export\/|demo\/)?[a-z_]+\.py$/.test(file))continue;
+    if(!/^(?:query\/|ingestion\/|matching\/|export\/|demo\/|cost\/)?[a-z_][a-z0-9_]*\.py$/.test(file))continue;
     modules['app/'+file]=readFileSync('engine/app/'+file,'utf8');
   }
   if(!modules['app/query/chat.py']||!readFileSync('public/static/python-worker.js','utf8').includes('/runtime/'+version+'/'))throw Error('Query engine and runtime mismatch');

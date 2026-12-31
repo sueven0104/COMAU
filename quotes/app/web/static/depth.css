@@ -1,6 +1,6 @@
 /* Each surface carries its own perspective. Leave scrolling containers, sticky
    headers and fixed overlays in the original coordinate system at rest. */
-:root{--depth-ease:cubic-bezier(.18,.76,.22,1)}
+:root{--depth-ease:var(--qi-ease)}
 @keyframes qi-depth-rise{
   from{opacity:.24;transform:perspective(1050px) translate3d(0,12px,-65px) rotateX(-12deg)}
   to{opacity:1;transform:perspective(1050px) translateZ(0) rotateX(0)}
@@ -15,7 +15,6 @@
 }
 
 @media (prefers-reduced-motion:no-preference){
-  .brand .brand-mark{animation:qi-depth-turn .48s var(--depth-ease);--turn-angle:64deg}
   .view.active .view-head{animation:qi-depth-rise .36s var(--depth-ease)}
   .steps .step.active i,.steps .step.done i{
     --turn-angle:68deg;animation:qi-depth-turn .4s var(--depth-ease);
@@ -32,4 +31,89 @@
   }
   .drawer.open .drawer-body>:nth-child(2){animation-delay:.14s}
   .drawer.open .drawer-body>:nth-child(n+3){animation-delay:.19s}
+}
+
+/* Decorative trajectories sit behind the workspace. Keep real data marks separate. */
+.field-lines{position:absolute;inset:0;width:100%;height:100%;stroke-width:.85;opacity:.82}
+body:not(:has(#view-chat.active)) .field-lines{mask-image:linear-gradient(transparent 90px,#0001 185px,black 345px)}
+.field-lines .tracer{stroke-width:1.8;stroke-dasharray:2 4 19 975;stroke-linecap:round}
+.dial{
+  position:absolute;width:clamp(78px,min(9cqw,12dvh),132px);aspect-ratio:1;
+  pointer-events:none;border:1px solid var(--qi-border);border-radius:50%;
+}
+.dial::before{
+  content:"";position:absolute;inset:-6%;border-radius:50%;
+  background:repeating-conic-gradient(currentColor 0 1deg,transparent 1deg 6deg);
+  mask:radial-gradient(closest-side,transparent calc(100% - 4px),black calc(100% - 4px));
+  color:var(--qi-blue);opacity:.62;
+}
+.dial::after{
+  content:"";position:absolute;top:50%;left:-3px;width:6px;height:6px;border-radius:50%;
+  background:var(--qi-aqua);box-shadow:0 0 10px var(--qi-aqua);
+}
+@media screen and (prefers-reduced-motion:no-preference){
+  .field-lines .tracer{animation:trace 12s linear infinite}
+  .field-lines .tracer:last-child{animation-duration:16s;animation-delay:-11s;animation-direction:reverse}
+  .dial{animation:spin 32s linear infinite}
+  .nav-btn.active .ui-icon{animation:mark-in var(--qi-long) var(--qi-ease)}
+  .view.active .view-head .ui-icon{animation:mark-in .64s var(--qi-ease)}
+  html[data-ambient=off] :is(.tracer,.dial,.status i),html[data-ambient=off] .veil::after{
+    animation-play-state:paused;
+  }
+  @keyframes trace{to{stroke-dashoffset:-1000}}
+  @keyframes mark-in{from{transform:scale(.8) rotate(-18deg)}65%{transform:scale(1.1) rotate(4deg)}}
+}
+@media (max-width:680px){
+  .dial{width:66px}
+  .field-lines{width:175%;left:-35%;opacity:.62}
+  .field-lines .tracer:last-child{display:none}
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+  .fchip,.sample-list span{position:relative}
+  html[data-ambient=on] :is(.btn:not(:disabled),.fchip,.sample-list span,.qiref-projs button,.dropzone)::before{
+    content:"";pointer-events:none;position:absolute;inset:0;border-radius:inherit;
+    background:radial-gradient(115px 72px at var(--light-x,50%) var(--light-y,50%),color-mix(in srgb,var(--qi-blue) 16%,transparent),transparent);
+    opacity:0;transition:opacity var(--qi-short);
+  }
+  html[data-ambient=on] :is(.btn:not(:disabled),.fchip,.sample-list span,.qiref-projs button,.dropzone):hover::before{opacity:1}
+}
+
+/* Cross-module dial. A pointer, wheel or key immediately dismisses it. */
+.module-portal{
+  position:fixed;inset:0;z-index:55;display:grid;place-items:center;pointer-events:none;overflow:hidden;
+  isolation:isolate;background:radial-gradient(ellipse closest-side,var(--qi-overlay) 20%,var(--bg) 57%,transparent 125%);
+  -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);
+  animation:portal-fade .78s ease both;
+}
+.portal-art{
+  position:absolute;width:min(92vw,68dvh,570px);color:var(--violet-2);z-index:-1;
+}
+.portal-art .outer-orbit{animation:portal-ring .8s var(--qi-ease)}
+.portal-art .inner-orbit{animation:portal-ring .8s ease-out reverse;color:var(--qi-blue)}
+.module-portal span{
+  display:grid;justify-items:center;gap:10px;font-size:clamp(18px,2vw,26px);font-weight:600;
+  animation:portal-mark .8s var(--qi-ease);
+}
+.module-portal .ui-icon{width:2em;height:2em;color:var(--qi-accent)}
+@keyframes portal-fade{0%,100%{opacity:0}24%,42%{opacity:1}}
+@keyframes portal-ring{from{transform:rotate(-52deg) scale(.77)}to{transform:rotate(16deg) scale(1.08)}}
+@keyframes portal-mark{from{transform:scale(.78)}to{transform:scale(1.08)}}
+
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active),print{
+  :root,:root[data-theme=light]{
+    --qi-sheet:var(--surface);--qi-face:var(--surface);--qi-control:var(--surface-2);
+    --qi-key:#4541c3;--qi-shadow:none;--qi-key-shadow:none;--qi-overlay:var(--surface);
+  }
+  .veil,.module-portal,.dial{display:none}
+  .pillbar,.panel,.steps,.stat-strip,.qi-overview,.qi-panel,.drawer,.qi-dialog>div{
+    -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+    background:var(--surface)!important;box-shadow:none!important;
+  }
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  :root,:root[data-theme=light]{--qi-sheet:var(--surface);--qi-face:var(--surface-2);--qi-overlay:var(--surface)}
+}
+@media (forced-colors:active){
+  .nav-btn.active,[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-2px}
+  .view-head h1 em{color:CanvasText!important}
 }

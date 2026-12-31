@@ -49,7 +49,7 @@ def dependencies(dest):
 
 
 def generate(dest):
-    import sync_cost, sync_data, sync_frontend, sync_workbooks, spreadsheets
+    import sync_cost, sync_cost_hub, sync_data, sync_frontend, sync_login, sync_workbooks, spreadsheets, site_v13
     from app import demo
     current = sha(demo.HOME / "CURRENT")
     for folder in ("template", "tests"):
@@ -60,10 +60,13 @@ def generate(dest):
         shutil.copytree(src, dest if folder == "template" else dest / "tests",
                         dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store"))
     run([sys.executable, "-B", str(ADAPTER / "sync_python.py"), str(ROOT), str(dest)], ROOT)
+    sync_login.sync(ROOT, dest)
     sync_frontend.sync(ROOT, dest / "public")
     sync_data.sync(ROOT, dest / "public")
     sync_cost.sync(ROOT, dest)
     sync_workbooks.sync(ROOT, dest / "engine")
+    sync_cost_hub.sync(ROOT, dest / "engine")
+    site_v13.sync(ROOT, dest / "engine")
     spreadsheets.bundle(dest / "engine")
     if current != sha(demo.HOME / "CURRENT"):
         raise RuntimeError("路演数据包已切换，请重新构建")
@@ -80,7 +83,7 @@ def verify(dest, browser):
     for task in ["build", "validate", "test:parity", "test:home", "test:workbooks"]:
         run(["npm", "run", task], dest)
     if browser:
-        for task in ["test:browser", "test:browser-workbooks"]:
+        for task in ["test:browser", "test:browser-workbooks", "test:browser-cost"]:
             run(["npm", "run", task], dest)
 
 

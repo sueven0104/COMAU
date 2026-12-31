@@ -5,10 +5,68 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 export const point=(...a)=>new T.Vector3(...a);
 const tau=Math.PI*2;
 const steel=(c,m=.65,r=.34)=>new T.MeshStandardMaterial({color:c,metalness:m,roughness:r});
-const paint=(color)=>new T.MeshPhysicalMaterial({color,metalness:.54,roughness:.32,clearcoat:.58,clearcoatRoughness:.22});
-const enamel=paint(0x1965cf),azure=paint(0x0c4fbb),navy=paint(0x103d85), lip=steel(0x131e33,.6,.32);
-const metal=steel(0xa4b4c8,.84,.28),edge=steel(0xe0edfb,.9,.20),iron=steel(0x39485b,.78,.29);
-const black=steel(0x0b1120,.30,.39),rubber=steel(0x101726,.18,.47),titanium=steel(0x607084,.78,.22);
+// The animated finish is layered on top of actual studio illumination, so
+// shadows, logo decals and the moving arc's reflection stay attached to the arm.
+const phaseTime={value:0},paper={value:0};
+function finish(material,coat,silver,lines){
+  const finishVector={value:new T.Vector3(coat,silver,lines)};
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.finishVector=finishVector;
+    shader.uniforms.phaseTime=phaseTime;
+    shader.uniforms.paper=paper;
+    shader.vertexShader='varying vec3 sPoint,sNormal;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>',`#include <begin_vertex>
+        sPoint=position*8.5;
+        sNormal=normal;`);
+    shader.fragmentShader=`
+      varying vec3 sPoint,sNormal;
+      uniform float phaseTime,paper;
+      uniform vec3 finishVector;
+      // Surface-space contours, filtered out below pixel resolution.
+      vec3 ruling(vec3 p,vec3 width){
+        return (1.-smoothstep(vec3(0.),width,abs(fract(p+.5)-.5)))*
+               (1.-smoothstep(.20,.55,width));
+      }
+    `+shader.fragmentShader.replace('#include <colorspace_fragment>',`#include <colorspace_fragment>
+      {
+        vec3 v=normalize(vViewPosition),n=normal,r=reflect(-v,n);
+        float rim=pow(1.-clamp(dot(n,v),0.,1.),2.4);
+        float blue=.5+.5*sin(1.33*vViewPosition.x+1.15*vViewPosition.y+.72*r.x+.32*phaseTime);
+        vec3 shadowTint=mix(vec3(.094,.085,.29),vec3(.02,.15,.42),blue);
+        vec3 enamel=mix(vec3(.49,.33,.94),vec3(.12,.58,.96),blue);
+        vec3 plating=mix(shadowTint,enamel,.15+.7*smoothstep(-.92,.92,n.y-.42*n.x));
+        float stripe=r.y-.36*r.x+.09*sin(r.z*5.+phaseTime*.34);
+        float sheen=.58*exp(-7.*pow(abs(stripe-.43),2.))+.41*exp(-350.*pow(abs(stripe-.56),2.))
+                   +.64*exp(-130.*pow(abs(stripe+.66),2.))+.4*pow(abs(r.x),12.);
+        vec3 ice=mix(vec3(.88,.86,1.),vec3(.72,.98,1.),blue);
+        plating=mix(plating,ice,clamp(sheen,0.,1.));
+        plating+=vec3(.1,.12,.22)*sin(stripe*8.+.4)*.54+rim*vec3(.32,.47,.58);
+        plating+=vec3(.18,.28,.33)*pow(.5+.5*cos(vViewPosition.y*1.8-vViewPosition.x*.72-phaseTime*.57),24.)*max(0.,n.z);
+        plating=mix(plating,vec3(.84,.92,1.),finishVector.y);
+        vec3 lit=gl_FragColor.rgb;
+        vec3 c=mix(lit,plating,finishVector.x)+.36*max(lit-.61,vec3(0.));
+        // Project onto the link's tangent axes. This keeps the grid steady
+        // during articulation without baking textures for each moving link.
+        vec3 nn=normalize(sNormal);
+        vec3 weight=(1.-nn*nn)*finishVector.z;
+        vec3 width=max(fwidth(sPoint),vec3(.0001));
+        c*=1.-.24*dot(ruling(sPoint,width),weight);
+        c+=vec3(.19,.28,.35)*dot(ruling(sPoint-.12,width),weight);
+        gl_FragColor.rgb=mix(c,c*vec3(.82,.85,.98),paper);
+      }
+    `);
+  };
+  return material;
+}
+const paint=(color,coat)=>finish(new T.MeshPhysicalMaterial({color,metalness:.54,roughness:.32,
+  clearcoat:.58,clearcoatRoughness:.22}),coat,0,.95);
+const enamel=paint(0x6055e8,.81),azure=paint(0x2386ed,.77),navy=paint(0x282478,.37);
+const lip=steel(0x161748,.6,.32);
+const metal=finish(steel(0xabbaed,.84,.28),.61,.44,.54);
+const edge=finish(steel(0xe0edfb,.9,.20),.72,.61,0);
+const iron=finish(steel(0x394678,.78,.29),.36,.02,.49);
+const titanium=finish(steel(0x796ad7,.78,.22),.59,.25,.58);
+const black=steel(0x101432,.30,.39),rubber=steel(0x151839,.18,.47);
 const brass=steel(0xf69751,.76,.32),warning=steel(0xff741a,.22,.34);
 const ice=new T.MeshBasicMaterial({color:0x82e3ff}),led=new T.MeshBasicMaterial({color:0x26b2ff});
 const geometries=new Map();
@@ -155,7 +213,9 @@ export function buildArm(root,word,mark){
     const material=new T.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,opacity:.95});
     const m=mesh(p,new T.PlaneGeometry(w,h),material,x,y,z);m.renderOrder=2;
   };
-  image(side,word,1.038,.179,1.13,.017,.294);
+  // Dark inset under the white wordmark keeps the moving sheen off the lettering.
+  box(side,lip,1.13,.017,.294,1.18,.225,.014,.006);
+  image(side,word,1.038,.179,1.13,.017,.303);
   joint(fore,0,0,.017,.38,.757,enamel);
   image(fore,mark,.107,.107,0,0,.591);
   image(upper,mark,.13,.13,0,0,.692);
@@ -217,7 +277,9 @@ export function buildArm(root,word,mark){
   const cylinder=hydraulic(base,.103,true),rod=hydraulic(base,.057,false);
   batch(foot);
   const tip=point(),piston=point(-.552,-.197,.242);
-  return {tip,update(t,focus,burst){
+  return {tip,update(t,focus,pale){
+    phaseTime.value=t;
+    paper.value=pale;
     // Circular seam on the rotor. Solve yaw in plan, then two planar axes
     // for the wrist center. Tool angle remains independent of the elbow.
     const phase=1.43+.832*Math.sin(t*.49-.75)+.144*Math.cos(t*.98);

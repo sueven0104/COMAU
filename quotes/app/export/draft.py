@@ -5,11 +5,12 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 from ..relpath import resolve_relative, to_relative
+from ..pricing import price_scope
 
 log = logging.getLogger(__name__)
 
 COLUMNS = ["行号", "产品", "规格", "品牌", "数量", "建议价", "价格区间",
-           "匹配档位", "参考依据", "差异说明", "溯源", "需人工确认", "币种"]
+           "匹配档位", "参考依据", "差异说明", "溯源", "需人工确认", "币种", "价格口径"]
 
 NEED_CONFIRM = {"弱匹配", "无匹配"}
 TRACE_COL = 11  # "溯源"列（K）
@@ -58,13 +59,14 @@ def export_draft(conn, lines, matches, out_path, data_root=None):
                 ln.product, ln.spec, ln.brand, ln.qty, price,
                 f"{interval[0]:g}~{interval[1]:g}" if interval else None,
                 m.tier, m.basis, m.explanation, "\n".join(traces),
-                "是" if hasattr(ln, "sheet") or m.tier in NEED_CONFIRM or len(m.currency_prices) > 1 else "",
-                currency])
+                "是" if hasattr(ln, "sheet") or m.tier in NEED_CONFIRM or len(m.currency_prices) > 1
+                or price is None or "复核" in m.confidence_label else "",
+                currency, f"未税 / {ln.unit or '单位未知'}" if hasattr(ln, "price_cell") else price_scope(group or m)])
             if link is not None and link.is_file():
                 cell = ws.cell(row=ws.max_row, column=TRACE_COL)
                 cell.hyperlink = link.as_uri()
                 cell.font = Font(color="0563C1", underline="single")
-    for col, width in zip("ABCDEFGHIJKLM", [6, 22, 28, 12, 8, 12, 22, 10, 40, 36, 42, 10, 13]):
+    for col, width in zip("ABCDEFGHIJKLMN", [6, 22, 28, 12, 8, 12, 22, 10, 40, 36, 42, 10, 13, 22]):
         ws.column_dimensions[col].width = width
     if lines and hasattr(lines[0], "sheet"):
         ws.column_dimensions["A"].width = 22

@@ -22,6 +22,15 @@ def edit(draft, invalid=False):
     return save(book)
 
 
+def change_locked_column(draft, header):
+    """A valid number in the wrong column must not reach the customer sheet."""
+    book = openpyxl.load_workbook(BytesIO(draft))
+    ws = book["设备表"]
+    column = next(c.column for c in ws[2] if c.value == header)
+    ws.cell(3, column).value += 1
+    return save(book)
+
+
 def snapshot(data, *, local_masked=False, site=False):
     book = openpyxl.load_workbook(BytesIO(data))
     sheets = {}
@@ -64,7 +73,7 @@ def check_prices(data, edits, missing):
 def check_clean(data):
     book = openpyxl.load_workbook(BytesIO(data))
     ws = book["设备表"]
-    assert "_QuoteIntelDraft" not in book.defined_names
+    assert not {"_QuoteIntelDraft", "_QuoteIntelSource"}.intersection(book.defined_names)
     assert not ws.conditional_formatting and ws.max_column == 8
     assert ws["F3"].value == 50123 and ws["F4"].value == 8888 and ws["F5"].value is None
     assert ws["F6"].value == 200 and ws["F7"].value is None

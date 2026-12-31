@@ -23,20 +23,9 @@
     });
     library.mask($('#maskToggle').checked);
   });
-  {
-    let spotRaf = 0;
-    window.addEventListener('pointermove', (e) => {
-      if (spotRaf || reducedMotion.matches) return;
-      spotRaf = requestAnimationFrame(() => {
-        document.documentElement.style.setProperty('--mx', e.clientX + 'px');
-        document.documentElement.style.setProperty('--my', e.clientY + 'px');
-        spotRaf = 0;
-      });
-    }, {passive: true});
-  }
   const TIERS = [
-    {name:'精确匹配', key:'exact', note:'直接引用'},
-    {name:'相似匹配', key:'similar', note:'参考中位价'},
+    {name:'精确匹配', key:'exact', note:'核对后引用'},
+    {name:'相似匹配', key:'similar', note:'同口径参考价'},
     {name:'弱匹配', key:'weak', note:'区间跨度大'},
     {name:'无匹配', key:'none', note:'需新询价'}
   ];
@@ -52,10 +41,6 @@
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (m) => (
     {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]
   ));
-  const basename = (p) => {
-    const s = String(p || '').replace(/\\/g, '/');
-    return s.split('/').filter(Boolean).pop() || '—';
-  };
   const num = (v) => (v == null || v === '' || Number.isNaN(Number(v))) ? '—' : fmtInt.format(Math.round(Number(v)));
   const tierKey = (t) => {
     const hit = TIERS.find((x) => x.name === t);
@@ -136,12 +121,18 @@
   /* ---------- 视图 ---------- */
   function switchView(view) {
     if (!['chat','inquiry','cost','data'].includes(view)) view = 'chat';
+    const changed = state.view !== view;
     state.view = view;
-    $$('.nav-btn').forEach((b) => {
+    const tabs = $$('.nav-btn');
+    const nav = $('.nav');
+    nav.style.setProperty('--tab-count', tabs.length);
+    tabs.forEach((b, i) => {
       const active = b.dataset.view === view;
       b.classList.toggle('active', active);
-      if (active) b.setAttribute('aria-current', 'page');
-      else b.removeAttribute('aria-current');
+      if (active) {
+        b.setAttribute('aria-current', 'page');
+        nav.style.setProperty('--active-tab', i);
+      } else b.removeAttribute('aria-current');
     });
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + view));
     if (location.hash !== '#' + view) history.replaceState(null, '', '#' + view);
@@ -152,7 +143,8 @@
         hub.setAvailableBatch(state.batch);
       }).catch((e) => toast('成本测算加载失败：' + (e.message || e), 'error'));
     }
-    window.scrollTo({top:0, behavior:reducedMotion.matches ? 'instant' : 'smooth'});
+    window.scrollTo({top:0, behavior:changed || reducedMotion.matches ? 'instant' : 'smooth'});
+    if (changed) window.dispatchEvent(new Event('qi-view-change'));
   }
 
   /* ---------- Markdown 轻量渲染 ---------- */
@@ -354,6 +346,8 @@
       const n = Number(s.dataset.step);
       s.classList.toggle('done', n <= doneCount);
       s.classList.toggle('active', n === activeNo);
+      if (n === activeNo) s.setAttribute('aria-current', 'step');
+      else s.removeAttribute('aria-current');
     });
   }
 
@@ -372,7 +366,10 @@
     state.file = null;
     state.confirmedDraftFile = null;
     state.batch = null;
+    costHubInstance?.setAvailableBatch(null);
     state.results = [];
+    updateMatchChart = null;
+    $('#matchChart').replaceChildren();
     state.tierFilter = '全部';
     state.resultQuery = '';
     const input = $('#fileInput');
@@ -402,17 +399,16 @@
       '<span class="fc-size">' + (file.size / 1024).toFixed(0) + ' KB</span>' +
       '<button type="button" class="chip-x" id="clearFile" aria-label="移除文件">×</button>';
     $('#uploadBtn').disabled = false;
-    if (demo) $('#uploadBtn').scrollIntoView({block:'nearest', behavior:reducedMotion.matches ? 'auto' : 'smooth'});
+    if (demo) $('#uploadBtn').scrollIntoView({block:'nearest', behavior:reducedMotion.matches ? 'instant' : 'smooth'});
   }
 
   async function loadDemoSamples() {
     const panel = $('.demo-samples');
-    $('#view-inquiry .view-head p').textContent = '路演版与正式版采用一致流程：可直接上传客户原表（从模拟库真实匹配并生成草稿、改后回填干净原表），也可使用内置模拟样例试算报价。';
+    $('#view-inquiry .view-head p').textContent = '上传客户原表或选用内置样例，从模拟库匹配建议价。';
     $('#stepper [data-step="3"] b').textContent = '草稿与回填';
     $('#stepper [data-step="3"] small').textContent = '审阅草稿或回填干净原表';
-    $('#view-inquiry aside .panel-desc').textContent = '支持直接上传客户原始设备表或普通清单（从模拟库取价与溯源），也支持上方内置样例。';
-    $('#dropzone p').textContent = '支持 .xlsx / .xlsm 客户原表，或点上方选择内置模拟样例';
-    $('.upload-actions .hint').textContent = '系统从模拟库真实匹配价格与溯源，改完草稿可回填干净原表';
+    $('#dropzone p').textContent = '可上传设备表或普通清单，单个文件不超过 20 MB';
+    $('.upload-actions .hint').textContent = '在 Excel 草稿中确认价格后，可按原格式回填。';
     try {
       const {samples, forms = []} = await api('/api/environment');
       function choice(name, idx, form) {
@@ -563,6 +559,7 @@
   async function uploadDraftAndFill(file, url, button) {
     if (!file || !button || button.disabled) return;
     if (!/\.xls[xm]$/i.test(file.name)) { toast('仅支持 .xlsx 或 .xlsm 草稿文件', 'error'); return; }
+    const batch = state.batch;
     const label = button.textContent;
     button.disabled = true;
     button.textContent = '正在回填…';
@@ -597,7 +594,9 @@
       if (added) parts.push('补填 ' + added);
       if (cleared) parts.push('清空 ' + cleared);
       markSteps(3, 3);
-      state.confirmedDraftFile = file;
+      if (batch && state.batch === batch && url === '/api/inquiry/' + batch + '/fill-from-draft') {
+        state.confirmedDraftFile = file;
+      }
       toast('已按草稿回填干净原表：共填 ' + filled + ' / ' + total + ' 行' + (parts.length ? '（' + parts.join('、') + '）' : '') + '，可前往「成本测算」带入该确认价');
     } catch (e) {
       toast(e.message || '草稿回填失败，请重试', 'error');
@@ -643,6 +642,7 @@
     }
   }
 
+  let updateMatchChart;
   function renderResults() {
     const rs = state.results;
     const total = rs.length;
@@ -652,11 +652,11 @@
 
     const filters = [{name:'全部', key:'all', count:total}, ...TIERS.map(t => ({...t, count:counts[t.name]}))];
     $('#resultStats').innerHTML = filters.map(t => {
-      const pct = total ? Math.round(t.count / total * 100) : 0;
+      const pct = matchShare(t.count, total);
       const note = state.form && !state.form.equipment && t.key === 'similar' ? '语义匹配' : t.note;
       return '<button type="button" class="stat-cell ' + t.key + '" data-tier="' + t.name +
         '"><span>' + (t.key === 'all' ? '清单行数' : t.name) + '</span><b>' + fmtInt.format(t.count) +
-        '</b><small>' + (note ? pct + '% · ' + note : '已完成全部匹配') + '</small></button>';
+        '</b><small>' + (note ? esc(pct) + ' · ' + note : '按清单行数统计') + '</small></button>';
     }).join('');
 
     const bar = $('#distBar');
@@ -702,10 +702,23 @@
     }
     const search = $('#resultSearch');
     if (search && search.value !== state.resultQuery) search.value = state.resultQuery;
+    updateMatchChart = renderMatchChart($('#matchChart'), rs, TIERS, (tier, index) => {
+      state.tierFilter = tier;
+      // A row on the complete batch map can be outside the current text search.
+      if (index != null) state.resultQuery = search.value = '';
+      syncTierFilter();
+      if (index == null) return;
+      const row = $('#resultBody [data-row="' + index + '"]');
+      if (!row) return;
+      toggleMatchDetail(row);
+      $('.row-toggle', row).focus({preventScroll:true});
+      row.scrollIntoView({block:'center'});
+    });
     syncTierFilter();
   }
 
   function syncTierFilter() {
+    updateMatchChart?.(state.tierFilter);
     for (const id of ['#resultStats', '#distBar', '#tierFilters']) {
       for (const button of $(id).children) {
         const selected = button.dataset.tier === state.tierFilter;
@@ -742,32 +755,59 @@
       setText('resultShown', '0');
       return;
     }
+    // 普通清单的凭证以分号分隔。设备表和自由文本依据保留原文。
+    const formatBasis = source => {
+      const parts = String(source || '—').split('；');
+      const records = parts.map(part => part.match(/^([^/]+)\/(.+)\/(\d{4}-\d{2}-\d{2}|\?)\/([^/]+)$/));
+      if (!records.every(Boolean)) return {summary:esc(source || '—'), full:esc(source || '—')};
+      const lines = records.map(([, project, supplier, date, status]) =>
+        '<span class="basis-record">' + esc(project + ' · ' + supplier) +
+        '<small>' + esc(date + ' · ' + status) + '</small></span>');
+      const extra = lines.length > 1 ? '<small class="basis-extra">另 ' + (lines.length - 1) + ' 条依据</small>' : '';
+      return {summary:lines[0] + extra, full:lines.join('')};
+    };
     body.innerHTML = list.map(({r, i}) => {
       const groups = r.currency_prices?.length ? r.currency_prices : [r];
-      const money = num;
-      const price = groups.map(g => g.suggested_price == null ? '—' :
-        money(g.suggested_price) + ' ' + esc(g.currency || '币种未标注')).join('<br>');
-      const range = groups.map(g => g.price_range ?
-        money(g.price_range[0]) + ' ~ ' + money(g.price_range[1]) + ' ' + esc(g.currency || '币种未标注') : '—').join('<br>');
+      const basis = formatBasis(r.basis);
+      const target = esc(r.target || r.row_index);
+      // Bind each suggestion to the range and terms of the same price group.
+      // Independent stacks of prices and ranges drift apart as labels wrap.
+      const prices = groups.map(g => {
+        const amount = g.suggested_price == null ? '待核价' : num(g.suggested_price);
+        const tax = g.tax_included === 1 ? '含税' : g.tax_included === 0 ? '未税' : '税别待核';
+        const label = g.confidence_label || r.confidence_label;
+        const scope = esc([g.currency || '币种未标注', g.unit].filter(Boolean).join(' / '));
+        const range = g.price_range ? num(g.price_range[0]) + ' ~ ' + num(g.price_range[1]) : '—';
+        const note = esc([tax, label !== amount && label].filter(Boolean).join(' · '));
+        return {
+          main:'<div class="match-offer"><span class="price"><small>' + scope + '</small><strong>' + amount +
+            '</strong></span><span class="range">' + range + '</span><small class="match-terms">' + note + '</small></div>',
+          detail:'<div class="match-range">' + scope + ' · ' + tax + '<br>' + range + '</div>'
+        };
+      });
       const k = tierKey(r.tier);
       const warn = k === 'none' ? ' none' : (k === 'weak' ? ' weak' : '');
-      const confirmText = r.tier === '精确匹配'
-        ? '可直接引用，建议复核报价日期与商务条款'
+      const confirmText = groups.length > 1
+        ? '存在多组计价口径，须按币种、单位和税别核定一组价格'
+        : r.tier === '精确匹配' && r.suggested_price != null
+        ? '请复核计价口径、报价日期与商务条款'
         : (r.tier === '无匹配' ? '无历史依据，需发起新询价并人工确认' : '该行为参考估算，报价前必须人工确认');
       return '<tr class="res-row' + warn + '" data-row="' + i + '">' +
-          '<td class="mono dim">' + esc(r.target || r.row_index) + '</td>' +
-          '<td><div class="prod">' + esc(r.product || '—') + '</div>' +
-          (r.sheet ? '<div class="form-match">' + esc([r.sheet, r.method, r.matched_name, r.ref].filter(Boolean).join(' / ')) + '</div>' : '') + '</td>' +
-          '<td><span class="tier-badge ' + k + '">' + esc(r.tier) + '</span></td>' +
-          '<td class="mono price">' + price + '</td>' +
-          '<td class="mono range">' + range + '</td>' +
-          '<td class="basis">' + esc(r.basis || '—') + '</td>' +
-          '<td><button type="button" class="row-toggle" aria-expanded="false" aria-controls="match-detail-' + i + '">详情 ＋</button></td>' +
+          '<td class="match-target"><span class="match-mobile">' + (r.target ? '回填格 ' : '行号 ') + '</span>' + target + '</td>' +
+          '<td class="match-product"><div class="prod" id="match-product-' + i + '">' + esc(r.product || '—') + '</div>' +
+          (r.sheet ? '<div class="form-match">' + esc([r.sheet, r.method, r.matched_name].filter(Boolean).join(' / ')) +
+            (r.ref ? ' / <span class="match-ref">' + esc(r.ref) + '</span>' : '') + '</div>' : '') + '</td>' +
+          '<td class="match-tier"><span class="tier-badge ' + k + '">' + esc(r.tier) + '</span></td>' +
+          '<td class="match-prices" colspan="2"><div class="match-mobile"><span>建议价</span><span>价格区间</span></div>' +
+            prices.map(p => p.main).join('') + '</td>' +
+          '<td class="basis"><span class="match-mobile">参考依据</span><div class="basis-preview">' + basis.summary + '</div></td>' +
+          '<td class="match-action"><button type="button" class="row-toggle" aria-expanded="false" aria-describedby="match-product-' + i +
+            '" aria-controls="match-detail-' + i + '">详情 ＋</button></td>' +
         '</tr>' +
         '<tr class="detail-row" id="match-detail-' + i + '" data-detail="' + i + '" hidden><td colspan="7"><div class="detail-fold"><div class="detail-panel">' +
           '<div class="detail-item"><span>匹配说明</span><b>' + esc(r.explanation || '—') + '</b></div>' +
-          '<div class="detail-item"><span>参考依据</span><b>' + esc(r.basis || '—') + '</b></div>' +
-          '<div class="detail-item"><span>价格区间（原币种）</span><b>' + range + '</b></div>' +
+          '<div class="detail-item"><span>参考依据</span><b>' + basis.full + '</b></div>' +
+          '<div class="detail-item"><span>价格区间（原币种）</span>' + prices.map(p => p.detail).join('') + '</div>' +
           '<div class="detail-item wide"><span>人工确认</span><b>' + confirmText + '</b></div>' +
         '</div></div></td></tr>';
     }).join('');
@@ -809,37 +849,59 @@
   });
 
   /* ---------- 数据管理 ---------- */
-  let displayedFiles, displayedQuery, overviewVersion = 0;
-  function renderData() {
+  const updateLibraryPlots = QuoteCharts.library($('.library-plots'), api);
+  let displayedFiles, displayedQuery, overviewVersion = 0, filePage = 0;
+  function renderData(page) {
     const wrap = $('#dataTableWrap');
     if (!wrap || state.view !== 'data') return;
     if (!displayedFiles && (!overviewVersion || $('#view-data').getAttribute('aria-busy') === 'true')) return;
+    if (state.meta) updateLibraryPlots(state.meta);
     const q = state.dataQuery.trim().toLowerCase();
     const filesChanged = displayedFiles !== state.files;
-    if (!filesChanged && displayedQuery === q) return;
+    if (page == null && !filesChanged && displayedQuery === q) return;
+    if (filesChanged || displayedQuery !== q) page = 0;
     displayedFiles = state.files;
     displayedQuery = q;
     const rows = state.files.filter((f) => !q ||
       [f.project_code, f.path, f.file_type, f.email_subject].some((v) => String(v || '').toLowerCase().includes(q)));
+    const picker = $('#filePageSize');
+    picker.hidden = state.files.length <= 10;
+    const size = Number(picker.value) || rows.length || 1;
+    const pages = Math.ceil(rows.length / size);
+    filePage = Math.max(0, Math.min(page, pages - 1));
+    $('.file-pages').hidden = pages <= 1;
+    $('#filePrev').disabled = filePage === 0;
+    $('#fileNext').disabled = filePage + 1 >= pages;
+    setText('filePage', pages ? '第 ' + (filePage + 1) + ' / ' + pages + ' 页' : '');
+    setText('fileCount', q ? rows.length + ' / ' + state.files.length : rows.length + ' 份');
     if (!rows.length) {
       wrap.innerHTML = '<div class="table-empty"><span class="mark"></span><b>' +
         (state.files.length ? '没有匹配的文件' : '知识库暂无文件') + '</b>' +
         (state.files.length ? '试试更换关键词' : '请先运行导入管道，将历史报价写入知识库') + '</div>';
       return;
     }
-      wrap.innerHTML = '<div class="table-wrap"><table class="data-table"><thead><tr>' +
-        '<th>项目</th><th>来源文件</th><th>类型</th><th>明细</th><th>邮件主题</th><th>日期</th>' +
-        '</tr></thead><tbody>' + rows.map((f) =>
-          '<tr>' +
-            '<td><span class="proj">' + esc(f.project_code || '—') + '</span></td>' +
-            '<td><div class="file-name">' + esc(basename(f.path)) + '</div><div class="file-path"><a href="/api/source?path=' +
-              encodeURIComponent(f.path) + '" target="_blank" rel="noopener" title="点击打开源文件">' + esc(f.path) + '</a></div></td>' +
-            '<td><span class="type">' + esc(String(f.file_type || '').replace('.', '').toUpperCase() || '—') + '</span></td>' +
-            '<td class="mono">' + num(f.item_count) + '</td>' +
-            '<td class="muted-cell">' + esc(f.email_subject || '—') + '</td>' +
-            '<td class="mono dim">' + esc(String(f.email_date || '').slice(0, 10) || '—') + '</td>' +
-          '</tr>'
-        ).join('') + '</tbody></table></div>';
+    // Keep columns stable while filtering. Only mail imports supply subjects or dates.
+    const visibleFiles = rows.slice(filePage * size, (filePage + 1) * size);
+    const hasSubject = state.files.some(f => f.email_subject);
+    const hasDate = state.files.some(f => f.email_date);
+    wrap.innerHTML = '<div class="table-wrap"><table class="data-table" aria-label="已入库来源文件"><thead><tr>' +
+      '<th>项目</th><th>来源文件</th><th>类型</th><th>明细行数</th>' +
+      (hasSubject ? '<th>邮件主题</th>' : '') + (hasDate ? '<th>邮件日期</th>' : '') +
+      '</tr></thead><tbody>' + visibleFiles.map(f => {
+        const path = String(f.path || '');
+        const split = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1;
+        return '<tr>' +
+          '<td><span class="proj">' + esc(f.project_code || '—') + '</span></td>' +
+          '<td class="file-path"><a class="file-name" href="/api/source?path=' +
+              encodeURIComponent(f.path) + '" target="_blank" rel="noopener" title="打开原件 · ' + esc(path) + '">' +
+              esc(path.slice(split) || path || '—') + '<span aria-hidden="true"> ↗</span></a>' +
+            (split ? '<small>' + esc(path.slice(0, split)) + '</small>' : '') + '</td>' +
+          '<td><span class="type">' + esc(String(f.file_type || '').replace('.', '').toUpperCase() || '—') + '</span></td>' +
+          '<td class="file-count">' + num(f.item_count) + '</td>' +
+          (hasSubject ? '<td class="file-subject">' + (esc(f.email_subject) || '<span>—</span>') + '</td>' : '') +
+          (hasDate ? '<td class="file-date">' + (esc(String(f.email_date || '').slice(0, 10)) || '<span>—</span>') + '</td>' : '') +
+        '</tr>';
+      }).join('') + '</tbody></table></div>';
     if (filesChanged) revealTableRows($('tbody', wrap));
   }
 
@@ -899,34 +961,51 @@
   }
 
   let helpTrigger;
+  function showGuide(view) {
+    const body = $('#helpDrawer .drawer-body');
+    const section = $('.guide [data-view="' + view + '"]', body)?.closest('.guide');
+    if (!section) return;
+    $$('.guide', body).forEach(el => el.classList.toggle('is-topic', el === section));
+    $$('.guide-index button').forEach(button => {
+      if (button.dataset.guide === view) button.setAttribute('aria-current', 'location');
+      else button.removeAttribute('aria-current');
+    });
+    body.scrollTop = section.offsetTop - body.firstElementChild.offsetTop;
+  }
+
   function openHelp() {
     helpTrigger = document.activeElement;
     $('#helpDrawer').inert = false;
     $('#helpDrawer').classList.add('open');
     $('#helpOverlay').classList.add('open');
     $('#helpDrawer').setAttribute('aria-hidden', 'false');
-    $('#helpDrawer .drawer-body').scrollTop = 0;
+    showGuide(state.view);
     $('#helpClose').focus({preventScroll:true});
     syncLock();
   }
 
   function closeHelp() {
     if ($('#helpDrawer').inert) return;
-    helpTrigger?.focus({preventScroll:true});
     $('#helpDrawer').inert = true;
     $('#helpDrawer').classList.remove('open');
     $('#helpOverlay').classList.remove('open');
     $('#helpDrawer').setAttribute('aria-hidden', 'true');
     syncLock();
+    helpTrigger?.focus({preventScroll:true});
   }
 
   function syncLock() {
     const locked = $('#helpDrawer').classList.contains('open');
     document.body.classList.toggle('lock', locked);
+    $$('.topbar, main, .foot').forEach(el => { el.inert = locked; });
   }
 
   /* ---------- 事件 ---------- */
   function installEvents() {
+    $$('.guide-index button').forEach(button => button.addEventListener('click', () => {
+      showGuide(button.dataset.guide);
+      $('.guide [data-view="' + button.dataset.guide + '"]').focus({preventScroll:true});
+    }));
     // 导航与示例指令
     document.addEventListener('click', (e) => {
       const qel = e.target.closest('[data-q]');
@@ -958,7 +1037,7 @@
     });
     $('#pickFile').addEventListener('click', (e) => { e.stopPropagation(); fileInput.click(); });
     dropzone.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+      if (e.target === dropzone && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); fileInput.click(); }
     });
     fileInput.addEventListener('change', () => {
       if (fileInput.files && fileInput.files[0]) selectFile(fileInput.files[0]);
@@ -976,7 +1055,7 @@
       if (f) selectFile(f);
     });
     $('#fileChip').addEventListener('click', (e) => {
-      if (e.target.closest('#clearFile')) { e.stopPropagation(); clearFile(); }
+      if (e.target.closest('#clearFile')) { e.stopPropagation(); clearFile(); $('#pickFile').focus({preventScroll:true}); }
     });
     $('#uploadBtn').addEventListener('click', doUpload);
     $('#resetInquiry').addEventListener('click', resetInquiry);
@@ -1043,6 +1122,18 @@
     });
 
     // 数据管理
+    function turnFilePage(offset) {
+      renderData(filePage + offset);
+      $('#dataTableWrap .file-name')?.focus({preventScroll:true});
+      $('.file-head').scrollIntoView({block:'start', behavior:'instant'});
+    }
+    $('#filePageSize').addEventListener('change', () => renderData(0));
+    $('#filePrev').addEventListener('click', () => turnFilePage(-1));
+    $('#fileNext').addEventListener('click', () => turnFilePage(1));
+    $('#findFile').addEventListener('click', () => {
+      $('#dataSearch').focus({preventScroll:true});
+      $('.file-head').scrollIntoView({block:'start', behavior:reducedMotion.matches ? 'instant' : 'smooth'});
+    });
     $('#dataSearch').addEventListener('input', (e) => {
       state.dataQuery = e.target.value;
       renderData();
@@ -1069,6 +1160,32 @@
       }
     });
 
+    // The Site handles its own sign-out and tab notifications in ai.js.
+    if (!window.roadshow) {
+      const channel = window.BroadcastChannel ? new BroadcastChannel('qi-access') : null;
+      const leave = () => {
+        document.body.replaceChildren();
+        location.replace('/');
+      };
+      if (channel) channel.onmessage = e => { if (e.data === 'logout') leave(); };
+      $('#signOut').onclick = async () => {
+        if (!confirm('确认退出登录？未保存的试算将被清空。')) return;
+        try {
+          await api('/api/logout', {method:'POST', headers:{'Content-Type':'application/json', 'X-QuoteIntel':'roadshow'}, body:'{}'});
+          channel?.postMessage('logout');
+          leave();
+        } catch { toast('退出失败，请稍后重试', 'error'); }
+      };
+      window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+      document.addEventListener('visibilitychange', async () => {
+        if (document.hidden) return;
+        try {
+          const info = await api('/api/environment', {cache:'no-store'});
+          if (!info.samples) leave();
+        } catch { /* A network interruption does not end the session. */ }
+      });
+    }
+
     // 帮助抽屉与主题切换
     const themeBtn = $('#themeToggle');
     if (themeBtn) {
@@ -1079,7 +1196,8 @@
         const box = themeBtn.getBoundingClientRect();
         document.documentElement.style.setProperty('--theme-origin',
           (box.left + box.width / 2) + 'px ' + (box.top + box.height / 2) + 'px');
-        document.startViewTransition(update);
+        // Resizing or switching again can skip a snapshot. The DOM update still runs.
+        document.startViewTransition(update).ready.catch(() => {});
       });
     }
     $('#helpBtn').addEventListener('click', openHelp);
@@ -1089,7 +1207,7 @@
     // 快捷键
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { closeHelp(); return; }
-      if ($('.qi-dialog').open) return;
+      if ($('.qi-dialog').open || !$('#helpDrawer').inert) return;
       const tag = (e.target.tagName || '').toLowerCase();
       if (['input','textarea','select'].includes(tag) || e.target.isContentEditable) return;
       if (e.key === '1') switchView('chat');

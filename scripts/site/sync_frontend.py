@@ -8,7 +8,7 @@ from pathlib import Path
 
 ADAPTER = Path(__file__).resolve().with_name("frontend")
 SITE_SCRIPTS = ("ai.js", "engine.js", "roadshow.js")
-SITE_ONLY = {*SITE_SCRIPTS, "python-worker.js", "customer.js", "excel.js", "match.js", "partial.js"}
+SITE_ONLY = {*SITE_SCRIPTS, "python-worker.js", "customer.js", "excel.js", "match.js", "partial.js", "cost-hub-api.js"}
 
 
 def snippet(name):
@@ -41,7 +41,6 @@ class Source:
 def page(html):
     html.replace("<title>", "<title>模拟路演 | ")
     html.replace("<body>", '<body data-demo="true">')
-    html.before('    </div>\n  </div>\n</header>', snippet("sign-out.html"))
     html.replace("AI 智能解析", '<b id="modelLabel">路演查询</b>')
     html.replace("RAG · 溯源可查 · 本地知识库", "精确检索 · 模拟凭证可查")
     html.before('          <strong>基础匹配示例</strong>', snippet("samples.html"))
@@ -79,9 +78,17 @@ def application(app):
                 "function resetInquiry(keepBatch) {\n    library?.reset();\n    roadshow.release(keepBatch);")
     app.replace("addEventListener('click', resetInquiry);", "addEventListener('click', () => resetInquiry());")
     app.replace("state.form || state.uploading", "state.batch || state.uploading")
-    app.replace("路演版与正式版采用一致流程：可直接上传客户原表（从模拟库真实匹配并生成草稿、改后回填干净原表），也可使用内置模拟样例试算报价。",
+    # Drop the entire old panel so a late promise cannot repaint unmasked data.
+    app.before("        applyMaskState(st);", """        if (costHubPromise) {
+          const panel = $('#costHubRoot');
+          panel.replaceWith(panel.cloneNode(false));
+          costHubPromise = costHubInstance = null;
+          if (state.view === 'cost') switchView('cost');
+        }
+""")
+    app.replace("上传客户原表或选用内置样例，从模拟库匹配建议价。",
                 "选择设备表，核对模拟建议价，在 Excel 草稿中改价后回填原表。主机厂空表支持 AI 辅助识别、项目成本试算与方案对比。")
-    app.replace("系统从模拟库真实匹配价格与溯源，改完草稿可回填干净原表", "核价草稿包含内部报价依据，请勿外发。")
+    app.replace("在 Excel 草稿中确认价格后，可按原格式回填。", "核价草稿包含内部报价依据，请勿外发。")
     app.before("    $('#processingStage').hidden = false;",
                "    $('.proc-title').textContent = $('#liveRFQ').checked ? '正在匹配清单，必要时由 AI 核对设备' : '正在分析询价清单';\n")
     app.replace("down.href = path;", "down.href = roadshow.path(path);")
@@ -114,12 +121,26 @@ def sync(root: Path, public: Path):
     cost = Source(src / "cost.js")
     cost.replace("AI 识别 ${form.ai}", "${form.live ? 'AI 语义匹配' : '预设匹配'} ${form.ai}")
     cost.replace("本次载入未调用 AI", "从本浏览器载入")
+    hub = Source(src / "cost-hub.js")
+    hub.replace("await fetch('/api/cost/export-v13'", "await window.roadshow.request('/api/cost/export-v13'")
+    hub.replace("原版 V13 (.xlsm) 无损导出", "V13 路演工作簿导出")
+    hub.replace("导出 V13<span>（.xlsm）", "导出 V13<span>（.xlsx）")
+    hub.replace("正在无损生成 V13 (.xlsm)…", "正在生成 V13 (.xlsx)…")
+    hub.replace("_Cost_Summary_V13.xlsm", "_Cost_Summary_V13.xlsx")
+    hub.replace("已导出原版 V13 工作簿（保留原格式与宏，已填齐 1/2/3/4 页）",
+                "已导出 V13 路演工作簿，含联动公式，不含宏和外部链接。")
+    hub.replace("支持正式版与路演版", "仅在此浏览器保存")
+    hub.replace("UB SUB 焊装海外初版报价", "AURORA 焊装海外初版报价")
+    hub.replace("if (save) save.disabled = !value;",
+                "if (save) save.disabled = !value || document.querySelector('#maskToggle').checked;")
+    hub.replace("'可保存已完成的测算'", "document.querySelector('#maskToggle').checked ? '脱敏期间暂停使用' : '仅在此浏览器保存'")
+    hub.replace("暂未保存报价测算方案。", "暂无方案。方案仅保存在当前浏览器，脱敏期间暂停使用。")
     plans = Source(src / "plans.js")
     plans.replace("保存当前匹配结果、参数和报价", "仅保存至本浏览器")
     css = Source(src / "app.css")
     css.text += "\n" + snippet("site.css")
 
-    files = {s.path.name: s.text.encode() for s in (app, chat, cost, plans, css)}
+    files = {s.path.name: s.text.encode() for s in (app, chat, cost, hub, plans, css)}
     for path in sorted(src.rglob("*")):
         rel = path.relative_to(src)
         if any(part.startswith(".") for part in rel.parts) or path.is_dir():

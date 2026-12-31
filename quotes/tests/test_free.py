@@ -41,6 +41,10 @@ def test_weld_timer_is_not_robot_or_software(conn):
         assert {r["unit_price"] for r in result["citations"]} == prices
     lines = [InquiryLine(i, name, "150kVA", "Demo", 1)
              for i, name in enumerate(["钢电焊机", "铝点焊机", "焊机"], 2)]
+    uncertain = match_batch(conn, None, lines)
+    assert [m.tier for m in uncertain] == ["精确匹配", "精确匹配", "无匹配"]
+    assert all(m.suggested_price is None for m in uncertain)
+    conn.execute("UPDATE quote_items SET unit='台', tax_included=0 WHERE spec='150kVA' AND brand='Demo'")
     assert [r.suggested_price for r in match_batch(conn, None, lines)] == [100, 300, None]
 
 
@@ -62,6 +66,10 @@ def test_fds_separates_legacy_line_drill_and_spares(conn):
     assert not ambiguous["citations"] and "摩擦线" in ambiguous["answer"] and "自流钻" in ambiguous["answer"]
     lines = [InquiryLine(i, name, "M6", "Demo", 1)
              for i, name in enumerate(["FDS摩擦线", "FDS自流钻", "FDS"], 2)]
+    uncertain = match_batch(conn, None, lines)
+    assert [m.tier for m in uncertain] == ["精确匹配", "精确匹配", "无匹配"]
+    assert all(m.suggested_price is None for m in uncertain)
+    conn.execute("UPDATE quote_items SET unit='套', tax_included=0 WHERE spec='M6' AND brand='Demo'")
     assert [m.suggested_price for m in match_batch(conn, None, lines)] == [900000, 120000, None]
 
 

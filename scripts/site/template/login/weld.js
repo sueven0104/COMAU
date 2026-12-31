@@ -10,12 +10,23 @@ export function createWeld(scene) {
   glow.name = 'Arc reflection';
   rig.add(glow);
 
+  // Emissive sprites need *per-pixel* coverage on the transparent CAD
+  // backdrop. Constant alpha would put opaque rectangles around the arc.
+  const emission={
+    blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneFactor,
+    blendSrcAlpha:T.OneFactor,blendDstAlpha:T.OneMinusSrcAlphaFactor
+  };
+  const radiance=`
+    vec4 emitLight(vec3 rgb,float energy){
+      vec3 rgbLight=rgb*energy;
+      return vec4(rgbLight,clamp(max(max(rgbLight.r,rgbLight.g),rgbLight.b),0.,1.));
+    }`;
   // A view-facing plane with world-space dimensions. Depth testing lets the
   // workpiece and the torch interrupt the light and the drifting plume.
-  function screenFX(name,w,h,dy,dz,order,blending,fragmentShader) {
+  function screenFX(name,w,h,dy,dz,order,light,fragmentShader) {
     const material = new T.ShaderMaterial({
       uniforms:{uTime:clock,uPower:strength,uOffset:{value:new T.Vector2(dy,dz)}},
-      transparent:true, depthWrite:false, blending, toneMapped:false,
+      transparent:true, depthWrite:false, ...light, toneMapped:false,
       vertexShader:`
         uniform vec2 uOffset;
         varying vec2 vUv;
@@ -29,7 +40,7 @@ export function createWeld(scene) {
       fragmentShader:`
         uniform float uTime, uPower;
         varying vec2 vUv;
-        `+fragmentShader
+        `+radiance+fragmentShader
     });
     const mesh=new T.Mesh(new T.PlaneGeometry(w,h),material);
     mesh.name=name;
@@ -39,7 +50,7 @@ export function createWeld(scene) {
     return mesh;
   }
 
-  const arc=screenFX('Electric arc',1.95,1.95,0.008,0.036,44,T.AdditiveBlending,`
+  const arc=screenFX('Electric arc',1.95,1.95,0.008,0.036,44,emission,`
     void main(){
       vec2 p=vUv-.5;
       float d=length(p*vec2(1.,1.06));
@@ -49,16 +60,16 @@ export function createWeld(scene) {
       vec3 c=vec3(1.0,.99,.94)*inner*1.70+
              vec3(.17,.57,1.0)*weld*.91+
              vec3(.08,.36,1.)*aura*.86;
-      gl_FragColor=vec4(c,uPower);
+      gl_FragColor=emitLight(c,uPower);
     }`);
-  const flare=screenFX('Lens streak',3.29,.29,.01,.048,45,T.AdditiveBlending,`
+  const flare=screenFX('Lens streak',3.29,.29,.01,.048,45,emission,`
     void main(){
       vec2 p=abs(vUv*2.-1.);
       float taper=exp(-2.7*p.x)*(1.-smoothstep(.69,1.,p.x));
       float streak=exp(-23.*p.y)*.80+exp(-6.*p.y)*.17;
-      gl_FragColor=vec4(vec3(.38,.69,1.)*streak*taper,uPower*1.11);
+      gl_FragColor=emitLight(vec3(.38,.69,1.)*streak*taper,uPower*1.11);
     }`);
-  const smoke=screenFX('Cooling vapour',1.35,1.47,.735,-.035,40,T.NormalBlending,`
+  const smoke=screenFX('Cooling vapour',1.35,1.47,.735,-.035,40,{},`
     float hash(vec2 p){
       vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
       p3+=dot(p3,p3.yzx+33.33);
@@ -110,7 +121,7 @@ export function createWeld(scene) {
   };
   const heads=buffer('head'), tails=buffer('tail');
   const sparkMaterial=new T.ShaderMaterial({
-    side:T.DoubleSide,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    side:T.DoubleSide,transparent:true,depthWrite:false,...emission,
     toneMapped:false,forceSinglePass:true,
     vertexShader:`
       attribute vec4 head,tail;
@@ -133,7 +144,7 @@ export function createWeld(scene) {
         energy=tail.w;
         gl_Position=projectionMatrix*vec4(p,1.);
       }`,
-    fragmentShader:`
+    fragmentShader:radiance+`
       varying vec2 coords;
       varying float energy;
       varying float aspect;
@@ -147,7 +158,7 @@ export function createWeld(scene) {
         float bead=exp(-10.*pow(abs(coords.x-aspect),2.)-16.*coords.y*coords.y);
         vec3 amber=mix(vec3(1.,.147,.025),vec3(1.,.48,.115),u);
         vec3 c=amber*(fil*1.5+.23*halo)*(.13+.87*u)+vec3(1.,.87,.46)*bead*.94;
-        gl_FragColor=vec4(c,energy);
+        gl_FragColor=emitLight(c,energy);
       }`
   });
   const sparks=new T.Mesh(geometry,sparkMaterial);
@@ -163,21 +174,21 @@ export function createWeld(scene) {
   const heat= new T.BufferAttribute(new Float32Array((segments+1)*2).fill(-10),1);
   seamGeometry.setAttribute('heat',heat);
   const seam=new T.Mesh(seamGeometry,new T.ShaderMaterial({
-    uniforms:{uTime:clock},blending:T.AdditiveBlending,transparent:true,depthWrite:false,
+    uniforms:{uTime:clock},...emission,transparent:true,depthWrite:false,
     vertexShader:`
       attribute float heat;
       varying float when;
       varying float band;
       void main(){when=heat;band=length(position.xy);
       gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`
+    fragmentShader:radiance+`
       uniform float uTime;varying float when;varying float band;
       void main(){
         float age=max(0.,uTime-when);
         float d=abs(band-.704);
         float fade=exp(-age*2.2);
         vec3 rgb=vec3(1.,.07+.56*fade,.035+.08*fade);
-        gl_FragColor=vec4(rgb,(exp(-d*137.)*1.75+.42*exp(-d*53.))*fade);
+        gl_FragColor=emitLight(rgb,(exp(-d*137.)*1.75+.42*exp(-d*53.))*fade);
       }`
   }));
   seam.rotation.x=-Math.PI/2;seam.position.set(1.15,.924,0);seam.renderOrder=38;rig.add(seam);

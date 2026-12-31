@@ -4,7 +4,6 @@ from contextlib import closing
 from dataclasses import dataclass
 from io import BytesIO
 import re
-from statistics import median
 from xml.dom import minidom
 from zipfile import ZipFile
 
@@ -15,7 +14,8 @@ from . import tesla
 from .inquiry import InquiryLine
 from .matcher import MatchResult
 from .. import db
-from ..pricing import comparable, prefer_ba_deal, price_summary_label, trimmed_mean
+from ..pricing import (comparable, confidence, prefer_ba_deal, reference_price,
+                       unit_compatible, unit_key)
 
 
 @dataclass
@@ -48,11 +48,13 @@ def parse(data):
                 if n > 30:
                     break
                 keys = list(map(norm, row))
+                if n == 1:
+                    title = " ".join(keys).replace("％", "%")
                 names = [i for i,k in enumerate(keys) if k in
                          ("设备描述","设备名称","equipment","equipmentname","costdetaildescription(freetext)","product","productname")]
                 qty = [i for i,k in enumerate(keys) if k in ("数量","qty","qty.","quantity")]
-                prices = [i for i,k in enumerate(keys) if k in
-                          ("单价","单价（万元）","单价（元）","未税单价（元）","unitprice","unitprice(cny)","unitprice(eur)")]
+                prices = [i for i,k in enumerate(keys) if re.fullmatch(
+                    r"(?:(?:未税|不含税|含税|含13%税?)?单价(?:[（(](?:万?元)[）)])?|unitprice(?:\((?:cny|eur|usd)\))?)", k)]
                 if len(names)!=1 or len(qty)!=1:
                     continue
                 extra = not prices and keys[:7]==["line","station","equipment","qty","brand","scope","remark"] and len(keys)==7
@@ -61,7 +63,7 @@ def parse(data):
                 p = 7 if extra else prices[0]
                 col = get_column_letter(p+1)
                 label = "" if extra else keys[p]
-                currency = "EUR" if "eur" in label else "CNY"
+                currency = "EUR" if "eur" in label else "USD" if "usd" in label else "CNY"
                 if sheet.title == "CostBreakdown":
                     if (names[0],p,qty[0]) != (5,10,11) or "GeneralInfo" not in book:
                         break
@@ -71,9 +73,17 @@ def parse(data):
                         codes = {i:r[7] for i,r in enumerate(cached[sheet.title].values,1)}
                     currency = "CNY"
                 scale = 10000 if "万元" in label else 1
-                title = "".join(map(str,sheet[1]))
-                tax = 1 if "含13%" in title else 0
+                # 明确列名优先于标题。只处理设备模板约定的 13% 增值税。
+                tax_text = label if re.search(r"未税|不含|13%", label) else title
+                explicit_rate = re.search(r"含(?:税|增值税)?(\d+(?:\.\d+)?)%", tax_text)
+                if re.search(r"不含|未税", tax_text):
+                    tax = int("含税" in label and "不含" not in label)
+                elif explicit_rate and float(explicit_rate[1]) != 13:
+                    tax = None
+                else:
+                    tax = int(bool(explicit_rate or re.search(r"含(?:增值)?税", tax_text + label)))
                 if sheet.title == "CostBreakdown":
+                    tax = 0
                     keep_max = 13  # 保留到 M 列（单位），隐藏 K 列及 N:AL
                     hide_cols = (p + 1,)
                 else:
@@ -130,18 +140,6 @@ ALIASES = {
     "sealingdressing":"涂胶管线包",
 }
 
-UNIT_GROUPS = (
-    frozenset({"台", "套", "个", "件", "each", "ea", "pcs", "pc", "set", "sets", "nr"}),
-    frozenset({"米", "m", "meter", "meters"}),
-)
-
-
-def _unit_compatible(req_unit, item_unit):
-    if not req_unit or req_unit == item_unit:
-        return True
-    return any(req_unit in group and item_unit in group for group in UNIT_GROUPS)
-
-
 def match(conn, lines, *, use_review=True):
     reviewed = {}
     if use_review and any(line.general for line in lines):
@@ -156,6 +154,10 @@ def match(conn, lines, *, use_review=True):
     for line in lines:
         if line.general:
             results.append(reviewed.get((line.sheet,line.row_index)) or tesla.match(line,lookup))
+            continue
+        if line.tax is None:
+            results.append(MatchResult(line.row_index, "无匹配", currency=line.currency,
+                confidence_label="待核价", explanation="设备表注明其他税率，无法套用 13% 换算，请人工核价"))
             continue
         key = norm(line.product)
         candidates = list(lookup[key])
@@ -173,7 +175,7 @@ def match(conn, lines, *, use_review=True):
                 continue
             if line.spec and norm(line.spec) not in (norm(item["spec"]),norm(item["model"])):
                 continue
-            if unit and not _unit_compatible(unit, norm(item["unit"])):
+            if not unit_compatible(unit, item["unit"]):
                 continue
             valid.append(item)
         if not valid:
@@ -183,18 +185,31 @@ def match(conn, lines, *, use_review=True):
                 msg = f"币种、税别、单位或规格不符，未填。候选 {item['product_name']} {item['currency'] or '币种未知'}"
             results.append(MatchResult(line.row_index,"无匹配",explanation=msg, quote_item_ids=[i["id"] for i in candidates]))
             continue
-        exact_unit = [i for i in valid if not unit or norm(i["unit"]) == unit]
-        chosen = prefer_ba_deal(exact_unit or valid)
-        cross_units = sorted({i["unit"] for i in chosen if unit and i["unit"] and norm(i["unit"]) != unit})
+        exact_unit = [i for i in valid if unit and unit_key(i["unit"]) == unit_key(unit)]
+        compatible = exact_unit or valid
+        scopes = {unit_key(i["unit"]) for i in compatible}
+        if len(scopes) != 1 or not next(iter(scopes)):
+            results.append(MatchResult(line.row_index, "弱匹配", currency=line.currency,
+                quote_item_ids=[i["id"] for i in compatible], confidence_label="待核价",
+                explanation="存在多种计量单位或单位未知，请确认单位后核价"))
+            continue
+        chosen = prefer_ba_deal(compatible)
+        cross_units = sorted({i["unit"] for i in chosen if unit and unit_key(i["unit"]) != unit_key(unit)})
         prices = [i["unit_price"]*(1.13 if line.tax and not i["tax_included"] else 1) for i in chosen]
+        value, method = reference_price(chosen, prices)
+        bounds = min(prices), max(prices)
         note = ("含税，未税价加13%" if line.tax else "未税参考价") + "，请核对型号"
         if cross_units:
             note += f"；单位兼容参考（清单 {line.unit} vs 历史 {'/'.join(cross_units)}）"
         tier = "相似匹配" if (key in ALIASES or cross_units) else "精确匹配"
+        if value is None:
+            tier, note = "弱匹配", method
         results.append(MatchResult(line.row_index, tier,
-            round(trimmed_mean(prices), 2), (min(prices), max(prices)), [i["id"] for i in chosen],
-            basis=f'{chosen[0]["product_name"]} · {price_summary_label(len(chosen))}',
-            explanation=note, currency=line.currency))
+            round(value, 2) if value is not None else None, bounds, [i["id"] for i in chosen],
+            basis=f'{chosen[0]["product_name"]} · {method}',
+            explanation=note, currency=line.currency, tax_included=line.tax,
+            unit=line.unit or chosen[0]["unit"], sample_count=len(chosen),
+            confidence_label=confidence(chosen, value, bounds, exact=tier == "精确匹配" and line.spec)))
     return results
 
 

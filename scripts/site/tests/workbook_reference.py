@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import openpyxl
-from workbook_checks import check_clean, edit, save, snapshot
+from workbook_checks import change_locked_column, check_clean, edit, save, snapshot
 
 root = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(root / "quotes"))
@@ -147,6 +147,7 @@ def run(label, filename, data, *, sample="", digest="", masked=False, live=False
         exports["filled"] = export(server.api_inquiry_filled(batch), masked)
         if label == "equipment":
             assert local["count"] == 3
+            assert "_QuoteIntelSource" in exports["draft"]["book"]["names"]
             assert exports["filled"]["book"]["sheets"]["设备表"]["cells"]["F3"][0] == 47800
             invalid = file("设备表_核价草稿.xlsx", edit(draft.body, invalid=True))
             try:
@@ -156,6 +157,22 @@ def run(label, filename, data, *, sample="", digest="", masked=False, live=False
                 exports["draft"]["invalid"] = exc.detail
             else:
                 raise AssertionError("Negative price should fail before export")
+            locked = {}
+            for header, reason in (("数量", "草稿原表内容"), ("建议单价", "建议单价或报价行顺序")):
+                changed = change_locked_column(draft.body, header)
+                for active in (True, False):
+                    invalid = file("设备表_核价草稿.xlsx", changed)
+                    try:
+                        if active:
+                            server.api_inquiry_fill_from_draft(batch, invalid)
+                        else:
+                            server.api_standalone_fill_from_draft(invalid)
+                    except server.HTTPException as exc:
+                        assert exc.status_code == 422 and reason in exc.detail
+                        assert locked.setdefault(header, exc.detail) == exc.detail
+                    else:
+                        raise AssertionError(f"Unexpected edit to {header} accepted")
+            exports["draft"]["locked"] = locked
             edited = edit(draft.body)
             for name in ("refill", "standalone"):
                 modified = file("设备表_核价草稿.xlsx", edited)
@@ -170,6 +187,7 @@ def run(label, filename, data, *, sample="", digest="", masked=False, live=False
         assert multi["suggested_price"] is None
         assert [p["currency"] for p in multi["currency_prices"]] == ["CNY", "EUR", "USD"]
         assert exact["suggested_price"] == 47800 and missing["tier"] == "无匹配"
+        assert (exact["unit"], exact["tax_included"]) == ("台", 0) and exact["confidence_label"]
         assert "raw_data/" in json.dumps(exports["draft"]["book"])
     if classify:
         assert calls and local["results"][-1]["tier"] != "无匹配"

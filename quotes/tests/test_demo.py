@@ -8,6 +8,7 @@ import threading
 from urllib.parse import unquote
 
 from fastapi.testclient import TestClient
+from .http_client import signed_in_client
 import openpyxl
 import pytest
 
@@ -45,7 +46,7 @@ def client(bundle, monkeypatch):
     monkeypatch.setattr(masking, "_coefficient", 1.12)
     monkeypatch.setattr(db, "connect", lambda *a: pytest.fail("路演不能走正式写库入口"))
     monkeypatch.setattr(server, "get_query_llm", lambda: FakeLLMClient())
-    with TestClient(server.app) as tc:
+    with signed_in_client(server.app) as tc:
         yield tc
 
 
@@ -63,6 +64,10 @@ def test_read_only_bundle_and_counts(bundle, client):
     assert server.CFG["embed_api_key"] == "lm-studio"
     assert not server.CFG["query_model"]
     assert client.get("/api/environment").json()["mode"] == "demo"
+    with TestClient(server.app) as guest:
+        assert 'data-mode="demo"' in guest.get("/").text
+        assert guest.get("/api/environment").json() == {"app": "QuoteIntel", "mode": "demo"}
+        assert guest.get("/api/demo/forms/1").status_code == 401
     for path in ("/", "/static/index.html"):
         assert 'data-demo="true"' in client.get(path).text
     meta = client.get("/api/meta").json()
@@ -231,8 +236,12 @@ def test_demo_three_inquiries_and_export(client, bundle):
             for record in exported:
                 match = rows[record[0].value - 2]
                 assert record[1].value == match["product"] and record[7].value == match["tier"]
-                prices = {p["currency"]: p["suggested_price"] for p in match["currency_prices"] or [match]}
-                assert record[5].value == pytest.approx(prices[record[12].value])
+                prices = {}
+                for p in match["currency_prices"] or [match]:
+                    tax = {0: "未税", 1: "含13%"}.get(p["tax_included"], "税别未知")
+                    scope = f"{tax} / {p['unit'] or '单位未知'}"
+                    prices[p["currency"], scope] = p["suggested_price"]
+                assert record[5].value == pytest.approx(prices[record[12].value, record[13].value])
                 if record[10].hyperlink:
                     assert record[10].hyperlink.target.startswith((bundle.base / "raw_data").as_uri() + "/")
     assert client.post("/api/inquiry/upload", files={"file": ("other.xlsx", b"unapproved")}).status_code == 422

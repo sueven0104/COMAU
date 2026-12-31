@@ -126,7 +126,10 @@ def _handle(action, payload):
         FORM_META.clear()
 
     batch = payload.get("batch_id")
-    if action == "compare":
+    if action == "cost":
+        from app.cost.site import dispatch
+        result = dispatch(payload)
+    elif action == "compare":
         common = dict(base=payload["base"], matches=[])
         result = compare_snapshots(dict(common, settings=payload["first"]),
                                    dict(common, settings=payload["second"]))

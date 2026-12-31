@@ -4,10 +4,10 @@ import logging
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from statistics import median
 
 from .. import db, masking, fds, timer
-from ..pricing import comparable, is_ba_summary, prefer_ba_deal, trimmed_mean
+from ..pricing import (comparable, confidence, is_ba_summary, prefer_ba_deal,
+                       reference_price, unit_compatible, unit_key)
 
 log = logging.getLogger(__name__)
 
@@ -19,9 +19,12 @@ LLM_CAT_BATCH = 20
 @dataclass
 class CurrencyPrice:
     currency: str
-    suggested_price: float
+    suggested_price: float | None
     price_range: tuple
     item_ids: list
+    tax_included: int | None = None
+    unit: str | None = None
+    confidence_label: str = ""
 
 
 @dataclass
@@ -38,27 +41,44 @@ class MatchResult:
     currency_prices: list[CurrencyPrice] = field(default_factory=list)
     budget_label: str = ''
     sample_count: int = 0
+    tax_included: int | None = None
+    unit: str | None = None
+    confidence_label: str = ""
 
 
-def _aggregate_prices(rows):
-    ba = [r for r in rows if is_ba_summary(r)]
-    pool = ba or rows
+def _aggregate_prices(rows, *, line=None, exact=False):
+    """先按可比较的口径分组，再在组内筛规格和成交状态。没有唯一口径时仅列选项。"""
     groups = defaultdict(list)
-    for row in pool:
-        if row["unit_price"] is not None and row["unit_price"] > 0:
-            groups[(row["currency"] or "").strip().upper() or "币种未标注"].append(row)
+    for row in rows:
+        if not comparable(row) or (line and not unit_compatible(line.unit, row.get("unit"))):
+            continue
+        currency = (row.get("currency") or "").strip().upper() or "币种未标注"
+        tax = row.get("tax_included")
+        groups[currency, unit_key(row.get("unit")), int(tax) if tax in (0, 1) else -1].append(row)
     amounts = []
     used = []
-    for currency, group in sorted(groups.items()):
+    for (currency, unit, tax), group in sorted(groups.items()):
+        if line and line.spec:
+            same_spec = [r for r in group if _compatible_specs(line.spec, r.get("spec"))]
+            group = same_spec or group
         chosen = prefer_ba_deal(group)
         used.extend(chosen)
         prices = [r["unit_price"] for r in chosen]
-        amounts.append(CurrencyPrice(currency, trimmed_mean(prices), (min(prices), max(prices)),
-                                     [r["id"] for r in chosen]))
+        bounds = min(prices), max(prices)
+        value, method = reference_price(chosen, prices)
+        if currency == "币种未标注" or tax < 0 or not unit:
+            value, method = None, "币种、税别或单位未知，需核价"
+        elif value is not None:
+            method = f"{confidence(chosen, value, bounds, exact=exact)} · {method}"
+        amounts.append(CurrencyPrice(currency, value, bounds, [r["id"] for r in chosen],
+                                     tax if tax >= 0 else None, unit or None, method))
     single = amounts[0] if len(amounts) == 1 else None
     return dict(currency_prices=amounts, currency=single.currency if single else None,
                 suggested_price=single.suggested_price if single else None,
-                price_range=single.price_range if single else None), used
+                price_range=single.price_range if single else None,
+                unit=single.unit if single else None,
+                tax_included=single.tax_included if single else None, sample_count=len(used),
+                confidence_label=single.confidence_label if single else "多种计价口径，请人工选择"), used
 
 
 def _tokens(s) -> set:
@@ -204,6 +224,10 @@ def _prepare_candidates(conn, cat):
 
 
 def _match_with_candidates(line, cat, prepared) -> MatchResult:
+    if line.unit:
+        prepared = [item for item in prepared if unit_compatible(line.unit, item[0]["unit"])]
+        if not prepared:
+            return MatchResult(line.row_index, "无匹配", explanation="无对应计量单位的可比报价")
     if controller := timer.device(line.product):
         if not controller["metal"]:
             controller = timer.device(line.spec) or controller
@@ -225,6 +249,14 @@ def _match_with_candidates(line, cat, prepared) -> MatchResult:
         s = max(_token_similarity(lt_tokens, t_ps),
                 _token_similarity(lt_tokens, t_cp))
         scored.append((c, s))
+    # 存在同名候选时先限定产品，防止品类词相同的配件或服务进入主机价格组。
+    if line.product:
+        name = _norm_brand(line.product)
+        same_name = [(c, s) for c, s in scored if _norm_brand(c.get("product_name")) == name]
+        scored = same_name or scored
+    if line.unit:
+        same_unit = [(c, s) for c, s in scored if unit_key(line.unit) == unit_key(c["unit"])]
+        scored = same_unit or scored
     exact = [
         c for c, s in scored
         if s >= 0.5 and _brand_equal(line.brand, c["brand"])
@@ -236,15 +268,10 @@ def _match_with_candidates(line, cat, prepared) -> MatchResult:
         # 日期字符串降序（新报价优先），供后续稳定排序作次级键
         return sorted(lst, key=lambda c: c["quote_date"] or "", reverse=True)
 
-    prefer = lambda lst: sorted(
-        _by_recent(lst),
-        key=lambda c: (not is_ba_summary(c), c["price_status"] != "成交价"),
-    )[0]
-
     def basis_of(lst):
         seen, parts = set(), []
         for c in sorted(_by_recent(lst),
-                        key=lambda x: (not is_ba_summary(x), x["price_status"] != "成交价")):
+                        key=lambda x: (x["price_status"] != "成交价", not is_ba_summary(x))):
             proj = c.get("item_project") or c["project_code"]
             key = (proj, c["supplier"], c["price_status"])
             if key not in seen:
@@ -255,16 +282,12 @@ def _match_with_candidates(line, cat, prepared) -> MatchResult:
         return "；".join(parts)
 
     if exact:
-        best = prefer(exact)
-        log.debug("行 %d：精确匹配 %d 条候选，建议价 %s（品类 %s）",
-                  line.row_index, len(exact), best["unit_price"], cat)
-        return MatchResult(line.row_index, "精确匹配", suggested_price=best["unit_price"],
-                           currency=(best["currency"] or "币种未标注").strip().upper(),
-                           quote_item_ids=[best["id"]],
-                           basis=basis_of([best]),
-                           explanation="同品类同品牌规格相近，BA汇总及成交价优先")
+        agg, used = _aggregate_prices(exact, line=line, exact=True)
+        return MatchResult(line.row_index, "精确匹配", **agg,
+                           quote_item_ids=[c["id"] for c in used], basis=basis_of(used),
+                           explanation="同品牌、规格相符。成交优先，同档优先 BA 汇总")
     if similar:
-        agg, used = _aggregate_prices(similar)
+        agg, used = _aggregate_prices(similar, line=line)
         source_rows = used or similar
         brands = {c["brand"] for c in source_rows if c["brand"]}
         diffs = []
@@ -276,7 +299,7 @@ def _match_with_candidates(line, cat, prepared) -> MatchResult:
                            explanation="；".join(filter(None, diffs + ["同品类，品牌/规格存在差异"])))
     refs = sorted(scored, key=lambda cs: -cs[1])[:WEAK_TOP_K]
     refs = [c for c, _ in refs]
-    agg, used = _aggregate_prices(refs)
+    agg, used = _aggregate_prices(refs, line=line)
     source_rows = used or refs
     return MatchResult(line.row_index, "弱匹配", **agg,
                        quote_item_ids=[c["id"] for c in source_rows],

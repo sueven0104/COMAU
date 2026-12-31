@@ -29,6 +29,7 @@ ALIASES = {
     "product": ["product", "product name", "名称"],
     "spec": ["descripton", "description", "规格", "描述", "说明"],
     "qty": ["qty.", "qty", "数量"],
+    "unit": ["unit", "unit of measure", "uom", "单位", "计量单位"],
     "category": ["category", "品类", "commodity"],
     "brand": ["brand", "品牌", "vendor list"],
 }
@@ -107,7 +108,8 @@ def _parse_workbook(wb):
                 row_index=i, product=str(product).strip() if product else None,
                 spec=str(spec).strip() if spec else None,
                 brand=brand, qty=_to_num(get("qty")),
-                unit=None, category=str(get("category")).strip() if get("category") else None))
+                unit=str(get("unit")).strip() if get("unit") else None,
+                category=str(get("category")).strip() if get("category") else None))
         if lines:
             log.info("询价清单解析完成：sheet %r 第 %d 行表头，共 %d 行清单",
                      ws.title, header_row + 1, len(lines))

@@ -7,7 +7,9 @@
 """
 from collections import defaultdict
 from contextlib import closing
+import hashlib
 from io import BytesIO
+import json
 import math
 import re
 from xml.dom import minidom
@@ -18,9 +20,11 @@ from openpyxl.utils import column_index_from_string, get_column_letter, range_bo
 
 from ..matching import equipment, tesla
 from ..matching.matcher import MatchResult
+from ..pricing import price_scope
 from .draft import NEED_CONFIRM, source_trace
 
 DRAFT_META_NAME = "_QuoteIntelDraft"
+SOURCE_META_NAME = "_QuoteIntelSource"
 YELLOW_RGB = "FFFFF066"
 HEADER_FILL_RGB = "FFEFEFF2"
 DARK_GREEN_LEVELS = {"强匹配", "多条参考", "单条参考"}
@@ -34,6 +38,48 @@ AFTER_CF_TAGS = (
 )
 # ECMA-376 CT_Stylesheet 中位于 dxfs 之后的元素顺序
 AFTER_DXFS_TAGS = ("tableStyles", "colors", "extLst")
+
+
+def _layout_digest(raw, *, starts=None, lines=()):
+    """按工作表、行列位置核对原始内容。仅忽略新增草稿列及无内容的格式单元格。"""
+    original_rows = {(line.sheet, line.row_index) for line in lines}
+    seen = {}
+    digest = hashlib.sha256()
+
+    def record(value):
+        digest.update(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
+        digest.update(b"\n")
+
+    with closing(openpyxl.load_workbook(BytesIO(raw), read_only=True)) as book:
+        for ws in book.worksheets:
+            record([ws.title, ws.sheet_state])
+            start = (starts or {}).get(ws._worksheet_path.lstrip("/"))
+            for n, row in enumerate(ws.iter_rows(max_col=start - 1 if start else None), 1):
+                values = []
+                for col, cell in enumerate(row, 1):
+                    v = cell.value
+                    if v is None or v == "":
+                        continue
+                    # Excel 重存后数值 2.0 可能变为 2，公式则核对表达式，忽略缓存。
+                    if type(v) in (float, int):
+                        v = format(v, ".15g")
+                    values.append((col, cell.data_type, str(getattr(v, "text", v))))
+                if values:
+                    record([n, values])
+                if (ws.title, n) in original_rows:
+                    # 以序号、工位、设备名、规格、数量等全部原始静态列区分重复设备。
+                    key = ws.title, tuple(v for v in values if v[1] != "f")
+                    if key in seen:
+                        raise ValueError(f"{ws.title} 第 {seen[key]}、{n} 行无法唯一识别，请给原表增加序号后重新匹配")
+                    seen[key] = n
+    return digest.hexdigest()
+
+
+def _suggestion_digest(prices):
+    """识别仅重排了右侧报价列的草稿。允许增删、修改「修改单价」。"""
+    values = sorted((sheet, row, _parse_number(price, f"{sheet} 第 {row} 行建议单价"))
+                    for sheet, row, price in prices if price is not None)
+    return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode()).hexdigest()
 
 
 def customer_draft(source, conn, lines, matches, data_root):
@@ -66,7 +112,12 @@ def customer_draft(source, conn, lines, matches, data_root):
         if sheets:
             raise ValueError("找不到原工作表，请重新上传清单")
 
-        wb_raw = _update_workbook_for_draft(original.read("xl/workbook.xml"), sheet_meta)
+        binding = None
+        if lines and isinstance(lines[0], equipment.Equipment):
+            suggestions = _suggestion_digest(
+                (ln.sheet, ln.row_index, _round_int(m.suggested_price)) for ln, m in zip(lines, matches, strict=True))
+            binding = ":".join((hashlib.sha256(source).hexdigest(), _layout_digest(source), suggestions))
+        wb_raw = _update_workbook_for_draft(original.read("xl/workbook.xml"), sheet_meta, binding)
         with ZipFile(output, "w") as result:
             for item in original.infolist():
                 if item.filename in updated_parts:
@@ -115,6 +166,9 @@ def _columns(conn, pairs, data_root, style_ids):
         columns.extend((name + suffix, width) for name, width in (
             ("建议单价", 15), ("修改单价", 15), ("币种", 10), ("价格区间", 24), ("来源文件及位置", 54)))
     columns.extend([("匹配档位", 14), ("参考依据", 42), ("差异说明", 50), ("需人工确认", 14)])
+    with_scope = not isinstance(pairs[0][0], equipment.Equipment)
+    if with_scope:
+        columns.extend(("价格口径" + (f" {i+1}" if count > 1 else ""), 22) for i in range(count))
     values = {}
     cell_styles = {}
     for line, match in pairs:
@@ -137,8 +191,12 @@ def _columns(conn, pairs, data_root, style_ids):
             if suggested is not None:
                 styles_row[offset] = style_ids["greens"][level]
             styles_row[offset + 1] = style_ids["edit"]
-        confirm = hasattr(line, "sheet") or match.tier in NEED_CONFIRM or len(match.currency_prices) > 1
-        row.extend([match.tier, match.basis, match.explanation, "是" if confirm else None])
+        confirm = (hasattr(line, "sheet") or match.tier in NEED_CONFIRM or len(match.currency_prices) > 1
+                   or match.suggested_price is None or "复核" in match.confidence_label)
+        note = "；".join(filter(None, (match.explanation, match.confidence_label)))
+        row.extend([match.tier, match.basis, note, "是" if confirm else None])
+        if with_scope:
+            row.extend(price_scope(g) for g in (match.currency_prices or [match]))
         values[line.row_index] = row
         cell_styles[line.row_index] = styles_row
     return columns, values, cell_styles, edit_pairs
@@ -496,7 +554,7 @@ def _expand_print_area(formula, new_last_col):
     return pattern.sub(repl, formula)
 
 
-def _update_workbook_for_draft(raw, sheet_meta):
+def _update_workbook_for_draft(raw, sheet_meta, binding=None):
     if not sheet_meta:
         return raw
     with minidom.parseString(raw) as doc:
@@ -514,7 +572,7 @@ def _update_workbook_for_draft(raw, sheet_meta):
         orig_prints = {}
         if dnames_el is not None:
             for dn in list(dnames_el.getElementsByTagNameNS(ns, "definedName")):
-                if dn.getAttribute("name") == DRAFT_META_NAME:
+                if dn.getAttribute("name") in (DRAFT_META_NAME, SOURCE_META_NAME):
                     dnames_el.removeChild(dn)
                     continue
                 if dn.getAttribute("name") == "_xlnm.Print_Area" and dn.hasAttribute("localSheetId"):
@@ -531,15 +589,17 @@ def _update_workbook_for_draft(raw, sheet_meta):
             pb = "1" if info["page_break"] else "0"
             entries.append(f"{sidx}:{info['draft_start']}:{pb}:{hidden_str}")
         token = ";".join(entries)
-        if len(token) <= 240:
+        for name, text in ((DRAFT_META_NAME, token), (SOURCE_META_NAME, binding)):
+            if not text or len(text) > 240:
+                continue
             if dnames_el is None:
                 dnames_el = make("definedNames")
                 anchor = next((n for n in root.childNodes if n.nodeType == n.ELEMENT_NODE and n.localName in (
                     "calcPr", "oleSize", "customWorkbookViews", "pivotCaches", "smartTagPr",
                     "smartTagTypes", "webPublishing", "fileRecoveryPr", "webPublishObjects", "extLst")), None)
                 root.insertBefore(dnames_el, anchor)
-            meta_dn = make("definedName", name=DRAFT_META_NAME, hidden="1")
-            meta_dn.appendChild(doc.createTextNode(f'"{token}"'))
+            meta_dn = make("definedName", name=name, hidden="1")
+            meta_dn.appendChild(doc.createTextNode(f'"{text}"'))
             dnames_el.appendChild(meta_dn)
         return doc.toxml(encoding="utf-8")
 
@@ -621,6 +681,17 @@ def _parse_draft_meta(zf):
                             "newly_hidden": _expand_ranges(parts[3]),
                         }
     return meta
+
+
+def _source_binding(raw):
+    with ZipFile(BytesIO(raw)) as zf, minidom.parseString(zf.read("xl/workbook.xml")) as doc:
+        for dn in doc.getElementsByTagNameNS("*", "definedName"):
+            if dn.getAttribute("name") == SOURCE_META_NAME:
+                value = dn.firstChild.nodeValue.strip().strip('"') if dn.firstChild else ""
+                if not re.fullmatch(r"[0-9a-f]{64}(?::[0-9a-f]{64}){2}", value):
+                    raise ValueError("草稿的原表标识异常，请重新下载草稿")
+                return value.split(":")
+    return None
 
 
 def _strip_sheet_draft(raw, draft_start, newly_hidden, restore_page_break):
@@ -706,7 +777,7 @@ def _strip_workbook_draft(raw, sheet_starts_by_idx):
         if dnames_el is not None:
             pattern = re.compile(r"(\$?)([A-Z]+)(\$?\d+):(\$?)([A-Z]+)(\$?\d+)")
             for dn in list(dnames_el.getElementsByTagNameNS(ns, "definedName")):
-                if dn.getAttribute("name") == DRAFT_META_NAME:
+                if dn.getAttribute("name") in (DRAFT_META_NAME, SOURCE_META_NAME):
                     dnames_el.removeChild(dn)
                     continue
                 if dn.getAttribute("name") == "_xlnm.Print_Area" and dn.hasAttribute("localSheetId"):
@@ -760,7 +831,10 @@ def fill_from_draft(draft_bytes, *, original_source=None, lines=None):
     返回 (filled_bytes, stats, suffix)。
     """
     sheet_prices, sheet_starts, sheet_mod_cols = read_draft_prices(draft_bytes)
+    binding = _source_binding(draft_bytes)
     if original_source is not None and lines is not None:
+        if binding and hashlib.sha256(original_source).hexdigest() != binding[0]:
+            raise ValueError("草稿与当前批次的原始工作簿不一致，请上传对应草稿")
         base_source = original_source
         target_lines = lines
         missing_sheets = {ln.sheet for ln in target_lines} - set(sheet_prices)
@@ -771,6 +845,17 @@ def fill_from_draft(draft_bytes, *, original_source=None, lines=None):
         target_lines = equipment.parse(base_source)
         if not target_lines:
             raise ValueError("该草稿不是可回填的设备表（未识别到待填单价列）")
+
+    # 新草稿按导出时的原始内容复核。旧版同批草稿没有绑定信息，逐表比对当前原表。
+    expected = binding[1] if binding else _layout_digest(base_source)
+    if _layout_digest(draft_bytes, starts=sheet_starts, lines=target_lines) != expected:
+        raise ValueError("草稿原表内容、列位置或行顺序已改变，请在对应草稿中仅编辑修改单价列")
+    if binding and binding[2] != _suggestion_digest(
+            (sheet, n, sug) for sheet, prices in sheet_prices.items() for n, (sug, _) in prices.items()):
+        raise ValueError("建议单价或报价行顺序已改变，请在对应草稿中仅编辑修改单价列")
+    valid = {(ln.sheet, ln.row_index) for ln in target_lines}
+    if any((sheet, row) not in valid for sheet, prices in sheet_prices.items() for row in prices):
+        raise ValueError("草稿含有不属于原表待回填设备的单价，请核对行号")
 
     stats = {"total": len(target_lines), "filled": 0, "modified": 0, "added": 0, "cleared": 0}
     updated_matches = []

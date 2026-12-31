@@ -19,7 +19,7 @@ from pathlib import Path
 from uuid import uuid4
 from zipfile import BadZipFile
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -32,6 +32,7 @@ from ..relpath import resolve_relative, to_relative
 from ..query import chat as chat_mod
 from ..matching import inquiry as inquiry_mod, matcher as matcher_mod
 from ..export import draft as draft_mod
+from . import local_access
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,9 @@ if MODE not in ("demo", "production"):
     raise ValueError("未知运行模式")
 DEMO = demo.current() if MODE == "demo" else None
 CFG = load_config()
+app.state.access = local_access.LocalAccess.from_environment(MODE)
+app.add_middleware(local_access.LoginGate)
+app.include_router(local_access.router)
 if DEMO:
     CFG = DEMO.configure(CFG)
     os.environ.pop("QUOTES_LOG_FILE", None)
@@ -59,6 +63,7 @@ FORM_META = {}
 _MASK_REVISION = uuid4().hex
 _CONN = None
 _DB_LOCAL = threading.local()
+_DB_INIT = threading.Lock()
 
 def get_conn():
     """懒加载正式库连接：按线程复用独立连接；测试直接设置 _CONN 或 monkeypatch 时优先使用。"""
@@ -76,7 +81,9 @@ def get_conn():
             conn = DEMO.connect()
         else:
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-            conn = db.connect(db_path)
+            # 首页会并发请求多个接口。首次建库时切换 WAL 和迁移表结构只能串行执行。
+            with _DB_INIT:
+                conn = db.connect(db_path)
         _DB_LOCAL.conn = conn
         _DB_LOCAL.path = db_path
         logger.info("数据库连接就绪：%s", db_path)
@@ -180,13 +187,22 @@ def _public_result(result):
 class MaskIn(BaseModel):
     enabled: bool
 
-@app.get("/api/environment")
-def environment():
+
+def _environment_info():
+    """Full workspace metadata shared by the signed-in app and the offline Site build."""
     info = {"app": "QuoteIntel", "mode": MODE, "samples": demo.INQUIRIES if DEMO else ()}
     if DEMO:
         from ..demo import rfq
         info["forms"] = list(rfq.FORMS.values())
     return info
+
+
+@app.get("/api/environment")
+def environment(request: Request):
+    # The local launcher only needs the application identity and mode before login.
+    if not app.state.access.signed_in(request):
+        return {"app": "QuoteIntel", "mode": MODE}
+    return _environment_info()
 
 
 def _spreadsheet(data, name):
@@ -409,7 +425,11 @@ def _register_batch(lines, matches, form, stats, base=None):
             "results": [{"row_index": ln.row_index, "product": ln.product,
                          "tier": m.tier, "suggested_price": m.suggested_price,
                          "price_range": m.price_range, "currency": m.currency,
+                         "tax_included": m.tax_included, "unit": m.unit,
+                         "confidence_label": m.confidence_label,
                          "currency_prices": [{"currency": g.currency, "suggested_price": g.suggested_price,
+                                              "tax_included": g.tax_included, "unit": g.unit,
+                                              "confidence_label": g.confidence_label,
                                               "price_range": g.price_range} for g in m.currency_prices],
                          "basis": m.basis,
                          "explanation": m.explanation}
@@ -724,7 +744,7 @@ def api_inquiry_fill_from_draft(batch_id: str, file: UploadFile = File(...)):
         stem = Path(meta["name"]).stem.rsplit("_", 1)[0]
         return _fill_from_draft_response(
             file, original_source=meta["source"], lines=batch[0], fallback_stem=stem)
-    return _fill_from_draft_response(file)
+    raise HTTPException(409, "批次已过期或不支持回填，请重新上传对应原表")
 
 
 @app.post("/api/inquiry/fill-from-draft")
@@ -787,14 +807,30 @@ def api_cost_from_batch(
     if form:
         from ..demo import rfq
         name = rfq.FORMS.get(form, name)
-    return extract_from_batch(
-        lines,
-        masking.mask_matches(matches),
-        source_name=name,
-        eur_cny=eur_cny,
-        usd_cny=usd_cny,
-        vat_rate=vat_rate,
-    )
+    try:
+        return extract_from_batch(
+            lines, masking.mask_matches(matches), source_name=name,
+            round_prices=("source" in meta or "draft_source" in meta),
+            source=rfq.original(form) if form else meta.get("source") or meta.get("draft_source"),
+            eur_cny=eur_cny, usd_cny=usd_cny, vat_rate=vat_rate,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def _validate_cost_totals(payload, result):
+    """落盘前按页面已确认的成本和报价逐项核验，旧 API 客户端可以不传。"""
+    expected = payload.get("expected_totals")
+    if expected is None:
+        return
+    fused, fca = result["fused"], result["fca"]
+    totals = [fused["total_cost"], fused["price_ex_vat"], fused["price_inc_vat"],
+              fca["b_price"], fca["c_price"]]
+    if not isinstance(expected, list) or len(expected) != len(totals) or any(
+        type(a) not in (float, int) or round(a, 2) != round(b, 2)
+        for a, b in zip(expected, totals)
+    ):
+        raise HTTPException(409, "复算结果与页面金额不一致，请重新测算后再保存或导出")
 
 
 @app.post("/api/cost/calculate")
@@ -809,13 +845,11 @@ def api_cost_calculate(body: dict):
 
 @app.post("/api/cost/seed-bottomup")
 def api_cost_seed_bottomup(body: dict):
-    from ..cost.engine import calculate_cost, seed_bottomup_from_topdown
+    from ..cost.engine import seed_bottomup
     try:
-        res = calculate_cost(body or {})
-        seeded = seed_bottomup_from_topdown(res["topdown"], res["business"], res["region"])
+        return seed_bottomup(body)
     except (KeyError, TypeError, ValueError) as exc:
-        raise HTTPException(422, f"反算工时基准失败：{exc}") from exc
-    return seeded
+        raise HTTPException(422, f"工程量预测失败：{exc}") from exc
 
 
 @app.post("/api/cost/export-v13")
@@ -824,6 +858,7 @@ def api_cost_export_v13(body: dict):
     from ..cost.v13_export import export_v13_xlsm
     try:
         res = calculate_cost(body or {})
+        _validate_cost_totals(body, res)
         content = export_v13_xlsm(res)
     except FileNotFoundError as exc:
         raise HTTPException(503, str(exc)) from exc
@@ -857,6 +892,7 @@ def api_cost_plans_save(body: dict):
     payload = (body or {}).get("payload") or {}
     try:
         res = calculate_cost(payload)
+        _validate_cost_totals(payload, res)
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(422, f"方案参数无效：{exc}") from exc
     return cost_plans.save_plan(_cost_plan_scope(), name, payload, res)
@@ -1058,7 +1094,9 @@ class NoCacheStaticFiles(StaticFiles):
 
 @app.get("/static/index.html", include_in_schema=False)
 @app.get("/")
-def index():
+def index(request: Request):
+    if not app.state.access.signed_in(request):
+        return local_access.welcome(app.state.access, DEMO)
     # 前端更新后避免浏览器沿用旧页面缓存
     path = Path(__file__).parent / "static" / "index.html"
     headers = {"Cache-Control": "no-store"}

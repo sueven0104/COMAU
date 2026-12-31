@@ -21,10 +21,76 @@ try {
 <link rel="stylesheet" href="/static/cost.css">
 <link rel="stylesheet" href="/static/cost-hub.css">
 <link rel="stylesheet" href="/static/depth.css">
+<link rel="stylesheet" href="/static/chat-motion.css">
+<link rel="stylesheet" href="/static/insights.css">
+<link rel="stylesheet" href="/static/price-chart.css">
+<link rel="stylesheet" href="/static/match-chart.css">
+<script data-arrival src="/login-assets/tunnel.js"></script>
 </head>
 <body>
-<div class="veil" aria-hidden="true"><div class="veil-grid"></div></div>
+<svg class="ui-symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="ui-chat" viewBox="0 0 24 24">
+    <path d="M20.5 12a8.5 8.5 0 0 1-8.5 8.5H4l1.5-4A8.5 8.5 0 1 1 20.5 12Z"/>
+    <path d="M8 12h.1M12 12h.1M16 12h.1" stroke-width="2.75"/>
+  </symbol>
+  <symbol id="ui-inquiry" viewBox="0 0 24 24">
+    <path d="M14 20H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8l5 5v3M14 3v5h5M8 9h2M8 13h4M14 16l2.5 2.5L22 13"/>
+  </symbol>
+  <symbol id="ui-cost" viewBox="0 0 24 24">
+    <rect x="4" y="2.5" width="16" height="19" rx="3"/>
+    <path d="M8 7.5h8M8 12h.1M12 12h.1M8 16h.1M12 16h.1M16 12v4" stroke-width="2.2"/>
+  </symbol>
+  <symbol id="ui-data" viewBox="0 0 24 24">
+    <ellipse cx="12" cy="5.5" rx="8.5" ry="3.1"/>
+    <path d="M3.5 5.5v13c0 4.2 17 4.2 17 0v-13M3.5 12c0 4.2 17 4.2 17 0"/>
+  </symbol>
+</svg>
+<div class="veil" aria-hidden="true">
+  <div class="veil-grid"></div>
+  <svg class="field-lines" viewBox="0 0 1440 900" preserveAspectRatio="none" fill="none">
+    <defs>
+      <linearGradient id="thread">
+        <stop stop-color="var(--qi-blue)"/><stop offset=".54" stop-color="var(--violet-2)"/><stop offset="1" stop-color="var(--qi-aqua)"/>
+      </linearGradient>
+      <path id="field-path" pathLength="1000" d="M-110 545C100 164 236 135 530 330S1100 723 1550 32"/>
+      <g id="field-fan">
+        <use href="#field-path"/><use href="#field-path" transform="rotate(1 720 450)"/>
+        <use href="#field-path" transform="rotate(2 720 450)"/><use href="#field-path" transform="rotate(3 720 450)"/>
+        <use href="#field-path" transform="rotate(4 720 450)"/><use href="#field-path" transform="rotate(5 720 450)"/>
+      </g>
+    </defs>
+    <g stroke="url(#thread)">
+      <use href="#field-fan" opacity=".22"/>
+      <use href="#field-fan" opacity=".13" transform="rotate(6 720 450)"/>
+      <use href="#field-fan" opacity=".12" transform="translate(0 270) rotate(13 720 450)"/>
+      <use class="tracer" href="#field-path" pathLength="1000"/>
+      <use class="tracer" href="#field-path" transform="translate(0 270) rotate(16 720 450)"/>
+    </g>
+  </svg>
+</div>
 
+<template id="portalArt">
+  <svg class="portal-art" viewBox="-260 -260 520 520" fill="none" stroke="currentColor">
+    <g class="outer-orbit">
+      <circle r="214" opacity=".28"/>
+      <circle r="225" pathLength="720" stroke-dasharray=".55 3.45" stroke-width="6" opacity=".55"/>
+      <circle r="225" pathLength="360" stroke-dasharray=".65 29.35" stroke-width="14"/>
+      <circle r="214" pathLength="360" stroke-dasharray="36 144" stroke-width="2"/>
+      <circle cx="214" r="5" fill="currentColor"/>
+      <circle cx="-214" r="5" fill="currentColor"/>
+    </g>
+    <g class="inner-orbit">
+      <circle r="145" opacity=".3"/>
+      <circle r="155" pathLength="360" stroke-dasharray="12 3 2 3" opacity=".7"/>
+      <g transform="rotate(-24)">
+        <ellipse rx="250" ry="119" opacity=".52"/>
+        <ellipse rx="252" ry="126" opacity=".25"/>
+        <circle cx="250" r="4" fill="currentColor"/>
+        <circle cx="-250" r="4" fill="currentColor"/>
+      </g>
+    </g>
+  </svg>
+</template>
 <header class="topbar">
   <div class="pillbar">
     <button type="button" class="brand" data-view="chat" aria-label="COMAU QUOTEINTEL 报价决策中枢，返回对话查询">
@@ -38,10 +104,10 @@ try {
     </button>
 
     <nav class="nav" aria-label="主导航">
-      <button type="button" class="nav-btn active" data-view="chat">对话查询</button>
-      <button type="button" class="nav-btn" data-view="inquiry">清单匹配</button>
-      <button type="button" class="nav-btn" data-view="cost">成本测算</button>
-      <button type="button" class="nav-btn" data-view="data">数据管理</button>
+      <button type="button" class="nav-btn active" data-view="chat"><svg class="ui-icon" aria-hidden="true"><use href="#ui-chat"/></svg>对话查询</button>
+      <button type="button" class="nav-btn" data-view="inquiry"><svg class="ui-icon" aria-hidden="true"><use href="#ui-inquiry"/></svg>清单匹配</button>
+      <button type="button" class="nav-btn" data-view="cost"><svg class="ui-icon" aria-hidden="true"><use href="#ui-cost"/></svg>成本测算</button>
+      <button type="button" class="nav-btn" data-view="data"><svg class="ui-icon" aria-hidden="true"><use href="#ui-data"/></svg>数据管理</button>
     </nav>
 
     <div class="top-actions">
@@ -50,7 +116,13 @@ try {
         <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
       </button>
-      <button type="button" class="btn btn-ghost sm" id="helpBtn">使用说明</button>
+      <button type="button" class="btn btn-ghost sm" id="helpBtn" aria-label="使用说明" aria-haspopup="dialog" title="使用说明">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M9.5 9a2.65 2.65 0 1 1 4.25 2.4c-1 .72-1.75 1-1.75 2.4M12 17h.01"/></svg>
+        <span>使用说明</span>
+      </button>
+      <button id="signOut" type="button" class="icon-btn" aria-label="退出登录" title="退出登录">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M9 4H4v16h5M15 7l5 5-5 5M20 12H9"/></svg>
+      </button>
     </div>
   </div>
 </header>
@@ -62,6 +134,10 @@ try {
   <div class="qi-content">
    <section class="qi-overview" aria-label="知识库范围">
     <div class="qi-story">
+     <span class="qi-arm" aria-hidden="true">
+      <img src="/static/assets/arm-still.webp" alt="">
+      <img data-src="/static/assets/arm-weld.webp" alt="" decoding="async" fetchpriority="low" hidden>
+     </span>
      <h2>把历史报价<br>问成<em>一句话<span>.</span></em></h2>
      <button data-act="library"><i data-lucide="database"></i>历史报价与 SAP 采购订单<i data-lucide="chevron-right"></i></button>
     </div>
@@ -71,7 +147,10 @@ try {
     </div>
     <div class="qi-cats">
      <div class="qi-between"><h3><i data-lucide="tiles"></i>品类覆盖</h3><span>全库记录数</span><button class="qi-link" data-act="categories" aria-haspopup="dialog" aria-expanded="false"><span class="qi-wide">更多品类</span><span class="qi-narrow">选择品类</span><i data-lucide="chevron-down"></i></button></div>
-     <div class="qiref-categories"></div>
+     <div class="qi-category-plot" id="categoryPlot">
+      <div class="qi-skyline" aria-hidden="true"></div>
+      <div class="qiref-categories"></div>
+     </div>
     </div>
     <div class="qi-terms">
      <div class="qi-between"><h3><i data-lucide="languages"></i>术语映射</h3><span>自动归一</span></div>
@@ -87,63 +166,19 @@ try {
    <div class="qi-panel">
     <div class="qi-landing">
      <div class="qi-tech"><span><i data-lucide="sparkles"></i>AI 智能解析</span><span>RAG · 溯源可查 · 本地知识库</span></div>
-     <div class="qi-art" aria-hidden="true"><canvas></canvas><div class="qi-gem"><span class="mark" aria-hidden="true"></span></div></div>
+     <div class="qi-art" aria-hidden="true"><canvas></canvas><span class="dial"></span><div class="qi-gem"><span class="mark" aria-hidden="true"></span></div></div>
      <h2>今天想查什么？</h2>
-     <p>查报价、比成交价，或直接输入公司、联系人、品牌、商品，也可点下方快捷词搜供应商。</p>
+     <p>查历史报价、比 SAP 成交价，或按<span>公司、联系人、</span>品牌和商品找供应商。</p>
     </div>
     <div class="qiref-response"></div>
 
     <div class="qi-entry">
      <div class="qi-perch">
+      <button class="qi-tip" data-act="tips" aria-label="查看三步提问指南"><strong>提问指南</strong><span>选项目与品类</span><i data-lucide="chevron-right"></i><span>问价格</span><i data-lucide="chevron-right"></i><span>查来源</span></button>
       <span class="qi-bubble" aria-hidden="true" hidden></span>
       <button type="button" class="qi-bot" data-act="tips" aria-label="报价小助手，打开提问指南">
-       <svg viewBox="0 0 64 64" aria-hidden="true">
-        <defs>
-         <linearGradient id="qi-shell" x2=".35" y2="1">
-          <stop stop-color="#fff"/><stop offset=".58" stop-color="#dce5ff"/><stop offset="1" stop-color="#929ff0"/>
-         </linearGradient>
-         <linearGradient id="qi-visor" x2=".2" y2="1">
-          <stop stop-color="#414384"/><stop offset="1" stop-color="#121637"/>
-         </linearGradient>
-         <linearGradient id="qi-cup" x2=".3" y2="1">
-          <stop stop-color="#b0b7ff"/><stop offset="1" stop-color="#6a6fd0"/>
-         </linearGradient>
-         <linearGradient id="qi-chest" x2=".2" y2="1">
-          <stop stop-color="#9aa3f2"/><stop offset="1" stop-color="#6b74cf"/>
-         </linearGradient>
-         <radialGradient id="qi-mitt" cx=".36" cy=".28" r=".85">
-          <stop stop-color="#fff"/><stop offset=".62" stop-color="#e4ebff"/><stop offset="1" stop-color="#a3adf2"/>
-         </radialGradient>
-         <clipPath id="qi-glass"><rect x="12" y="19" width="38" height="25" rx="11"/></clipPath>
-        </defs>
-        <rect x="20" y="42" width="24" height="15" rx="7" fill="url(#qi-chest)"/>
-        <g class="qi-headpiece">
-         <path d="M31 16 35 8" stroke="#c4ceff" stroke-width="3"/>
-         <circle cx="35" cy="7" r="6.5" fill="#89faff" opacity=".16"/>
-         <circle class="qi-beacon" cx="35" cy="7" r="4" fill="#89faff"/>
-         <g fill="url(#qi-cup)">
-          <rect x="2" y="23" width="11" height="18" rx="6"/>
-          <rect x="51" y="23" width="11" height="18" rx="6"/>
-         </g>
-         <path d="M6 32h.01M58 32h.01" stroke="#8efaff" stroke-width="3.2" stroke-linecap="round"/>
-         <rect x="8" y="13" width="48" height="36" rx="16" fill="url(#qi-shell)"/>
-         <rect x="12" y="19" width="38" height="25" rx="11" fill="url(#qi-visor)"/>
-         <path d="M19 20.5h24" stroke="#fff" stroke-width="1.3" stroke-linecap="round" opacity=".13"/>
-         <g class="qi-eyes" stroke="#8efaff" stroke-width="4.5" stroke-linecap="round">
-          <path d="M22 28v5m17-5v5"/>
-         </g>
-         <path d="M27 36q3.5 4 7 0" fill="none" stroke="#b1faff" stroke-linecap="round"/>
-         <path d="M16 36h3m23 0h3" stroke="#ffabc9" stroke-width="2.5" stroke-linecap="round"/>
-         <g clip-path="url(#qi-glass)" fill="#fff">
-          <path d="M13 45 27 18h7L20 45Z" opacity=".09"/>
-          <path d="M28 45 42 18h3L31 45Z" opacity=".05"/>
-         </g>
-        </g>
-        <g fill="url(#qi-mitt)" stroke="#7f8ad8" stroke-width="1.1">
-         <rect x="7" y="45" width="16" height="14" rx="7"/>
-         <rect class="qi-hand" x="41" y="45" width="16" height="14" rx="7"/>
-        </g>
-       </svg>
+       <img src="/static/assets/assistant-still.webp" alt="" width="208" height="172">
+       <canvas width="364" height="172" aria-hidden="true" hidden></canvas>
       </button>
      </div>
      <div class="qi-input">
@@ -155,21 +190,9 @@ try {
      </div>
 
     </div>
-    <button class="qi-coverage" data-act="coverage" aria-haspopup="dialog">
-     <span class="qi-stat"><i data-lucide="file-text"></i><span>报价明细</span><strong data-count="quote">—</strong></span>
-     <span class="qi-stat"><i data-lucide="orders"></i><span>SAP 订单行</span><strong data-count="sap">—</strong></span>
-     <span class="qi-stat"><i data-lucide="users"></i><span>供应商</span><strong data-count="suppliers">—</strong></span>
-     <span class="qi-yearly"><span>年度分布</span><span class="qi-mini"></span><i data-lucide="chevron-right"></i></span>
-    </button>
     <section class="qi-suggest" aria-label="示例问题">
-     <div class="qi-quick" role="group" aria-label="快捷搜供应商">
-      <span class="qi-quick-title"><i data-lucide="users"></i><strong>快捷搜供应商</strong></span>
-      <button type="button" data-quick-supplier="做滚床的供应商有哪些？">做滚床的供应商有哪些？</button>
-      <button type="button" data-quick-supplier="做铆接枪的供应商有哪些？">做铆接枪的供应商有哪些？</button>
-      <button type="button" data-quick-supplier="涂胶代理商怎么联系？">涂胶代理商怎么联系？</button>
-     </div>
      <div class="qi-between qi-asktips">
-      <button class="qi-tip" data-act="tips"><strong>三步问清楚</strong><span>选项目与品类</span><i data-lucide="chevron-right"></i><span>问价格</span><i data-lucide="chevron-right"></i><span>查来源</span></button>
+      <h3>常用提问</h3>
       <button data-act="recent" class="qi-link" hidden>返回上次回答<i data-lucide="arrow-right"></i></button>
       <button data-act="rotate" class="qi-link" hidden><i data-lucide="rotate-ccw"></i>换一组</button>
      </div>
@@ -187,7 +210,19 @@ try {
        <span class="qi-q"><span class="qi-scope"></span><span class="qi-act"></span></span>
       </button>
      </div>
+     <div class="qi-quick" role="group" aria-label="快捷搜供应商">
+      <span class="qi-quick-title"><i data-lucide="users"></i><strong>快捷搜供应商</strong></span>
+      <button type="button" data-quick-supplier="做滚床的供应商有哪些？" title="做滚床的供应商有哪些？">滚床供应商</button>
+      <button type="button" data-quick-supplier="做铆接枪的供应商有哪些？" title="做铆接枪的供应商有哪些？">铆接枪供应商</button>
+      <button type="button" data-quick-supplier="涂胶代理商怎么联系？" title="涂胶代理商怎么联系？">涂胶代理商联系方式</button>
+     </div>
     </section>
+    <button class="qi-coverage" data-act="coverage" aria-haspopup="dialog">
+     <span class="qi-stat"><i data-lucide="file-text"></i><span>报价明细</span><strong data-count="quote">—</strong></span>
+     <span class="qi-stat"><i data-lucide="orders"></i><span>SAP 订单行</span><strong data-count="sap">—</strong></span>
+     <span class="qi-stat"><i data-lucide="users"></i><span>供应商</span><strong data-count="suppliers">—</strong></span>
+     <span class="qi-yearly"><span>年度分布</span><span class="qi-mini"></span><i data-lucide="chevron-right"></i></span>
+    </button>
    </div>
   </div>
   <dialog class="qi-dialog" aria-labelledby="qiCaption">
@@ -204,9 +239,13 @@ try {
   <section class="view" id="view-inquiry">
     <div class="view-head">
       <div>
-        <span class="eyebrow">inquiry workspace</span>
-        <h1>询价清单<em>智能匹配</em></h1>
-        <p>下载核价草稿（按置信度标绿、自动隐藏多余列、改价自动标黄），在 Excel 确认「修改单价」后再上传回填干净正式原表。</p>
+        <h1><svg class="ui-icon" aria-hidden="true"><use href="#ui-inquiry"/></svg>询价清单<em>智能匹配</em></h1>
+        <p>在 Excel 核价草稿中确认「修改单价」，再上传草稿回填原表。</p>
+      </div>
+      <div class="steps" id="stepper">
+        <div class="step active" data-step="1"><i>01</i><div><b>上传清单</b><small>识别表头与数据行</small></div></div>
+        <div class="step" data-step="2"><i>02</i><div><b>智能匹配</b><small>逐行检索历史报价</small></div></div>
+        <div class="step" data-step="3"><i>03</i><div><b>导出草稿</b><small>下载建议价 Excel</small></div></div>
       </div>
       <div class="view-head-actions">
         <button type="button" class="btn btn-ghost sm" id="resetInquiry" hidden>
@@ -216,53 +255,45 @@ try {
       </div>
     </div>
 
-    <div class="steps" id="stepper">
-      <div class="step active" data-step="1"><i>01</i><div><b>上传清单</b><small>识别表头与数据行</small></div></div>
-      <div class="step" data-step="2"><i>02</i><div><b>智能匹配</b><small>逐行检索历史报价</small></div></div>
-      <div class="step" data-step="3"><i>03</i><div><b>导出草稿</b><small>下载建议价 Excel</small></div></div>
-    </div>
-
-    <details id="planLibrary" class="panel" hidden>
-      <summary>报价方案库 · 同项目对比 <span></span></summary>
-      <select aria-label="方案所属项目"></select>
-      <p></p>
-      <div class="plan-table" hidden><table><thead><tr>
-        <th>基准</th><th>方案 / 保存时间</th><th>总成本</th><th>毛利率</th><th>主报价</th><th>较基准</th><th>FCA 预估价</th><th>FCA 投标价</th><th>操作</th>
-      </tr></thead><tbody></tbody></table></div>
-    </details>
     <div class="inquiry-grid" id="uploadStage">
       <div class="panel panel-pad">
         <div class="panel-head"><h3>上传询价清单</h3><span class="tag">.xlsx / .xlsm</span></div>
-        <div class="demo-samples" hidden>
-          <strong>主机厂空表</strong>
-          <div id="formChoices" class="sample-list"></div>
-          <strong>基础匹配示例</strong>
-          <div id="demoChoices" class="sample-list"></div>
-          <small>点名称直接选择，点 ↓ 下载空表。主机厂样表支持按原格式回填人民币未税价。</small>
-        </div>
-        <p class="panel-desc">拖拽文件或点击选择。优先识别可回填的设备表，其余清单优先读取名称含 Inquiry 的工作表。</p>
+        <p class="panel-desc">优先识别可回填的设备表。普通清单优先读取表名含 Inquiry 的工作表。</p>
         <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="选择或拖拽询价清单">
           <input type="file" id="fileInput" accept=".xlsx,.xlsm" hidden>
           <span class="dz-mark mark" aria-hidden="true"></span>
-          <h4>拖拽文件到此处，或点击选择</h4>
-          <p>支持 .xlsx / .xlsm · 自动识别设备、数量和单价列</p>
+          <h4>拖入询价清单</h4>
+          <p>单个文件不超过 20 MB，自动识别设备、数量和单价列</p>
           <button type="button" class="btn btn-ghost sm" id="pickFile">选择清单文件</button>
-          <div class="file-chip" id="fileChip" hidden></div>
+          <div class="file-chip" id="fileChip" aria-live="polite" hidden></div>
         </div>
         <div class="upload-actions">
           <button type="button" class="btn btn-primary" id="uploadBtn" disabled>
             开始匹配
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
           </button>
-          <input type="file" id="standaloneDraftInput" accept=".xlsx,.xlsm" hidden>
-          <button type="button" class="btn btn-ghost" id="standaloneFillBtn">上传改好草稿回填原表</button>
+          <div class="draft-return">
+            <div>
+              <h4>已有核价草稿</h4>
+              <p>保留设备行顺序，核对标黄的改价单元格。上传同一批次的草稿，生成按客户原格式回填的文件。</p>
+            </div>
+            <input type="file" id="standaloneDraftInput" accept=".xlsx,.xlsm" hidden>
+            <button type="button" class="btn btn-ghost" id="standaloneFillBtn">上传草稿回填原表</button>
+          </div>
           <span class="hint">普通清单无法确定品类时，会请求配置的查询模型</span>
+        </div>
+        <div class="demo-samples" hidden>
+          <strong>主机厂空表</strong>
+          <div id="formChoices" class="sample-list"></div>
+          <strong>基础匹配示例</strong>
+          <div id="demoChoices" class="sample-list"></div>
+          <small>点击名称选用样例，点 ↓ 下载空表。主机厂空表可按原格式回填人民币未税价。</small>
         </div>
       </div>
 
       <aside class="panel panel-pad">
-        <div class="panel-head"><h3>格式要求与档位</h3><span class="tag">自动识别</span></div>
-        <p class="panel-desc">普通清单在前 10 行放表头，表名含 Inquiry 时至少识别 2 个字段，其他表至少 3 个。每行填写产品或规格。</p>
+        <div class="panel-head"><h3>清单格式</h3><span class="tag">自动识别</span></div>
+        <p class="panel-desc">表头放在前 10 行。表名含 Inquiry 时至少识别 2 个字段，其他表至少 3 个。每行填写产品或规格。</p>
         <table class="mini-table">
           <thead><tr><th>字段</th><th>可识别表头</th><th>要求</th></tr></thead>
           <tbody>
@@ -274,9 +305,9 @@ try {
           </tbody>
         </table>
 
-        <div class="label"><b>普通清单匹配档位</b><span>由高到低</span></div>
+        <div class="label"><b>匹配档位</b><span>由高到低</span></div>
         <div class="tier-legend">
-          <div><span class="tier-dot exact"></span><b>精确匹配</b><small>同品类同品牌规格相近，直接引用</small></div>
+          <div><span class="tier-dot exact"></span><b>精确匹配</b><small>同品类、同品牌且规格相近，直接引用</small></div>
           <div><span class="tier-dot similar"></span><b>相似匹配</b><small>同品类，品牌或规格存在差异</small></div>
           <div><span class="tier-dot weak"></span><b>弱匹配</b><small>仅品类相同，参考价格区间</small></div>
           <div><span class="tier-dot none"></span><b>无匹配</b><small>无历史数据，建议发起新询价</small></div>
@@ -285,7 +316,16 @@ try {
       </aside>
     </div>
 
-    <div class="panel processing" id="processingStage" hidden>
+    <details id="planLibrary" class="panel" hidden>
+      <summary>报价方案库 · 同项目对比 <span></span></summary>
+      <select aria-label="方案所属项目"></select>
+      <p></p>
+      <div class="plan-table" hidden><table><thead><tr>
+        <th>基准</th><th>方案 / 保存时间</th><th>总成本</th><th>毛利率</th><th>主报价</th><th>较基准</th><th>FCA 预估价</th><th>FCA 投标价</th><th>操作</th>
+      </tr></thead><tbody></tbody></table></div>
+    </details>
+
+    <div class="panel processing" id="processingStage" role="status" hidden>
       <div class="proc-mark" aria-hidden="true"><span class="ring"></span><span class="ring r2"></span><span class="mark"></span></div>
       <div class="proc-title">正在分析询价清单</div>
       <div class="proc-steps" id="procSteps">
@@ -299,7 +339,10 @@ try {
 
     <div id="resultStage" hidden>
       <section class="panel panel-pad" id="costSummary" aria-label="Cost Summary" hidden></section>
-      <div class="stat-strip" id="resultStats"></div>
+      <div class="panel match-panel">
+        <div id="matchChart"></div>
+        <div class="stat-strip" id="resultStats"></div>
+      </div>
 
       <div class="panel panel-pad">
         <div class="result-head">
@@ -348,9 +391,8 @@ try {
   <section class="view" id="view-cost">
     <div class="view-head">
       <div>
-        <span class="eyebrow">v13 cost estimation hub</span>
-        <h1>智能成本<em>测算中枢</em></h1>
-        <p>一个入口、两套计算引擎：基于确定版采购清单快速倒推（焊装 / 动力 × 国内 / 海外）与 42 工种工程精细核算并行对撞、逐行融合，一键无损导出原版 V13 宏工作簿。</p>
+        <h1><svg class="ui-icon" aria-hidden="true"><use href="#ui-cost"/></svg>智能成本<em>测算中枢</em></h1>
+        <p>根据已报齐的采购科目估算成本，按工程量预测 42 个工种的工时。确认采纳值后可导出 V13 工作簿。</p>
       </div>
     </div>
     <div id="costHubRoot"></div>
@@ -360,9 +402,8 @@ try {
   <section class="view" id="view-data">
     <div class="view-head">
       <div>
-        <span class="eyebrow">knowledge base</span>
-        <h1>数据<em>管理</em></h1>
-        <p>查看已入库文件与报价明细覆盖情况。新增项目目录后运行导入管道即可扩展知识库。</p>
+        <h1><svg class="ui-icon" aria-hidden="true"><use href="#ui-data"/></svg>数据<em>管理</em></h1>
+        <p>选择项目与品类，查看各年报价和 SAP 记录。新增项目目录后运行导入管道即可扩展知识库。</p>
       </div>
       <div class="view-head-actions">
         <label class="mask-toggle" id="maskToggleWrap" title="开启后显示缩放后的价格，模型请求使用供应商、项目和来源的替代标识">
@@ -370,6 +411,10 @@ try {
           <span class="mask-track" aria-hidden="true"><span class="mask-thumb"></span></span>
           <span>数据脱敏</span>
         </label>
+        <button type="button" class="btn btn-ghost sm" id="findFile" aria-controls="dataSearch">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          查找文件
+        </button>
         <button type="button" class="btn btn-ghost sm" id="refreshData">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
           刷新数据
@@ -377,22 +422,50 @@ try {
       </div>
     </div>
 
-    <div class="stat-strip">
-      <div class="stat-cell"><span>项目与 WBS 前缀</span><b id="dProjects">0</b><small>报价与 SAP 查询范围</small></div>
-      <div class="stat-cell"><span>已入库文件</span><b id="dFiles">0</b><small>邮件 / 表格 / PDF / 图片</small></div>
-      <div class="stat-cell accent"><span>报价条目</span><b id="dItems">0</b><small>报价与 SAP 入库行数</small></div>
-    </div>
+    <div class="library-summary">
+      <div class="stat-strip">
+        <div class="stat-cell"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/assets/chat-icons.svg#folder-open"/></svg><span>项目与 WBS 前缀</span><b id="dProjects">0</b><small>报价与 SAP 查询范围</small></div>
+        <div class="stat-cell"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/assets/chat-icons.svg#file-text"/></svg><span>已入库文件</span><b id="dFiles">0</b><small>邮件 / 表格 / PDF / 图片</small></div>
+        <div class="stat-cell accent"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/assets/chat-icons.svg#database"/></svg><span>入库明细</span><b id="dItems">0</b><small>报价与 SAP 订单行</small></div>
+      </div>
 
+      <div class="library-plots" hidden>
+        <section class="panel panel-pad heat-panel" aria-label="项目与品类热力图">
+          <div class="panel-head"><h3>项目与品类</h3><div class="plot-paging"></div></div>
+          <div class="heat-body"></div>
+        </section>
+        <section class="panel panel-pad history-panel" aria-label="年度入库记录分布">
+          <div class="panel-head">
+            <h3>年度记录分布</h3>
+            <button type="button" class="plot-reset" hidden>查看全库</button>
+          </div>
+          <p class="history-scope"></p>
+          <div class="year-plot"></div>
+        </section>
+      </div>
+    </div>
     <div class="panel panel-pad">
-      <div class="panel-head" style="flex-wrap:wrap;gap:12px;margin-bottom:14px">
+      <div class="panel-head file-head">
+        <h3>来源文件 <span id="fileCount" role="status"></span></h3>
+        <select id="filePageSize" aria-label="每页显示的来源文件数" hidden>
+          <option value="10">每页 10 份</option>
+          <option value="20">每页 20 份</option>
+          <option value="50">每页 50 份</option>
+          <option value="0">显示全部</option>
+        </select>
         <div class="search">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input type="text" id="dataSearch" placeholder="搜索项目 / 文件 / 邮件主题" aria-label="搜索数据">
+          <input type="search" id="dataSearch" placeholder="搜索项目、文件名、类型或邮件主题" aria-label="搜索来源文件">
         </div>
       </div>
       <div id="dataTableWrap">
-        <div class="table-empty"><span class="mark"></span><b>正在加载知识库信息…</b></div>
+        <div class="table-empty" role="status"><span class="mark"></span><b>正在加载知识库信息…</b></div>
       </div>
+      <nav class="file-pages" aria-label="来源文件分页" hidden>
+        <button type="button" id="filePrev" class="btn btn-ghost sm">上一页</button>
+        <span id="filePage" role="status"></span>
+        <button type="button" id="fileNext" class="btn btn-ghost sm">下一页</button>
+      </nav>
     </div>
   </section>
 </main>
@@ -409,11 +482,17 @@ try {
 
 <!-- 使用说明 -->
 <div class="overlay" id="helpOverlay"></div>
-<aside class="drawer" id="helpDrawer" inert aria-hidden="true" aria-label="使用说明">
+<aside class="drawer" id="helpDrawer" role="dialog" aria-modal="true" inert aria-hidden="true" aria-label="使用说明">
   <div class="drawer-head">
     <h3>使用说明</h3>
     <button type="button" class="icon-btn" id="helpClose" aria-label="关闭使用说明">×</button>
   </div>
+  <nav class="guide-index" aria-label="使用说明目录">
+    <button type="button" data-guide="chat">对话查询</button>
+    <button type="button" data-guide="inquiry">清单匹配</button>
+    <button type="button" data-guide="cost">成本测算</button>
+    <button type="button" data-guide="data">数据管理</button>
+  </nav>
   <div class="drawer-body">
     <section class="guide">
       <h4><button type="button" data-view="chat">对话查询 · 查历史报价</button></h4>
@@ -435,14 +514,21 @@ try {
       <ol>
         <li>正式版可上传 .xlsx 或 .xlsm。普通清单建议在前 10 行放置 <strong>Product、Qty、Description</strong> 三列表头。只有 Product 和 Qty 时，请将工作表命名为 Inquiry。</li>
         <li>设备表在可见工作表前 30 行放置名称、数量、单价表头。数量填正数，待填单价留空。系统优先处理符合条件的设备表。</li>
-        <li>点「开始匹配」，展开结果行核对依据。普通清单只查历史报价。Tesla 专用表的已复核候选可包含 SAP。点「下载草稿」检查人工确认标记。支持原表回填时可另存副本。</li>
+        <li>点「开始匹配」，展开结果行核对依据。普通清单只查历史报价。Tesla 专用表的已复核候选可包含 SAP。点「下载草稿」检查人工确认标记。草稿按置信度标绿，自动隐藏多余列，改价后标黄。支持原表回填时可另存副本。</li>
       </ol>
       <p><strong>路演版</strong>　与正式版流程一致，可直接上传客户原表（.xlsx / .xlsm），从虚拟模拟库真实匹配并导出原格式核价草稿、修改后再回填干净原表；同时保留 3 份基础样例和 4 份主机厂空表供试算演示。</p>
     </section>
 
     <section class="guide">
+      <h4><button type="button" data-view="cost">成本测算 · 核对采购范围和工时</button></h4>
+      <p>匹配结果按币种、税别和单位分组。多组候选需先确认一组。改价时保留设备行顺序，避免混用其他批次的草稿。尚未定价的行不计入已知金额。</p>
+      <p>导入后，核对每个科目的范围。只有“已报齐”且有历史权重的科目用于反推。部分已报的科目按历史估算和已知金额中较高的一项计入。更换折算汇率或税率后请重新导入清单。</p>
+      <p>Bottom-Up 按机器人、工位、夹具、PLC、工期和班次独立预测工时。请核对清单识别值与示例预设，按工艺调整复杂度和工时系数。展开工种可查预测依据，工程确认与历史实绩会保留。采购未报齐时也可独立测算，未录入的费用按零计入。选用工程核算的 D16 时，质保和质量费按融合后的总成本重新计算。</p>
+    </section>
+
+    <section class="guide">
       <h4><button type="button" data-view="data">数据管理 · 查入库文件</button></h4>
-      <p>按项目、文件名或邮件主题搜索报价与 SAP 文件。先完成导入，再点「刷新数据」。在对话首页点统计栏，可按项目和品类查看年度分布。</p>
+      <p>点击热力图中的数字查看对应的年度分布。来源文件可按项目、文件名、类型或邮件主题独立搜索，点击文件名打开原件。先完成导入，再点「刷新数据」。在对话首页点统计栏，可按项目和品类查看年度分布。</p>
       <p><strong>数据脱敏</strong>　正式版和路演版启动时均默认关闭脱敏。开关影响同一服务的所有页面。切换后请重新查询和匹配。数据管理仍能打开原件，分享前请检查文件路径、邮件主题和导出内容。</p>
     </section>
 
@@ -463,6 +549,10 @@ try {
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
+<script src="/static/insights.js"></script>
+<script src="/static/price-chart.js"></script>
+<script src="/static/match-chart.js"></script>
+<script src="/static/assistant.js"></script>
 <script src="/static/chat.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/depth.js"></script>

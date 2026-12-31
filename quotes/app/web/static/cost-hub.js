@@ -25,6 +25,7 @@ const ANCHOR_OPTIONS = [
   { key: 'D6',  label: 'D6 机械制造' },
   { key: 'D17', label: 'D17 备件' },
   { key: 'D5',  label: 'D5 当地采购' },
+  { key: 'D14', label: 'D14 设备总包' },
 ];
 
 const DRAFT_BUCKET_OPTIONS = [
@@ -33,6 +34,7 @@ const DRAFT_BUCKET_OPTIONS = [
   { key: 'D6',   label: 'D6 · 机械制造 (Manufacturing)' },
   { key: 'D17',  label: 'D17 · 备件 (Spare parts)' },
   { key: 'D5',   label: 'D5 · 当地采购 (Local Comau)' },
+  { key: 'D14', label: 'D14 · 设备总包' },
   { key: 'SKIP', label: '不计入采购锚点' },
 ];
 
@@ -56,10 +58,28 @@ const BU_DIRECT_FIELDS = [
   { key: 'workshop_rent', label: '额外场租 (元)' },
 ];
 
+const ENGINEERING = [
+  ['robot_qty', '机器人', '台'], ['station_qty', '工位', '个'],
+  ['fixture_qty', '夹具', '套'], ['plc_qty', 'PLC', '台'],
+  ['duration_months', '项目工期', '月', 0, 120, 'any'],
+  ['shift_count', '每日班次', '班', 0, 3],
+  ['complexity', '产线复杂度', ''], ['productivity_factor', '工时校准', '倍', .25, 4, 'any'],
+];
+const SOURCE_NAMES = { preset: '预设', imported: '清单', manual: '手填', saved: '方案' };
+const signed = value => (value > 0 ? '+' : '') + money(value);
+const difference = (delta, percent) => delta == null ? '待核对' :
+  `${signed(delta)}${percent == null ? '（基数为零）' : `（${signed(percent)}%）`}`;
+const planValue = (value, unit) => unit === '元' ? '¥ ' + money(value) : fmtDec.format(value) + esc(unit);
+
 export function createCostHub(root, { api, toast }) {
   let config = null;
   let calcSeq = 0;
   let calcTimer = null;
+  let sourceSeq = 0;
+  let ready = false;
+  let draftPage = 0;
+  const pageSize = 100;
+  const blankBu = () => ({ jobs: [], direct_inputs: {}, travel_rate: 0, touched_rows: [], edited_inputs: [] });
   let buStage = '全部';
   let plansCache = [];
   let baselinePlanId = null;
@@ -71,13 +91,16 @@ export function createCostHub(root, { api, toast }) {
     anchor_amount: 15700000,
     anchor_rows: ['D4', 'D10'],
     anchor_breakdown: {},
+    anchor_status: {},
     use_anchor_breakdown: false,
     parsed_list: null,
-    meta: { client: 'COMAU Customer', project: '焊装项目 · 海外交付', commodity: 'BIW', robot_qty: 40, plc_qty: 4 },
+    meta: { client: 'COMAU Customer', project: '焊装项目 · 海外交付', commodity: 'BIW' },
+    engineering: {},
+    engineering_origin: {},
     rates: { inflation: 0.01, duty_rate: 0.1375, contingency: 0.01, overhead: 0.0149, margin: 0.13, vat_rate: 0.13, warranty_rate: 0.0025, quality_rate: 0.0020 },
     fx: { eur_cny: 7.694, usd_cny: 7.20 },
     topdown: { weights: {}, locked_amounts: {}, edited_share: null },
-    bottomup: { jobs: [], direct_inputs: {}, travel_rate: 158.3333, touched_rows: [] },
+    bottomup: blankBu(),
     fusion: { default_mode: 'topdown', sources: {}, manual_amounts: {} },
     fca: { best_discounts: {}, bid_discounts: {}, best_margin: 0.13, bid_margin: 0.13, target_price: 0, target_margin: 0.13 },
     opp_risk: [],
@@ -88,15 +111,33 @@ export function createCostHub(root, { api, toast }) {
     return config.presets[`${b}_${r}`];
   }
 
-  function applyPreset(b, r, { keepAnchor = true, keepMeta = false } = {}) {
+  function setEngineering(values = {}, origins = {}) {
+    st.engineering = { ...presetOf().engineering };
+    st.engineering_origin = {};
+    for (const [key] of ENGINEERING) {
+      const imported = st.parsed_list?.['detected_' + key];
+      if (values[key] != null && origins[key] !== 'preset') {
+        st.engineering[key] = values[key];
+        st.engineering_origin[key] = origins[key] || 'saved';
+      } else if (imported != null) {
+        st.engineering[key] = imported;
+        st.engineering_origin[key] = 'imported';
+      } else {
+        st.engineering_origin[key] = 'preset';
+      }
+    }
+  }
+
+  function applyPreset(b, r, { keepAnchor = true, keepMeta = false, preserveInputs = false } = {}) {
     st.business = b;
     st.region = r;
     const p = presetOf(b, r);
     st.topdown.weights = { ...p.direct_weights };
+    delete st.topdown.reference_amount;
     st.topdown.locked_amounts = {};
     st.topdown.edited_share = null;
     st.rates = { ...p.rates };
-    st.fx = { ...p.fx };
+    if (!st.parsed_list) st.fx = { ...p.fx };
     st.fca.best_margin = p.rates.margin;
     st.fca.bid_margin = p.rates.margin;
     st.fca.target_margin = p.rates.margin;
@@ -104,17 +145,25 @@ export function createCostHub(root, { api, toast }) {
       st.anchor_amount = p.default_anchor_amount;
       st.anchor_rows = [...p.default_anchor_rows];
       st.use_anchor_breakdown = false;
-    } else if (!st.parsed_list) {
+    } else if (!st.use_anchor_breakdown) {
       st.anchor_rows = [...p.default_anchor_rows];
     }
     if (!keepMeta) {
       st.meta.project = st.parsed_list ? st.parsed_list.source_name.replace(/\.xls[xm]$/i, '') : p.title;
       st.meta.commodity = b === 'biw' ? 'BIW' : 'Powertrain';
-      st.meta.robot_qty = st.parsed_list?.detected_robot_qty || p.robot_qty;
-      st.meta.plc_qty = st.parsed_list?.detected_plc_qty || p.plc_qty;
     }
-    // 重置 Bottom-Up 让后端按新场景自动反算合理初始工时
-    st.bottomup = { jobs: [], direct_inputs: {}, travel_rate: r === 'overseas' ? config.travel_rate : 0, touched_rows: [] };
+    if (preserveInputs) {
+      setEngineering(st.engineering, st.engineering_origin);
+      st.bottomup.travel_rate = r === 'overseas' ? config.travel_rate : 0;
+    } else {
+      setEngineering();
+      st.bottomup = blankBu();
+    }
+    if (st.use_anchor_breakdown) {
+      for (const k of st.anchor_rows) {
+        if (!p.direct_weights[k]) st.anchor_status[k] = 'partial';
+      }
+    }
     st.fusion.sources = {};
     st.fusion.manual_amounts = {};
   }
@@ -127,31 +176,64 @@ export function createCostHub(root, { api, toast }) {
       anchor_amount: st.anchor_amount,
       anchor_rows: st.anchor_rows,
       anchor_breakdown: st.anchor_breakdown,
+      anchor_status: st.anchor_status,
       use_anchor_breakdown: st.use_anchor_breakdown,
       meta: st.meta,
+      engineering: st.engineering,
+      engineering_origin: st.engineering_origin,
       rates: st.rates,
       fx: st.fx,
       topdown: st.topdown,
-      bottomup: st.bottomup.jobs.length ? {
-        jobs: st.bottomup.jobs,
-        direct_inputs: st.bottomup.direct_inputs,
-        travel_rate: st.bottomup.travel_rate,
-      } : null,
+      bottomup: st.bottomup.jobs.length ? st.bottomup : null,
       fusion: st.fusion,
       fca: st.fca,
       opp_risk: st.opp_risk,
     };
   }
 
+  function setReady(value) {
+    ready = value;
+    root.querySelector('#chExportV13').disabled = !value;
+    const save = root.querySelector('#chSavePlan');
+    if (save) save.disabled = !value;
+  }
+
+  function checkedPayload() {
+    if (!ready) throw new Error('请先完成测算再保存或导出');
+    const { fused, fca } = st.result;
+    return { ...buildPayload(), expected_totals: [
+      fused.total_cost, fused.price_ex_vat, fused.price_inc_vat, fca.b_price, fca.c_price,
+    ] };
+  }
+
   function scheduleCalc(immediate = false) {
     clearTimeout(calcTimer);
+    ++calcSeq;
+    setReady(false);
     if (immediate) return runCalculate();
     calcTimer = setTimeout(runCalculate, 120);
   }
 
   async function runCalculate() {
     if (!config) return;
+    clearTimeout(calcTimer);
     const seq = ++calcSeq;
+    setReady(false);
+    const notice = root.querySelector('#chCoverageNotice');
+    const pending = st.engineView !== 'bottomup' && st.use_anchor_breakdown &&
+      !Object.keys(st.anchor_breakdown).some(k => st.anchor_status[k] === 'complete' && st.anchor_breakdown[k] > 0);
+    for (const id of ['chKpiStrip', 'chSubBar', 'chWorkspace', 'chCommercial', 'chMultBadge', 'chReview']) {
+      root.querySelector('#' + id).hidden = pending;
+    }
+    if (pending) root.querySelector('#chWaterfall').hidden = true;
+    root.querySelector('#chWarnBanner').hidden = true;
+    notice.hidden = !pending;
+    if (pending) {
+      st.result = null;
+      notice.textContent = '反推总价需要至少一个有历史权重的科目已报齐。也可以切换到 Bottom-Up，单独测算工时和已知成本。';
+      root.querySelector('#chHourSummary').textContent = '可切换至 Bottom-Up 独立预测';
+      return;
+    }
     try {
       const res = await api('/api/cost/calculate', {
         method: 'POST',
@@ -160,114 +242,189 @@ export function createCostHub(root, { api, toast }) {
       });
       if (seq !== calcSeq) return;
       st.result = res;
-      // 同步回后端精确配平到 100.00% 后的真实占比与有效锚点总额，并清除单次 edited_share
-      if (res.topdown?.weights) st.topdown.weights = { ...res.topdown.weights };
-      if (Number.isFinite(res.topdown?.anchor_amount)) {
-        st.anchor_amount = res.topdown.anchor_amount;
-        const amtIn = root.querySelector('#chAnchorAmt');
-        if (amtIn && document.activeElement !== amtIn) amtIn.value = Math.round(st.anchor_amount * 100) / 100;
+      // 历史比例编辑只在该模型内配平，不回写两种算法共享的采购金额。
+      if (res.topdown && st.topdown.edited_share) {
+        st.topdown.weights = { ...res.topdown.weights };
+        st.topdown.locked_amounts = { ...res.topdown.locked_amounts };
+        if (!st.use_anchor_breakdown && st.anchor_rows.some(k => Object.hasOwn(st.topdown.locked_amounts, k))) {
+          st.topdown.reference_amount = res.topdown.anchor_amount;
+        }
+        st.topdown.edited_share = null;
       }
-      st.topdown.edited_share = null;
-      // 如果 Bottom-Up 尚未初始化，自动接收服务端反算出的 42 工种基准
-      if (!st.bottomup.jobs.length && res.bottomup?.jobs?.length) {
-        st.bottomup.jobs = res.bottomup.jobs.map((j) => ({
-          row: j.row, hours: j.hours, rates: j.rates, shares: j.shares,
-        }));
-        st.bottomup.direct_inputs = { ...res.bottomup.direct_inputs };
-        st.bottomup.travel_rate = res.bottomup.travel_rate;
-      }
+      st.bottomup.jobs = res.bottomup.jobs.map(({ row, hours, rates, shares, source, custom_mix }) =>
+        ({ row, hours, rates, shares, source, custom_mix }));
+      st.bottomup.direct_inputs = { ...res.bottomup.direct_inputs };
+      st.bottomup.travel_rate = res.bottomup.travel_rate;
+      st.bottomup.edited_inputs = res.bottomup.edited_inputs;
+      root.querySelector('#chHourSummary').textContent =
+        `预测 ${fmtDec.format(res.bottomup.predicted_hours)} h · 采纳 ${fmtDec.format(res.bottomup.total_hours)} h`;
       renderBody();
+      setReady(true);
     } catch (err) {
-      if (seq === calcSeq) toast('测算失败：' + (err.message || err), 'error');
+      if (seq !== calcSeq) return;
+      notice.hidden = false;
+      notice.textContent = '未更新报价，请修正输入。' + (err.message || err);
+      root.querySelector('#chKpiStrip').hidden = true;
+      root.querySelector('#chWaterfall').hidden = true;
+      root.querySelector('#chSubBar').hidden = true;
+      root.querySelector('#chReview').hidden = true;
+      root.querySelector('#chHourSummary').textContent = '待修正';
+      st.topdown.edited_share = null;
+      toast(notice.textContent, 'error');
     }
   }
 
   function renderShell() {
     root.innerHTML = `
       <div class="ch-stack">
-        <!-- 1. 顶部业务、区域、双引擎指挥条 -->
+        <!-- 业务、交付区域和计算引擎 -->
         <div class="panel ch-command">
           <div class="ch-seg-group">
             <div class="ch-seg" role="group" aria-label="业务类型">
-              <button type="button" data-biz="biw" aria-pressed="true">焊装项目 · BIW</button>
-              <button type="button" data-biz="powertrain" aria-pressed="false">动力项目 · Powertrain</button>
+              <button type="button" data-biz="biw" aria-pressed="true">焊装项目<span> · BIW</span></button>
+              <button type="button" data-biz="powertrain" aria-pressed="false">动力项目<span> · Powertrain</span></button>
             </div>
             <div class="ch-seg ch-region" role="group" aria-label="交付区域">
               <button type="button" data-reg="domestic" aria-pressed="false">国内项目</button>
               <button type="button" data-reg="overseas" aria-pressed="true">海外项目</button>
             </div>
             <div class="ch-seg ch-engine" role="group" aria-label="计算引擎">
-              <button type="button" data-engine="topdown" aria-pressed="true">快速估算 Top-Down</button>
-              <button type="button" data-engine="bottomup" aria-pressed="false">精细核算 Bottom-Up</button>
-              <button type="button" data-engine="hybrid" aria-pressed="false">双引擎对比与融合</button>
+              <button type="button" data-engine="topdown" aria-pressed="true">快速估算<span> Top-Down</span></button>
+              <button type="button" data-engine="bottomup" aria-pressed="false">精细核算<span> Bottom-Up</span></button>
+              <button type="button" data-engine="hybrid" aria-pressed="false"><span>双引擎</span>对比与融合</button>
             </div>
           </div>
           <div class="ch-actions">
-            <button type="button" class="btn btn-ghost sm" id="chResetPreset">恢复场景基准</button>
+            <select class="ch-jump" aria-label="快速定位">
+              <option value="">快速定位</option>
+              <option value="chOverview">采购范围</option>
+              <option value="chInputs">项目与工程</option>
+              <option value="chCrosscheck">交叉核对</option>
+              <option value="chWorkspace">成本明细</option>
+              <option value="chCommercial">商务报价</option>
+              <option value="chLibrary">方案库</option>
+            </select>
+            <button type="button" class="btn btn-ghost sm" id="chResetPreset">恢复基准</button>
             <button type="button" class="btn btn-primary" id="chExportV13">
-              导出原版 V13 (.xlsm)
+              导出 V13<span>（.xlsm）</span>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
             </button>
           </div>
         </div>
 
-        <!-- 2. 采购总价确认（锚点区） -->
-        <div class="panel ch-anchor-card">
-          <div class="ch-anchor-top">
-            <div class="ch-anchor-input-wrap">
-              <div class="ch-anchor-field">
-                <label for="chAnchorAmt">确定版采购件总价（人民币未税 · 反推锚点）</label>
+        <!-- 核心结果与采购范围一起显示，清单明细单独占满一行。 -->
+        <section class="panel ch-overview" id="chOverview" aria-label="项目报价与采购范围">
+          <div class="ch-kpi-strip" id="chKpiStrip"></div>
+          <div class="ch-estimate">
+            <div class="ch-anchor-card">
+              <div class="ch-anchor-top">
+                <label id="chAnchorLabel" for="chAnchorAmt">已报齐的采购总额（人民币未税）</label>
+                <span class="ch-mult-badge" id="chMultBadge">反推倍数 —</span>
+              </div>
+              <div class="ch-anchor-tools">
                 <div class="ch-money-input">
                   <span>¥</span>
                   <input id="chAnchorAmt" type="number" min="0" step="1000" value="${st.anchor_amount}">
                 </div>
-              </div>
-              <div class="ch-anchor-tools">
                 <input type="file" id="chUploadList" accept=".xlsx,.xlsm" hidden>
-                <button type="button" class="btn btn-ghost sm" id="chUploadListBtn">上传确定版清单 / 草稿</button>
+                <button type="button" class="btn btn-ghost sm" id="chUploadListBtn">上传清单 / 草稿</button>
                 <button type="button" class="btn btn-ghost sm" id="chImportBatchBtn" hidden>从「清单匹配」带入采购总价</button>
               </div>
+              <div class="ch-anchor-buckets" id="chAnchorBuckets"></div>
             </div>
-            <span class="ch-mult-badge" id="chMultBadge">反推倍数 —</span>
+            <section class="ch-waterfall" id="chWaterfall" aria-label="报价构成瀑布图" hidden>
+              <div class="ch-card-head">
+                <h3>从成本到报价 <small></small></h3>
+                <div class="ch-fall-readout" aria-hidden="true"></div>
+              </div>
+              <div class="ch-fall-plot"></div>
+            </section>
           </div>
-          <div class="ch-anchor-buckets" id="chAnchorBuckets"></div>
+          <div class="ch-warn-banner" id="chCoverageNotice" role="status" hidden></div>
+          <div class="ch-warn-banner" id="chWarnBanner" hidden></div>
           <div class="ch-source-banner" id="chSourceBanner" hidden></div>
           <div id="chDraftDetailWrap" hidden></div>
-          <div class="ch-warn-banner" id="chWarnBanner" hidden></div>
-        </div>
+        </section>
 
-        <!-- 3. 项目抬头与汇率 -->
-        <div class="panel ch-meta-grid" id="chMetaBar">
-          <div class="ch-meta-item"><label>客户 Client</label><input data-meta="client" type="text"></div>
-          <div class="ch-meta-item"><label>项目 Project</label><input data-meta="project" type="text"></div>
-          <div class="ch-meta-item"><label>产线 Commodity</label><input data-meta="commodity" type="text"></div>
-          <div class="ch-meta-item"><label>机器人台数</label><input data-meta="robot_qty" type="number" min="1" step="1"></div>
-          <div class="ch-meta-item"><label>PLC 数量</label><input data-meta="plc_qty" type="number" min="1" step="1"></div>
-          <div class="ch-meta-item"><label>EUR / CNY</label><input data-fx="eur_cny" type="number" min="0.1" step="0.001"></div>
-          <div class="ch-meta-item"><label>USD / CNY</label><input data-fx="usd_cny" type="number" min="0.1" step="0.01"></div>
-        </div>
+        <section class="panel ch-inputs" id="chInputs" aria-label="项目信息和工程参数">
+          <div class="ch-meta">
+            <div class="ch-card-head"><h3>项目与汇率</h3></div>
+            <div class="ch-meta-grid" id="chMetaBar">
+              <label class="ch-meta-item">客户<input data-meta="client" type="text"></label>
+              <label class="ch-meta-item">项目<input data-meta="project" type="text"></label>
+              <label class="ch-meta-item">产线<input data-meta="commodity" type="text"></label>
+              <label class="ch-meta-item">EUR / CNY<input data-fx="eur_cny" type="number" min="0.1" step="0.001"></label>
+              <label class="ch-meta-item">USD / CNY<input data-fx="usd_cny" type="number" min="0.1" step="0.01"></label>
+            </div>
+          </div>
+          <div class="ch-engineering">
+            <div class="ch-card-head">
+              <h3>工程量与工时预测</h3>
+              <strong id="chHourSummary" aria-live="polite"></strong>
+            </div>
+            <div class="ch-eng-grid">
+              ${ENGINEERING.map(([key, title, unit, min = 0, max = 100000, step = 1]) => `
+                <label class="ch-eng-field">
+                  <span>${title} <small data-eng-origin="${key}"></small></span>
+                  ${key === 'complexity' ? `<select data-eng="${key}" aria-label="${title}">
+                    <option value="simple">简单 ×0.8</option>
+                    <option value="standard">标准 ×1.0</option>
+                    <option value="complex">复杂 ×1.2</option>
+                  </select>` : `<span class="ch-eng-input"><input type="number" aria-label="${title}" data-eng="${key}"
+                     min="${min}" max="${max}" step="${step}" required><span>${unit}</span></span>`}
+                </label>`).join('')}
+            </div>
+          </div>
+          <div class="ch-eng-foot">42 个工种按代表性工艺和 V13 定额估算，未经项目实绩校准。请核对预设值。复杂度仅调整技术工时，校准倍数适用于全部预测工时，手工与历史工时单独保留。</div>
+        </section>
 
-        <!-- 4. Hero KPI 指挥舱 -->
-        <div class="ch-kpi-strip" id="chKpiStrip"></div>
-        <div class="ch-sub-bar" id="chSubBar"></div>
+        <section class="panel ch-crosscheck" id="chCrosscheck" aria-label="工程与历史交叉核对">
+          <div class="ch-sub-bar" id="chSubBar"></div>
+          <div class="ch-review" id="chReview"></div>
+        </section>
 
-        <!-- 5. 主计算区（Top-Down / Bottom-Up / 双引擎融合） -->
+        <!-- 主计算区（Top-Down / Bottom-Up / 双引擎融合） -->
         <div id="chWorkspace"></div>
 
-        <!-- 6. 商务报价模拟（毛利率 / FCA 三栏折扣 / Opp&Risk / 方案库） -->
+        <!-- 商务报价模拟（毛利率 / FCA 三栏折扣 / Opp&Risk / 方案库） -->
         <div class="panel ch-commercial" id="chCommercial"></div>
+      <details class="ch-details" id="chLibrary">
+        <summary>报价测算方案库 · 保存与双方案对比 <span id="chPlanSummary">${plansCache.length ? `已保存 ${plansCache.length} 个方案` : '支持正式版与路演版'}</span></summary>
+        <div class="ch-details-body">
+          <div class="ch-plan-bar">
+            <input type="text" id="chPlanName" maxlength="60" placeholder="输入方案名称，例如：UB SUB 焊装海外初版报价">
+            <button type="button" class="btn btn-primary sm" id="chSavePlan">保存当前方案</button>
+          </div>
+          <div id="chPlanTableWrap"></div>
+          <div id="chPlanDiffWrap" style="margin-top:12px"></div>
+        </div>
+      </details>
       </div>
     `;
 
     bindShellEvents();
+    root.querySelector('#chSavePlan').onclick = savePlan;
   }
 
   function bindShellEvents() {
+    root.querySelector('.ch-jump').onchange = ({ target }) => {
+      if (!target.value) return;
+      const section = root.querySelector('#' + target.value);
+      target.value = '';
+      if (!section.getClientRects().length) {
+        toast('请先确认采购范围并完成测算');
+        return;
+      }
+      if (section instanceof HTMLDetailsElement) section.open = true;
+      const first = section.querySelector('summary, input:not([type=hidden],:disabled), button:not(:disabled)');
+      first?.focus({ preventScroll: true });
+      section.scrollIntoView({ block: 'start' });
+    };
     root.querySelectorAll('[data-biz]').forEach((btn) => {
       btn.onclick = () => {
         const b = btn.dataset.biz;
         if (b === st.business) return;
-        applyPreset(b, st.region, { keepAnchor: !!st.parsed_list });
+        applyPreset(b, st.region, { keepAnchor: st.use_anchor_breakdown, preserveInputs: true });
         syncControls();
         scheduleCalc(true);
       };
@@ -276,7 +433,7 @@ export function createCostHub(root, { api, toast }) {
       btn.onclick = () => {
         const r = btn.dataset.reg;
         if (r === st.region) return;
-        applyPreset(st.business, r, { keepAnchor: true, keepMeta: !!st.parsed_list });
+        applyPreset(st.business, r, { keepAnchor: true, keepMeta: !!st.parsed_list, preserveInputs: true });
         syncControls();
         scheduleCalc(true);
       };
@@ -296,7 +453,7 @@ export function createCostHub(root, { api, toast }) {
       };
     });
     root.querySelector('#chResetPreset').onclick = () => {
-      applyPreset(st.business, st.region, { keepAnchor: !!st.parsed_list });
+      applyPreset(st.business, st.region, { keepAnchor: st.use_anchor_breakdown });
       syncControls();
       scheduleCalc(true);
       toast('已恢复当前场景默认比例与费率基准');
@@ -305,13 +462,18 @@ export function createCostHub(root, { api, toast }) {
 
     const amtIn = root.querySelector('#chAnchorAmt');
     amtIn.oninput = () => {
+      if (amtIn.readOnly) return;
       const v = amtIn.valueAsNumber;
       if (Number.isFinite(v) && v >= 0) {
+        // 用户重新指定采购总额时释放采购行的旧锁定，避免新总额立刻被旧金额覆盖。
+        for (const k of st.anchor_rows) delete st.topdown.locked_amounts[k];
+        delete st.topdown.reference_amount;
         st.anchor_amount = v;
         st.use_anchor_breakdown = false;
         scheduleCalc();
       }
     };
+    amtIn.onchange = () => { amtIn.value = st.anchor_amount.toFixed(2); };
 
     const fileIn = root.querySelector('#chUploadList');
     root.querySelector('#chUploadListBtn').onclick = () => fileIn.click();
@@ -322,6 +484,28 @@ export function createCostHub(root, { api, toast }) {
       await parseUploadedFile(f);
     };
 
+    root.querySelectorAll('[data-eng]').forEach(el => {
+      el.oninput = () => {
+        if (!el.validity.valid) {
+          ++calcSeq;
+          clearTimeout(calcTimer);
+          setReady(false);
+          return;
+        }
+        const k = el.dataset.eng;
+        st.engineering[k] = el.type === 'number' ? el.valueAsNumber : el.value;
+        st.engineering_origin[k] = 'manual';
+        syncEngineering();
+        scheduleCalc();
+      };
+      el.onchange = () => {
+        if (!el.validity.valid) {
+          el.value = st.engineering[el.dataset.eng];
+          toast('工程量超出范围或格式错误，已恢复上次有效值', 'error');
+          scheduleCalc(true);
+        }
+      };
+    });
     root.querySelectorAll('[data-meta]').forEach((el) => {
       el.oninput = () => {
         const k = el.dataset.meta;
@@ -340,11 +524,25 @@ export function createCostHub(root, { api, toast }) {
     });
   }
 
+  function syncEngineering() {
+    for (const [k] of ENGINEERING) {
+      const el = root.querySelector(`[data-eng="${k}"]`);
+      if (el !== document.activeElement) el.value = st.engineering[k];
+      const origin = root.querySelector(`[data-eng-origin="${k}"]`);
+      origin.textContent = SOURCE_NAMES[st.engineering_origin[k]] || '方案';
+      origin.dataset.origin = st.engineering_origin[k];
+    }
+  }
+
   function syncControls() {
+    syncEngineering();
     root.querySelectorAll('[data-biz]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.biz === st.business)));
     root.querySelectorAll('[data-reg]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.reg === st.region)));
     root.querySelectorAll('[data-engine]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.engine === st.engineView)));
     const amtIn = root.querySelector('#chAnchorAmt');
+    amtIn.readOnly = st.use_anchor_breakdown;
+    root.querySelector('#chAnchorLabel').textContent = st.use_anchor_breakdown
+      ? '清单已知金额（人民币未税，含部分已报）' : '已报齐的采购总额（人民币未税）';
     if (document.activeElement !== amtIn) amtIn.value = Math.round(st.anchor_amount * 100) / 100;
     for (const [k, v] of Object.entries(st.meta)) {
       const el = root.querySelector(`[data-meta="${k}"]`);
@@ -359,61 +557,99 @@ export function createCostHub(root, { api, toast }) {
 
   function renderAnchorBuckets() {
     const box = root.querySelector('#chAnchorBuckets');
-    if (!box) return;
-    const bkts = st.parsed_list?.buckets || {};
-    box.innerHTML = `<span class="ch-lbl">采购锚点包含科目：</span>` + ANCHOR_OPTIONS.map((opt) => {
-      const on = st.anchor_rows.includes(opt.key);
-      const val = bkts[opt.key];
-      return `<label class="ch-bucket-pill ${on ? 'is-on' : ''}">
-        <input type="checkbox" data-anchor-row="${opt.key}" ${on ? 'checked' : ''}>
-        <span>${opt.label}</span>
-        ${val > 0 ? `<small>¥${fmtInt.format(val)}</small>` : ''}
-      </label>`;
-    }).join('');
-    box.querySelectorAll('[data-anchor-row]').forEach((cb) => {
-      cb.onchange = () => {
-        const key = cb.dataset.anchorRow;
-        const set = new Set(st.anchor_rows);
-        if (cb.checked) set.add(key);
-        else if (set.size > 1) set.delete(key);
-        else { cb.checked = true; toast('至少保留一个采购锚点科目', 'error'); return; }
-        st.anchor_rows = Array.from(set);
-        if (st.parsed_list) {
-          const sum = st.anchor_rows.reduce((acc, k) => acc + (st.parsed_list.buckets[k] || 0), 0);
-          if (sum > 0) {
-            st.anchor_amount = Math.round(sum * 100) / 100;
-            st.use_anchor_breakdown = true;
+    const weights = presetOf().direct_weights;
+    if (st.use_anchor_breakdown) {
+      box.innerHTML = '<span class="ch-lbl">仅已报齐的科目参与反推。部分已报按已知金额与估算值取较大值。</span>' +
+        ANCHOR_OPTIONS.map(({key, label}) => {
+          const value = st.anchor_breakdown[key] || 0;
+          const complete = st.anchor_status[key] === 'complete';
+          const canAnchor = value > 0 && weights[key] > 0;
+          return `<label class="ch-bucket-pill ${complete ? 'is-on' : ''}">${label}
+            ${value > 0 ? '<b>¥' + money(value) + '</b>' : ''}
+            <select class="ch-bucket-sel" data-coverage="${key}" ${canAnchor ? '' : 'disabled'}>
+              ${!value ? '<option value="unknown">未知</option>' :
+                `<option value="partial">部分已报${canAnchor ? '' : ' · 无历史权重'}</option>
+                ${canAnchor ? `<option value="complete" ${complete ? 'selected' : ''}>已报齐</option>` : ''}`}
+            </select></label>`;
+        }).join('');
+      box.querySelectorAll('[data-coverage]').forEach(el => {
+        el.onchange = () => {
+          const k = el.dataset.coverage;
+          st.anchor_status[k] = el.value;
+          if (el.value === 'complete') {
+            delete st.topdown.locked_amounts[k];
+            delete st.fusion.manual_amounts[k];
+            delete st.fusion.sources[k];
+            st.bottomup.edited_inputs = st.bottomup.edited_inputs.filter(x => x !== k);
+            st.bottomup.direct_inputs[k] = st.anchor_breakdown[k];
           }
-        }
-        syncControls();
+          renderAnchorBuckets();
+          scheduleCalc(true);
+        };
+      });
+      return;
+    }
+    box.innerHTML = '<span class="ch-lbl">采购总额包含的科目</span>' + ANCHOR_OPTIONS.map(({key,label}) =>
+      `<label class="ch-bucket-pill ${st.anchor_rows.includes(key) ? 'is-on' : ''}">
+        <input type="checkbox" data-anchor-row="${key}" ${st.anchor_rows.includes(key) ? 'checked' : ''} ${weights[key] ? '' : 'disabled'}>
+        ${label}${weights[key] ? '' : '<small>无历史权重</small>'}</label>`).join('');
+    box.querySelectorAll('[data-anchor-row]').forEach(cb => {
+      cb.onchange = () => {
+        const set = new Set(st.anchor_rows);
+        if (cb.checked) set.add(cb.dataset.anchorRow);
+        else if (set.size > 1) set.delete(cb.dataset.anchorRow);
+        else { cb.checked = true; toast('至少保留一个采购科目', 'error'); return; }
+        st.anchor_rows = [...set];
+        delete st.topdown.reference_amount;
+        renderAnchorBuckets();
         scheduleCalc(true);
       };
     });
   }
 
+  function setBuckets(buckets) {
+    const previous = st.anchor_breakdown;
+    st.anchor_breakdown = { ...buckets };
+    st.anchor_rows = Object.keys(buckets).filter(k => buckets[k] > 0);
+    st.anchor_amount = Math.round(st.anchor_rows.reduce((sum,k) => sum + buckets[k], 0) * 100) / 100;
+    st.use_anchor_breakdown = true;
+    for (const k of Object.keys(buckets)) {
+      if (buckets[k] <= 0) st.anchor_status[k] = 'unknown';
+      else if (previous[k] !== buckets[k] || !st.anchor_status[k]) st.anchor_status[k] = 'partial';
+    }
+  }
+
   function recomputeDraftBuckets() {
-    if (!st.parsed_list) return;
-    const bkts = { D4: 0, D5: 0, D6: 0, D10: 0, D14: 0, D17: 0 };
-    let totalIncluded = 0;
-    for (const it of (st.parsed_list.items || [])) {
-      const b = it.bucket || 'D4';
-      if (b !== 'SKIP' && Object.hasOwn(bkts, b)) {
-        bkts[b] += Number(it.subtotal_cny || 0);
-        totalIncluded += Number(it.subtotal_cny || 0);
+    const data = st.parsed_list;
+    if (!data) return;
+    const cents = Object.fromEntries(ANCHOR_OPTIONS.map(o => [o.key, 0]));
+    for (const it of data.items) {
+      if (Object.hasOwn(cents, it.bucket) && Number.isFinite(it.subtotal_cny)) {
+        cents[it.bucket] += Math.round(it.subtotal_cny * 100);
       }
     }
-    for (const k of Object.keys(bkts)) bkts[k] = Math.round(bkts[k] * 100) / 100;
-    st.parsed_list.buckets = bkts;
-    st.parsed_list.total_cny = Math.round(totalIncluded * 100) / 100;
-    st.anchor_breakdown = { ...bkts };
-    const nonZero = ['D4', 'D10', 'D6', 'D17', 'D5'].filter((k) => bkts[k] > 0);
-    if (nonZero.length) st.anchor_rows = nonZero;
-    const sum = st.anchor_rows.reduce((acc, k) => acc + (bkts[k] || 0), 0);
-    st.anchor_amount = Math.round(sum * 100) / 100;
-    st.use_anchor_breakdown = sum > 0;
+    data.buckets = Object.fromEntries(Object.entries(cents).map(([k,v]) => [k, v / 100]));
+    setBuckets(data.buckets);
+    data.anchor_total = data.total_cny = st.anchor_amount;
+    data.recommended_anchor_rows = [...st.anchor_rows];
     renderDraftBannerAndDetail();
     syncControls();
     scheduleCalc(true);
+  }
+
+  function resetList() {
+    ++sourceSeq;
+    draftPage = 0;
+    st.parsed_list = null;
+    st.anchor_status = {};
+    st.anchor_breakdown = {};
+    st.use_anchor_breakdown = false;
+    st.opp_risk = [];
+    st.fca = { best_discounts: {}, bid_discounts: {}, target_price: 0 };
+    st.meta.client = '';
+    root.querySelector('#chPlanName').value = '';
+    root.querySelector('#chPlanDiffWrap').replaceChildren();
+    applyPreset(st.business, st.region, { keepAnchor: false });
   }
 
   function renderDraftBannerAndDetail() {
@@ -421,13 +657,18 @@ export function createCostHub(root, { api, toast }) {
     const banner = root.querySelector('#chSourceBanner');
     const detailWrap = root.querySelector('#chDraftDetailWrap');
     if (!data) {
-      banner.hidden = true;
+      banner.replaceChildren();
+      banner.hidden = !st.use_anchor_breakdown;
+      if (st.use_anchor_breakdown) {
+        banner.innerHTML = '此方案仅保存了汇总，未保留原清单明细。<button type="button" class="btn btn-ghost sm">清除汇总</button>';
+        banner.querySelector('button').onclick = clearList;
+      }
       detailWrap.hidden = true;
       detailWrap.innerHTML = '';
       return;
     }
     const b = data.buckets || {};
-    const splitParts = ['D4', 'D10', 'D6', 'D17', 'D5']
+    const splitParts = ANCHOR_OPTIONS.map(o => o.key)
       .filter((k) => (b[k] || 0) > 0)
       .map((k) => {
         const lbl = ANCHOR_OPTIONS.find((x) => x.key === k)?.label || k;
@@ -437,37 +678,46 @@ export function createCostHub(root, { api, toast }) {
     banner.innerHTML = `
       <span>已载入草稿/清单：<b>${esc(data.source_name)}</b> · 有效定价 <b>${data.priced_count} / ${data.item_count}</b> 行 · 草稿计入总数 <b>¥${money(data.total_cny)}</b>${data.conversion_notes?.length ? ' · ' + esc(data.conversion_notes.join('、')) : ''}</span>
       <span class="ch-draft-splits">${splitParts.length ? splitParts.join(' + ') : '未分配科目'}</span>
+      ${data.warnings?.length ? `<details class="ch-import-warnings"><summary>有 ${data.warnings.length} 行未计入，展开核对</summary>
+        ${data.warnings.map(w => `<div>${esc(w)}</div>`).join('')}</details>` : ''}
+      ${data.conversion_notes?.length && data.import_rates ? `<small>该清单按导入时汇率和税率折算（EUR ${data.import_rates.eur_cny}，USD ${data.import_rates.usd_cny}，默认税率 ${pct(data.import_rates.vat_rate)}）。要更新采购金额请重新导入。</small>` : ''}
       <button type="button" class="btn btn-ghost sm" id="chClearList">清除清单</button>
     `;
-    banner.querySelector('#chClearList').onclick = () => {
-      st.parsed_list = null;
-      st.anchor_breakdown = {};
-      st.use_anchor_breakdown = false;
+    banner.querySelector('#chClearList').onclick = clearList;
+    function clearList() {
+      resetList();
       renderDraftBannerAndDetail();
-      renderAnchorBuckets();
+      syncControls();
       scheduleCalc(true);
-    };
+    }
 
     const items = data.items || [];
+    const start = draftPage * pageSize;
     const wasOpen = detailWrap.querySelector('details')?.open;
     detailWrap.hidden = !items.length;
     if (!items.length) return;
     detailWrap.innerHTML = `
       <details class="ch-details" style="margin-top:10px" ${wasOpen ? 'open' : ''}>
-        <summary>查看 / 手动调整草稿分项归类明细（共 ${items.length} 行） <span>可逐行指定归入 D4 国内采购 / D10 电气物料 / D6 机械制造 / D17 备件 / D5 当地采购</span></summary>
+        <summary>逐行调整采购科目（共 ${items.length} 行）<span>变更科目后，请重新确认受影响的金额是否已报齐。</span></summary>
         <div class="ch-details-body">
+          ${items.length > pageSize ? `<div class="ch-actions">
+            <button class="btn btn-ghost sm" data-page="-1" ${!start ? 'disabled' : ''}>上一页</button>
+            <span>第 ${draftPage+1} / ${Math.ceil(items.length/pageSize)} 页</span>
+            <button class="btn btn-ghost sm" data-page="1" ${start + pageSize >= items.length ? 'disabled' : ''}>下一页</button>
+          </div>` : ''}
           <div class="ch-table-wrap" style="max-height:300px;overflow:auto">
             <table class="ch-table">
               <thead><tr><th>行</th><th>设备 / 规格</th><th>数量</th><th>未税单价 (CNY)</th><th>未税小计 (CNY)</th><th style="text-align:left">归入 V13 科目</th></tr></thead>
               <tbody>
-                ${items.map((it, idx) => `<tr>
-                  <td class="ch-row-code">${idx + 1}</td>
+                ${items.slice(start, start + pageSize).map((it, idx) => `<tr>
+                  <td class="ch-row-code">${start + idx + 1}</td>
                   <td><span class="ch-row-name">${esc(it.product || '—')}</span>${it.spec ? `<span class="ch-row-sub">${esc(it.spec)}</span>` : ''}</td>
-                  <td>${fmtDec.format(it.qty || 1)}</td>
+                  <td>${it.qty == null ? '—' : fmtDec.format(it.qty)}</td>
                   <td>¥ ${money(it.unit_price_cny)}</td>
                   <td><b>¥ ${money(it.subtotal_cny)}</b></td>
                   <td style="text-align:left">
-                    <select class="ch-bucket-sel" data-draft-idx="${idx}">
+                    ${it.warning ? `<span class="ch-import-warnings">${esc(it.warning)}</span>` : ''}
+                    <select class="ch-bucket-sel" data-draft-idx="${start + idx}" ${it.warning ? 'disabled' : ''}>
                       ${DRAFT_BUCKET_OPTIONS.map((opt) => `<option value="${opt.key}" ${it.bucket === opt.key ? 'selected' : ''}>${opt.label}</option>`).join('')}
                     </select>
                   </td>
@@ -478,6 +728,12 @@ export function createCostHub(root, { api, toast }) {
         </div>
       </details>
     `;
+    detailWrap.querySelectorAll('[data-page]').forEach(btn => {
+      btn.onclick = () => {
+        draftPage += Number(btn.dataset.page);
+        renderDraftBannerAndDetail();
+      };
+    });
     detailWrap.querySelectorAll('[data-draft-idx]').forEach((sel) => {
       sel.onchange = () => {
         const idx = Number(sel.dataset.draftIdx);
@@ -490,22 +746,23 @@ export function createCostHub(root, { api, toast }) {
   }
 
   function applyParsedList(data) {
+    const fx = st.fx;
+    const vat = st.rates.vat_rate;
+    resetList();
+    st.fx = fx;
+    st.rates.vat_rate = vat;
     st.parsed_list = data;
-    st.anchor_breakdown = { ...(data.buckets || {}) };
-    st.anchor_rows = data.recommended_anchor_rows?.length ? [...data.recommended_anchor_rows] : ['D4', 'D10'];
-    st.anchor_amount = data.anchor_total > 0 ? data.anchor_total : data.total_cny;
-    st.use_anchor_breakdown = true;
+    data.import_rates = { ...fx, vat_rate: vat };
+    setBuckets(data.buckets);
     st.meta.project = (data.source_name || '客户项目').replace(/\.xls[xm]$/i, '');
-    if (data.detected_robot_qty) st.meta.robot_qty = data.detected_robot_qty;
-    if (data.detected_plc_qty) st.meta.plc_qty = data.detected_plc_qty;
-    // 清空 Bottom-Up 以按新清单重新反算初始工时
-    st.bottomup.jobs = [];
+    setEngineering();
     renderDraftBannerAndDetail();
     syncControls();
     scheduleCalc(true);
   }
 
   async function parseUploadedFile(file) {
+    const seq = ++sourceSeq;
     const fd = new FormData();
     fd.append('file', file);
     const btn = root.querySelector('#chUploadListBtn');
@@ -515,6 +772,7 @@ export function createCostHub(root, { api, toast }) {
     try {
       const qs = new URLSearchParams({ eur_cny: st.fx.eur_cny, usd_cny: st.fx.usd_cny, vat_rate: st.rates.vat_rate });
       const data = await api('/api/cost/parse-list?' + qs.toString(), { method: 'POST', body: fd });
+      if (seq !== sourceSeq) return;
       applyParsedList(data);
       toast(`已解析 ${data.source_name}，采购总价 ¥${money(data.total_cny)}`);
     } catch (err) {
@@ -527,18 +785,90 @@ export function createCostHub(root, { api, toast }) {
 
   async function importFromBatch(batchId, { autoHint } = {}) {
     if (!batchId) return;
+    const seq = ++sourceSeq;
     try {
       const qs = new URLSearchParams({ eur_cny: st.fx.eur_cny, usd_cny: st.fx.usd_cny, vat_rate: st.rates.vat_rate });
       const data = await api(`/api/cost/from-batch/${encodeURIComponent(batchId)}?${qs.toString()}`);
+      if (seq !== sourceSeq) return;
       if (autoHint) {
-        if (/EN0/i.test(data.source_name)) applyPreset('biw', 'overseas', { keepAnchor: true });
-        else if (/CN0/i.test(data.source_name)) applyPreset('biw', 'domestic', { keepAnchor: true });
+        if (/EN0/i.test(data.source_name)) Object.assign(st, {business:'biw', region:'overseas'});
+        else if (/CN0/i.test(data.source_name)) Object.assign(st, {business:'biw', region:'domestic'});
       }
       applyParsedList(data);
       toast(`已从清单匹配带入 ${data.priced_count} 行采购件（¥${money(data.total_cny)}）`);
     } catch (err) {
       toast('带入失败：' + (err.message || err), 'error');
     }
+  }
+
+  // 全程使用已采纳的 V13 金额。小计柱自零起算，其余柱连接前后两次累计值。
+  function renderWaterfall(f) {
+    const box = root.querySelector('#chWaterfall');
+    const plot = box.querySelector('.ch-fall-plot');
+    const { purch_cost: purchase, direct_sum: direct, total_cost: cost, price_ex_vat: net, price_inc_vat: gross } = f;
+    const work = BUCKET_META.find(b => b.key === 'labour').rows;
+    const labour = work.reduce((sum, k) => sum + f.amounts[k], 0);
+    const steps = [
+      ['采购及材料', 'D4–D6、D10、D14、D17', 0, purchase, 'blue'],
+      ['人工与管理', work.join('、'), purchase, purchase + labour, 'blue'],
+      ['其他直接费', 'D13、D16、D18、D19', purchase + labour, direct, 'blue'],
+      ['附加及税费', 'D20–D23 · 通胀、海外税费、风险及间接费', direct, cost, 'blue'],
+      ['总成本', 'D24 · 合计 D4–D23', 0, cost, 'violet'],
+      ['预计毛利', '未税报价 − 总成本', cost, net, 'aqua'],
+      ['未税报价', 'D31 · 总成本 + 预计毛利', 0, net, 'violet'],
+      ['增值税', '含税报价 − 未税报价', net, gross, 'amber'],
+      ['含税报价', 'E31 · 未税报价 + 增值税', 0, gross, 'violet'],
+    ];
+    const peak = Math.max(...steps.map(s => s[3]));
+    box.hidden = steps.some(s => !Number.isFinite(s[3])) || peak <= 0;
+    if (box.hidden) return;
+    const [unit, unitName] = peak >= 1e10 ? [1e8, '亿元'] : peak >= 1e4 ? [1e4, '万元'] : [1, '元'];
+    box.querySelector('small').textContent = unitName;
+
+    // 复用九个按键，重算只移动图形，保留焦点和已选的科目。
+    if (!plot.children.length) {
+      plot.innerHTML = steps.map(([label], i) => `
+        <button type="button" style="--delay:${i * 40}ms" aria-pressed="${i === 6}">
+          <span>${label}</span><i aria-hidden="true"><em></em></i><b></b>
+        </button>`).join('');
+    }
+    const buttons = [...plot.children];
+    const readout = box.querySelector('.ch-fall-readout');
+    const inspect = button => {
+      buttons.forEach(el => el.classList.toggle('inspected', el === button));
+      readout.style.setProperty('--tone', button.style.getPropertyValue('--tone'));
+      readout.textContent = button.getAttribute('aria-label');
+    };
+    const selected = () => plot.querySelector('[aria-pressed=true]');
+    plot.onpointerleave = () => inspect(plot.querySelector(':focus-visible') || selected());
+    buttons.forEach((button, i) => {
+      const [label, description, from, to, tone] = steps[i];
+      const amount = to - from;
+      const value = Math.abs(amount) / unit;
+      const sign = amount <= -.005 ? '−' : tone !== 'violet' && amount >= .005 ? '+' : '';
+      const css = button.style;
+      css.setProperty('--tone', `var(--viz-${amount <= -.005 ? 'rose' : tone})`);
+      css.setProperty('--start', Math.min(from, to) / peak * 100 + '%');
+      css.setProperty('--size', Math.abs(amount) / peak * 100 + '%');
+      css.setProperty('--end', to / peak * 100 + '%');
+      button.querySelector('b').textContent = sign +
+        (value < .005 && Math.abs(amount) >= .005 ? '<0.01' : money(value));
+      button.setAttribute('aria-label', `${label}　¥ ${money(amount)}　·　${description}`);
+      button.onpointerenter = button.onfocus = () => inspect(button);
+      button.onblur = () => inspect(selected());
+      button.onkeydown = event => {
+        const move = { ArrowLeft:-1, ArrowUp:-1, ArrowRight:1, ArrowDown:1 }[event.key];
+        if (!move) return;
+        event.preventDefault();
+        buttons[i + move]?.focus();
+      };
+      button.onclick = () => {
+        selected().setAttribute('aria-pressed', 'false');
+        button.setAttribute('aria-pressed', 'true');
+        inspect(button);
+      };
+    });
+    inspect(selected());
   }
 
   function renderBody() {
@@ -552,16 +882,21 @@ export function createCostHub(root, { api, toast }) {
     // 放大倍数与预警
     const multEl = root.querySelector('#chMultBadge');
     const warnEl = root.querySelector('#chWarnBanner');
-    multEl.textContent = `反推放大倍数 ${td.multiplier.toFixed(2)}×`;
-    multEl.classList.toggle('is-warn', td.multiplier_warning);
-    if (td.multiplier_warning && st.engineView !== 'bottomup') {
+    multEl.hidden = !td;
+    multEl.textContent = td ? `反推放大倍数 ${td.multiplier.toFixed(2)}×` : '';
+    multEl.classList.toggle('is-warn', !!td?.multiplier_warning);
+    if (td?.multiplier_warning && st.engineView !== 'bottomup') {
       const anchorShare = td.multiplier > 0 ? (100 / td.multiplier).toFixed(1) : '0';
       warnEl.hidden = false;
-      warnEl.textContent = `⚠ 风险提示：当前采购锚点仅占整线总成本的 ${anchorShare}%（反推放大 ${td.multiplier.toFixed(1)} 倍）。海外焊装清单若漏项会导致总价剧烈放大，建议核对锚点科目或切到「双引擎对比与融合」用工程工时校核。`;
+      warnEl.textContent = `采购范围仅占历史估算总成本的 ${anchorShare}%，漏项会放大报价偏差。请核对已报齐的科目，或切换至「对比与融合」用工程工时校核。`;
     } else {
       warnEl.hidden = true;
     }
 
+    if (f.reserve_shortfall > 0) {
+      warnEl.hidden = false;
+      warnEl.textContent = `D16 金额不足，质保和质量费按比例缩减，共缺 ¥${money(f.reserve_shortfall)}。请提高 D16 或采用工时核算。`;
+    }
     // Hero KPI Strip
     root.querySelector('#chKpiStrip').innerHTML = `
       <div class="ch-kpi-cell main">
@@ -570,9 +905,9 @@ export function createCostHub(root, { api, toast }) {
         <small>≈ € ${money(res.kpi.price_eur)} · $ ${money(res.kpi.price_usd)}</small>
       </div>
       <div class="ch-kpi-cell">
-        <span>项目含税报价 · E31（${(f.vat_rate * 100).toFixed(0)}% VAT）</span>
+        <span>项目含税报价 · E31</span>
         <strong>¥ ${money(f.price_inc_vat)}</strong>
-        <small>增值税 ¥ ${money(f.price_inc_vat - f.price_ex_vat)}</small>
+        <small>增值税（${(f.vat_rate * 100).toFixed(0)}%）¥ ${money(f.price_inc_vat - f.price_ex_vat)}</small>
       </div>
       <div class="ch-kpi-cell">
         <span>项目总成本 · D24</span>
@@ -586,13 +921,35 @@ export function createCostHub(root, { api, toast }) {
       </div>
     `;
 
+    renderWaterfall(f);
     const cmp = res.comparison;
     root.querySelector('#chSubBar').innerHTML = `
       <div><span>FCA 预估未税价</span><b>¥ ${money(fca.b_price)}</b></div>
       <div><span>FCA 投标未税价</span><b>¥ ${money(fca.c_price)}</b></div>
-      <div><span>Top-Down 历史模型总成本</span><b>¥ ${money(td.total_cost)}</b></div>
-      <div><span>Bottom-Up 工时核算总成本</span><b>¥ ${money(bu.total_cost)}</b></div>
-      <div><span>双引擎差额</span><b class="${cmp.alert_count ? 'ch-diff-warn' : 'ch-diff-ok'}">${cmp.total_diff >= 0 ? '+' : ''}${money(cmp.total_diff)} (${cmp.total_diff_pct >= 0 ? '+' : ''}${cmp.total_diff_pct}%)${cmp.alert_count ? ` · ${cmp.alert_count} 项超 20% 预警` : ''}</b></div>
+      <div><span>历史比例总成本</span><b>${td ? '¥ ' + money(td.total_cost) : '采购未报齐'}</b></div>
+      <div><span>工程核算总成本</span><b>¥ ${money(bu.total_cost)}</b></div>
+      <div><span>工程与历史总差额</span><b class="${cmp.alert_count ? 'ch-diff-warn' : ''}">${difference(cmp.total_diff,cmp.total_diff_pct)}</b></div>
+    `;
+    const largest = cmp.rows.filter(r => cmp.work_keys.includes(r.key) && r.alert)
+        .sort((a,b) => Math.abs(b.diff) - Math.abs(a.diff)).slice(0,3);
+    const split = bu.unallocated_keys;
+    const missing = BU_DIRECT_FIELDS.filter(field => bu.missing_inputs.includes(field.key));
+    root.querySelector('#chReview').innerHTML = `
+      <div class="ch-review-summary">
+        <b>工程与历史交叉核对</b>
+        <span>工程预测 ${cmp.predicted_jobs} 项 · 人工及实绩 ${cmp.verified_jobs}/${cmp.job_count} 项</span>
+        ${td ? `<span>设计、安装和项目管理差额 <b>${difference(cmp.work_diff,cmp.work_diff_pct)}</b></span>
+          <span>${cmp.alert_count} 项待核对</span>` : '<span>尚无已报齐的采购科目，仅显示工程测算。</span>'}
+      </div>
+      ${largest.length ? `<div class="ch-review-alert">优先核对　${largest.map(r =>
+        `${r.key} ${esc(r.cn)} ${difference(r.diff,r.diff_pct)}`).join('　·　')}</div>` : ''}
+      <div>两套测算共用采购事实和费率。工时独立预测，缺项会影响成本差额。
+        ${td && !st.use_anchor_breakdown && Math.abs(td.anchor_amount - st.anchor_amount) > .005
+          ? `历史模型按锁定项调整为 ¥${money(td.anchor_amount)}，工程核算沿用原采购额。` : ''}
+        ${split.length ? `${split.join('、')} 尚未拆分，工程核算暂列在 ${split[0]}。填写其他分项后自动扣减。` : ''}
+      </div>
+      ${missing.length ? `<details><summary>工程核算有 ${missing.length} 项未单独录入，暂按 0 元计算，请在报价前核对</summary>
+        ${missing.map(f => esc(f.label.replace(' (元)', ''))).join('、')}</details>` : ''}
     `;
 
     // 按当前模式渲染主工作区
@@ -664,12 +1021,13 @@ export function createCostHub(root, { api, toast }) {
         return `<tr class="is-formula">
           <td class="ch-row-code">${k}</td>
           <td><span class="ch-row-name">${esc(r.cn)}</span><span class="ch-tag formula">V13 公式</span><span class="ch-row-sub">${esc(r.en)}</span></td>
-          <td><span style="font-size:11.5px;color:var(--dim);margin-right:4px">${rateLabel}</span><input class="ch-num-in" style="width:72px" type="number" min="0" max="99" step="0.01" data-rate-key="${rateField}" value="${rVal}" ${disabled ? 'disabled' : ''}> %</td>
+          <td><span style="font-size:11.5px;color:var(--dim);margin-right:4px">${rateLabel}</span><input class="ch-num-in" style="width:72px" type="number" min="0" max="${k === 'D21' ? 100 : 50}" step="0.01" data-rate-key="${rateField}" value="${rVal}" ${disabled ? 'disabled' : ''}> %</td>
           <td><b>¥ ${money(amt)}</b></td>
           <td style="font-weight:600;color:var(--violet-3)">${pct(sh)}</td>
         </tr>`;
       }
-      const isAnchor = st.anchor_rows.includes(k);
+      const isAnchor = res.topdown.anchor_rows.includes(k);
+      const fixed = isAnchor && st.use_anchor_breakdown;
       const isLocked = Object.hasOwn(locked, k);
       const shPct = (sh * 100).toFixed(2);
       return `<tr>
@@ -680,8 +1038,8 @@ export function createCostHub(root, { api, toast }) {
           ${isLocked ? '<span class="ch-tag locked">锁额</span>' : ''}
           <span class="ch-row-sub">${esc(r.en)}</span>
         </td>
-        <td><button type="button" class="ch-lock-btn ${isLocked ? 'on' : ''}" data-td-lock="${k}" title="${isLocked ? '解除金额锁定，恢复按比例配平' : '锁定该行为固定金额'}">${isLocked ? '🔒 固定额' : '⚖ 自动配平'}</button></td>
-        <td><input class="ch-num-in amt ${isLocked ? 'is-locked' : ''}" type="number" min="0" step="100" data-td-amt="${k}" value="${Math.round(amt * 100) / 100}"></td>
+        <td><button type="button" class="ch-lock-btn ${isLocked ? 'on' : ''}" data-td-lock="${k}" ${fixed ? 'disabled' : ''} title="${isLocked ? '解除金额锁定，恢复按比例配平' : '锁定该行为固定金额'}">${isLocked ? '🔒 固定额' : '⚖ 自动配平'}</button></td>
+        <td><input class="ch-num-in amt ${isLocked ? 'is-locked' : ''}" type="number" min="0" step="100" data-td-amt="${k}" ${fixed ? 'readonly' : ''} value="${Math.round(amt * 100) / 100}"></td>
         <td><input class="ch-num-in" type="number" min="0" max="95" step="0.01" data-td-share="${k}" value="${shPct}" ${isLocked ? 'disabled' : ''}> %</td>
       </tr>`;
     }).join('');
@@ -692,8 +1050,8 @@ export function createCostHub(root, { api, toast }) {
         <div class="panel ch-work-card">
           <div class="ch-card-head">
             <div>
-              <h3>V13 总价明细表 · 快速估算（Top-Down · 自动配平 100%）</h3>
-              <small>修改任意一行的「占总成本 %」，其余行自动按比例配平（保证全部 20 行总和恒等于 100.00%），并实时重算总成本与全部关联金额；直接改「金额」可将该行锁定为固定值。</small>
+              <h3>V13 成本明细 · 快速估算</h3>
+              <small>调整占比后，其余科目按比例配平至 100%。直接修改金额可锁定该项。</small>
             </div>
           </div>
           <div class="ch-table-wrap">
@@ -740,6 +1098,7 @@ export function createCostHub(root, { api, toast }) {
         st.topdown.edited_share = null;
         if (Object.hasOwn(st.topdown.locked_amounts, k)) {
           delete st.topdown.locked_amounts[k];
+          if (st.anchor_rows.includes(k)) delete st.topdown.reference_amount;
         } else {
           st.topdown.locked_amounts[k] = Math.round(res.fused.amounts[k] * 100) / 100;
         }
@@ -749,11 +1108,14 @@ export function createCostHub(root, { api, toast }) {
     ws.querySelectorAll('[data-rate-key]').forEach((el) => {
       el.onchange = () => {
         const v = el.valueAsNumber;
-        if (Number.isFinite(v) && v >= 0 && v < 100) {
-          st.topdown.edited_share = null;
-          st.rates[el.dataset.rateKey] = v / 100;
-          scheduleCalc(true);
+        if (!Number.isFinite(v) || v < 0 || v > Number(el.max)) {
+          el.value = (st.rates[el.dataset.rateKey] * 100).toFixed(2);
+          toast(`费率应在 0% 到 ${el.max}% 之间，已恢复原值`, 'error');
+          return;
         }
+        st.topdown.edited_share = null;
+        st.rates[el.dataset.rateKey] = v / 100;
+        scheduleCalc(true);
       };
     });
   }
@@ -761,6 +1123,11 @@ export function createCostHub(root, { api, toast }) {
   function renderBottomUp(res) {
     const bu = res.bottomup;
     const ws = root.querySelector('#chWorkspace');
+    const markTouched = key => {
+      if (key && !st.bottomup.touched_rows.includes(key)) st.bottomup.touched_rows.push(key);
+    };
+    const costRow = row => config.bottomup_jobs.find(x => x.row === row)?.cost_row;
+    const expenseRow = key => /^D\d+$/.test(key) ? key : ['measurement','lifting'].includes(key) ? 'D8' : 'D16';
     const jobs = bu.jobs.filter((j) => buStage === '全部' || j.stage === buStage);
 
     ws.innerHTML = `
@@ -769,11 +1136,11 @@ export function createCostHub(root, { api, toast }) {
         <div class="panel ch-work-card">
           <div class="ch-card-head">
             <div>
-              <h3>工程工时与 Make-or-Buy 精细核算（Bottom-Up）</h3>
-              <small>42 个 V13 标准工种 × 五地综合工价（上海/大连/昆山/国内外购/海外外购）+ 直接物料与现场费用，质保与质量采用无循环代数反解。</small>
+              <h3>工程工时与自制外购核算</h3>
+              <small>展开工种可查看预测依据。工程确认与历史实绩优先于预测，切回「工程预测」可恢复自动更新。</small>
             </div>
             <div class="ch-actions">
-              <button type="button" class="btn btn-ghost sm" id="chSeedBu">按当前 Top-Down 反算初始工时</button>
+              <button type="button" class="btn btn-ghost sm" id="chSeedBu">全部恢复工程预测</button>
               <button type="button" class="btn btn-ghost sm" data-bu-mix="100">本组全上海</button>
               <button type="button" class="btn btn-ghost sm" data-bu-mix="50">上海50%·外购50%</button>
             </div>
@@ -789,7 +1156,7 @@ export function createCostHub(root, { api, toast }) {
             <table class="ch-table">
               <thead>
                 <tr>
-                  <th>行</th><th>工种 / 归属科目</th><th>自制占比%</th><th>综合工价</th><th>工时 (h)</th><th>人工费（元）</th>
+                  <th>行</th><th>工种 / 归属科目</th><th>自制占比%</th><th>综合工价</th><th>预测 (h)</th><th>工时来源</th><th>采纳 (h)</th><th>人工费（元）</th>
                 </tr>
               </thead>
               <tbody>
@@ -797,10 +1164,18 @@ export function createCostHub(root, { api, toast }) {
                   const inhousePct = Math.round(((j.shares[0] || 0) + (j.shares[1] || 0) + (j.shares[2] || 0)) * 100);
                   return `<tr>
                     <td class="ch-row-code">M${j.row}</td>
-                    <td><span class="ch-row-name">${esc(j.cn)}</span><span class="ch-tag formula">${j.cost_row}</span><span class="ch-row-sub">${esc(j.stage)} · ${esc(j.en)}${j.travel_add > 0 ? ` · 含海外差旅 +${j.travel_add}/h` : ''}</span></td>
+                    <td><details class="ch-basis"><summary><span class="ch-row-name">${esc(j.cn)}</span> <span class="ch-tag formula">${j.cost_row}</span></summary>
+                      <div>${esc(j.basis)} = ${fmtDec.format(j.predicted_hours)} h</div>
+                      <span class="ch-row-sub">${esc(j.stage)} · ${esc(j.en)}${j.travel_add > 0 ? ` · 自制差旅 +${j.travel_add}/h` : ''}</span></details></td>
                     <td><input class="ch-num-in" style="width:66px" type="number" min="0" max="100" step="5" data-bu-make="${j.row}" value="${inhousePct}"> %</td>
                     <td>¥ ${money(j.blended_rate)}</td>
-                    <td><input class="ch-num-in" type="number" min="0" step="8" data-bu-hrs="${j.row}" value="${j.hours}"></td>
+                    <td data-predicted="${j.row}">${fmtDec.format(j.predicted_hours)}</td>
+                    <td><select class="ch-bucket-sel" data-bu-source="${j.row}">
+                      ${Object.entries({predicted:'工程预测',manual:'工程确认',historical:'历史实绩',unverified:'旧方案待核验'})
+                        .filter(([key]) => key !== 'unverified' || j.source === key)
+                        .map(([key,label]) => `<option value="${key}" ${key === j.source ? 'selected' : ''}>${label}</option>`).join('')}
+                    </select></td>
+                    <td><input class="ch-num-in" type="number" min="0" step="0.01" data-bu-hrs="${j.row}" value="${j.hours}"></td>
                     <td><b>¥ ${money(j.cost)}</b></td>
                   </tr>`;
                 }).join('')}
@@ -811,8 +1186,8 @@ export function createCostHub(root, { api, toast }) {
           <div class="ch-bu-direct-grid">
             ${BU_DIRECT_FIELDS.map((f) => `
               <div class="ch-bu-direct-item">
-                <label>${f.label}</label>
-                <input type="number" min="0" step="100" data-bu-di="${f.key}" value="${Math.round((bu.direct_inputs[f.key] || 0) * 100) / 100}">
+                <label>${f.label} ${bu.missing_inputs.includes(f.key) ? '<small>未录入</small>' : ''}</label>
+                <input type="number" min="0" step="100" data-bu-di="${f.key}" ${st.anchor_status[f.key] === 'complete' ? 'readonly' : ''} value="${Math.round((bu.direct_inputs[f.key] || 0) * 100) / 100}">
               </div>
             `).join('')}
           </div>
@@ -824,22 +1199,15 @@ export function createCostHub(root, { api, toast }) {
       b.onclick = () => { buStage = b.dataset.stage; renderBottomUp(st.result); };
     });
 
-    ws.querySelector('#chSeedBu').onclick = async () => {
-      try {
-        const seeded = await api('/api/cost/seed-bottomup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(buildPayload()),
-        });
-        st.bottomup.jobs = seeded.jobs;
-        st.bottomup.direct_inputs = seeded.direct_inputs;
-        st.bottomup.travel_rate = seeded.travel_rate;
-        st.bottomup.touched_rows = [];
-        scheduleCalc(true);
-        toast('已按当前 Top-Down 模型反算 42 工种初始工时');
-      } catch (err) {
-        toast('反算失败：' + (err.message || err), 'error');
-      }
+    ws.querySelector('#chSeedBu').onclick = () => {
+      if (st.bottomup.jobs.some(j => j.source !== 'predicted') &&
+          !window.confirm('恢复全部工种的工程预测将替换手填和历史工时，保留工价、配比和直接费用。继续吗？')) return;
+      for (const j of st.bottomup.jobs) j.source = 'predicted';
+      st.bottomup.touched_rows = [...new Set([
+        ...st.bottomup.edited_inputs.map(expenseRow),
+        ...st.bottomup.jobs.filter(j => j.custom_mix).map(j => costRow(j.row)),
+      ])];
+      scheduleCalc(true);
     };
 
     ws.querySelectorAll('[data-bu-mix]').forEach((btn) => {
@@ -847,12 +1215,30 @@ export function createCostHub(root, { api, toast }) {
         const sh = Number(btn.dataset.buMix) / 100;
         const visibleRows = new Set(jobs.map((j) => j.row));
         st.bottomup.jobs.forEach((j) => {
-          if (visibleRows.has(j.row)) j.shares = [sh, 0, 0, 1 - sh, 0];
+          if (visibleRows.has(j.row)) {
+            j.shares = [sh, 0, 0, 1 - sh, 0];
+            j.custom_mix = true;
+            markTouched(costRow(j.row));
+          }
         });
         scheduleCalc(true);
       };
     });
 
+    ws.querySelectorAll('[data-bu-source]').forEach(el => {
+      el.onchange = () => {
+        const item = st.bottomup.jobs.find(j => j.row === Number(el.dataset.buSource));
+        item.source = el.value;
+        if (el.value === 'predicted') {
+          const key = costRow(item.row);
+          if (!st.bottomup.jobs.some(j => costRow(j.row) === key && (j.source !== 'predicted' || j.custom_mix))
+              && !st.bottomup.edited_inputs.some(k => expenseRow(k) === key)) {
+            st.bottomup.touched_rows = st.bottomup.touched_rows.filter(k => k !== key);
+          }
+        } else markTouched(costRow(item.row));
+        scheduleCalc(true);
+      };
+    });
     ws.querySelectorAll('[data-bu-hrs]').forEach((el) => {
       el.onchange = () => {
         const row = Number(el.dataset.buHrs);
@@ -861,8 +1247,8 @@ export function createCostHub(root, { api, toast }) {
         const item = st.bottomup.jobs.find((j) => j.row === row);
         if (item) {
           item.hours = v;
-          const costRow = config.bottomup_jobs.find((x) => x.row === row)?.cost_row;
-          if (costRow && !st.bottomup.touched_rows.includes(costRow)) st.bottomup.touched_rows.push(costRow);
+          if (item.source !== 'historical') item.source = 'manual';
+          markTouched(costRow(row));
           scheduleCalc(true);
         }
       };
@@ -875,6 +1261,8 @@ export function createCostHub(root, { api, toast }) {
         const item = st.bottomup.jobs.find((j) => j.row === row);
         if (item) {
           item.shares = [v, 0, 0, 1 - v, 0];
+          item.custom_mix = true;
+          markTouched(costRow(row));
           scheduleCalc(true);
         }
       };
@@ -886,7 +1274,8 @@ export function createCostHub(root, { api, toast }) {
         const v = el.valueAsNumber;
         if (Number.isFinite(v) && v >= 0) {
           st.bottomup.direct_inputs[k] = v;
-          if (/^D\d+$/.test(k) && !st.bottomup.touched_rows.includes(k)) st.bottomup.touched_rows.push(k);
+          if (!st.bottomup.edited_inputs.includes(k)) st.bottomup.edited_inputs.push(k);
+          markTouched(expenseRow(k));
           scheduleCalc(true);
         }
       };
@@ -903,14 +1292,18 @@ export function createCostHub(root, { api, toast }) {
       const clamped = Math.min(50, Math.abs(r.diff_pct) / 2); // ±100% -> 50% width
       const dir = r.diff >= 0 ? 'pos' : 'neg';
       const sh = res.fused.shares[k];
-      const srcCtrl = isFormula
+      const srcCtrl = r.unallocated
+        ? '<span class="ch-tag anchor">采购合计 · 同组切换</span>'
+        : st.anchor_status[k] === 'complete'
+        ? '<span class="ch-tag anchor">清单已报齐</span>'
+        : isFormula
         ? '<span class="ch-tag formula">V13 自动重算</span>'
         : `<div class="ch-src-pills">
             <button type="button" class="${r.source === 'topdown' ? 'active' : ''}" data-fuse-row="${k}" data-src="topdown">模型</button>
             <button type="button" class="${r.source === 'bottomup' ? 'active' : ''}" data-fuse-row="${k}" data-src="bottomup">工时</button>
             <button type="button" class="${r.source === 'manual' ? 'active' : ''}" data-fuse-row="${k}" data-src="manual">手动</button>
           </div>`;
-      const fusedCell = r.source === 'manual'
+      const fusedCell = r.source === 'manual' && st.anchor_status[k] !== 'complete'
         ? `<input class="ch-num-in amt is-locked" type="number" min="0" step="100" data-fuse-man="${k}" value="${r.fused}">`
         : `<b>¥ ${money(r.fused)}</b>`;
 
@@ -924,7 +1317,7 @@ export function createCostHub(root, { api, toast }) {
         <td>¥ ${money(r.bottomup)}</td>
         <td class="ch-div-cell">
           <div class="ch-div-bar"><span class="ch-div-mid"></span><span class="ch-div-fill ${dir} ${r.alert ? 'alert' : ''}" style="width:${clamped.toFixed(1)}%"></span></div>
-          <div class="ch-div-txt ${r.alert ? 'alert' : ''}">${r.diff >= 0 ? '+' : ''}${money(r.diff)} (${r.diff_pct >= 0 ? '+' : ''}${r.diff_pct}%)</div>
+          <div class="ch-div-txt ${r.alert ? 'alert' : ''}">${r.unallocated ? '采购未拆分' : difference(r.diff,r.diff_pct)}</div>
         </td>
         <td style="text-align:center">${srcCtrl}</td>
         <td>${fusedCell}</td>
@@ -936,8 +1329,8 @@ export function createCostHub(root, { api, toast }) {
       <div class="panel ch-work-card">
         <div class="ch-card-head">
           <div>
-            <h3>双引擎成本对比与逐行融合（Top-Down vs. Bottom-Up）</h3>
-            <small>自动比对「历史模型」与「工程工时核算」的 20 项差异；偏差超过 ±20% 自动预警，每一行可自由切换采纳来源（模型 / 工时 / 手动）。</small>
+            <h3>双引擎对比与逐项采纳</h3>
+            <small>直接成本超过 1,000 元且偏差超过 20% 时提示。历史基数为零时仅比较金额。采用工程值的 D16 按融合总成本计提质保与质量费。</small>
           </div>
           <div class="ch-actions">
             <button type="button" class="btn btn-ghost sm" id="chAllTd">全部采纳历史模型</button>
@@ -960,7 +1353,7 @@ export function createCostHub(root, { api, toast }) {
                 <td>项目总成本 · Total Cost</td>
                 <td>¥ ${money(res.topdown.total_cost)}</td>
                 <td>¥ ${money(res.bottomup.total_cost)}</td>
-                <td>${cmp.total_diff >= 0 ? '+' : ''}${money(cmp.total_diff)} (${cmp.total_diff_pct >= 0 ? '+' : ''}${cmp.total_diff_pct}%)</td>
+                <td>${difference(cmp.total_diff,cmp.total_diff_pct)}</td>
                 <td style="text-align:center">融合结果</td>
                 <td>¥ ${money(res.fused.total_cost)}</td>
                 <td>100.00%</td>
@@ -1019,18 +1412,18 @@ export function createCostHub(root, { api, toast }) {
     box.innerHTML = `
       <div class="ch-card-head">
         <div>
-          <h3>商务报价模拟 · Commercial Simulation</h3>
-          <small>统一联动原版 V13 第 4 页 Total Cost、第 1 页 China&IC FCA（A/B/C 三栏）、第 2 页 Executive Summary 与第 3 页 Cost Opp&Risk。</small>
+          <h3>商务报价模拟</h3>
+          <small>联动 V13 工作簿的总成本、FCA 报价、项目摘要和机会与风险四张工作表。</small>
         </div>
       </div>
 
       <div class="ch-margin-bar">
-        <label style="font-size:13px;font-weight:600">目标毛利率 (Margin)</label>
-        <input type="range" id="chMarginRange" min="0" max="35" step="0.1" value="${(f.margin * 100).toFixed(2)}">
+        <label for="chMarginNum">目标毛利率</label>
+        <input type="range" aria-label="目标毛利率滑块" id="chMarginRange" min="0" max="35" step="0.1" value="${(f.margin * 100).toFixed(2)}">
         <input type="number" id="chMarginNum" class="ch-num-in" min="0" max="80" step="0.1" value="${(f.margin * 100).toFixed(2)}"> %
-        <span style="color:var(--dim);font-size:12.5px">增值税率</span>
+        <label for="chVatNum">增值税率</label>
         <input type="number" id="chVatNum" class="ch-num-in" style="width:66px" min="0" max="30" step="1" value="${(f.vat_rate * 100).toFixed(0)}"> %
-        <span style="color:var(--dim);font-size:12.5px">客户目标价</span>
+        <label for="chTargetPrice">客户目标价（元）</label>
         <input type="number" id="chTargetPrice" class="ch-num-in amt" min="0" step="10000" value="${fca.target_price || ''}" placeholder="选填">
         ${fca.target_price > 0 ? `<span style="font-size:12.5px;color:var(--ch-pos)">目标成本上限：<b>¥ ${money(fca.target_cost_cap)}</b></span>` : ''}
       </div>
@@ -1097,17 +1490,6 @@ export function createCostHub(root, { api, toast }) {
         </div>
       </details>
 
-      <details class="ch-details" ${openStates[2] ? 'open' : ''}>
-        <summary>报价测算方案库 · 保存与双方案对比 <span>${plansCache.length ? `已保存 ${plansCache.length} 个方案` : '支持正式版与路演版'}</span></summary>
-        <div class="ch-details-body">
-          <div class="ch-plan-bar">
-            <input type="text" id="chPlanName" maxlength="60" placeholder="输入方案名称，例如：UB SUB 焊装海外初版报价">
-            <button type="button" class="btn btn-primary sm" id="chSavePlan">保存当前方案</button>
-          </div>
-          <div id="chPlanTableWrap"></div>
-          <div id="chPlanDiffWrap" style="margin-top:12px"></div>
-        </div>
-      </details>
     `;
 
     // 绑定商务事件
@@ -1165,8 +1547,7 @@ export function createCostHub(root, { api, toast }) {
       btn.onclick = () => { st.opp_risk.splice(Number(btn.dataset.oppDel), 1); scheduleCalc(true); };
     });
 
-    box.querySelector('#chSavePlan').onclick = savePlan;
-    renderPlansTable();
+
   }
 
   async function refreshPlans() {
@@ -1180,6 +1561,7 @@ export function createCostHub(root, { api, toast }) {
   function renderPlansTable() {
     const wrap = root.querySelector('#chPlanTableWrap');
     if (!wrap) return;
+    root.querySelector('#chPlanSummary').textContent = plansCache.length ? `已保存 ${plansCache.length} 个方案` : '可保存已完成的测算';
     if (!plansCache.length) {
       wrap.innerHTML = '<div style="font-size:12.5px;color:var(--dim)">暂未保存报价测算方案。</div>';
       return;
@@ -1207,21 +1589,31 @@ export function createCostHub(root, { api, toast }) {
     wrap.querySelectorAll('[data-plan-open]').forEach((b) => {
       b.onclick = async () => {
         try {
+          const seq = ++sourceSeq;
           const data = await api('/api/cost/plans/' + encodeURIComponent(b.dataset.planOpen));
+          if (seq !== sourceSeq) return;
           const p = data.payload;
           st.business = p.business || 'biw';
           st.region = p.region || 'overseas';
+          resetList();
+          st.parsed_list = p.parsed_list || null;
+          st.anchor_status = { ...(p.anchor_status || {}) };
           st.anchor_amount = p.anchor_amount || 0;
           st.anchor_rows = p.anchor_rows || ['D4', 'D10'];
           st.anchor_breakdown = p.anchor_breakdown || {};
           st.use_anchor_breakdown = !!p.use_anchor_breakdown;
           st.meta = { ...st.meta, ...(p.meta || {}) };
+          setEngineering(p.engineering || p.meta, p.engineering_origin);
           st.rates = { ...st.rates, ...(p.rates || {}) };
           st.fx = { ...st.fx, ...(p.fx || {}) };
-          st.topdown = { weights: { ...(p.topdown?.weights || {}) }, locked_amounts: { ...(p.topdown?.locked_amounts || {}) } };
-          st.bottomup = p.bottomup ? { ...p.bottomup, touched_rows: [] } : { jobs: [], direct_inputs: {}, travel_rate: 0, touched_rows: [] };
+          st.topdown = { ...p.topdown, weights: { ...(p.topdown?.weights || {}) }, locked_amounts: { ...(p.topdown?.locked_amounts || {}) } };
+          st.bottomup = p.bottomup ? { ...blankBu(), ...p.bottomup } : blankBu();
+          const legacy = st.bottomup.jobs.some(j => j.source === 'estimated');
+          if (legacy) toast('旧方案的反算工时已替换为工程预测，原档案未改动。请复核工程量和费用。');
           st.fusion = p.fusion || { default_mode: 'topdown', sources: {}, manual_amounts: {} };
+          st.engineView = p.engine_view || (Object.keys(st.fusion.sources).length ? 'hybrid' : st.fusion.default_mode);
           st.fca = { ...st.fca, ...(p.fca || {}) };
+          renderDraftBannerAndDetail();
           st.opp_risk = (p.opp_risk || []).map((x) => ({ ...x, include: x.include !== false && x.deviation !== 'N' }));
           syncControls();
           await runCalculate();
@@ -1240,9 +1632,9 @@ export function createCostHub(root, { api, toast }) {
             <thead><tr><th>差异项</th><th>基准 · ${esc(diff.baseline.name)}</th><th>对比 · ${esc(diff.current.name)}</th><th>差额</th></tr></thead>
             <tbody>${diff.diffs.length ? diff.diffs.map((d) => `<tr>
               <td>${esc(d.label)}</td>
-              <td>${d.unit === '%' ? d.baseline.toFixed(2) + '%' : '¥ ' + money(d.baseline)}</td>
-              <td>${d.unit === '%' ? d.current.toFixed(2) + '%' : '¥ ' + money(d.current)}</td>
-              <td style="color:${d.delta > 0 ? 'var(--ch-warn)' : 'var(--ch-pos)'};font-weight:600">${d.delta >= 0 ? '+' : ''}${d.unit === '%' ? d.delta.toFixed(2) + '%' : '¥ ' + money(d.delta)}</td>
+              <td>${planValue(d.baseline, d.unit)}</td>
+              <td>${planValue(d.current, d.unit)}</td>
+              <td style="color:${d.delta > 0 ? 'var(--ch-warn)' : 'var(--ch-pos)'};font-weight:600">${d.delta >= 0 ? '+' : ''}${planValue(d.delta, d.unit)}</td>
             </tr>`).join('') : '<tr><td colspan="4" style="text-align:center;color:var(--dim)">两套方案完全一致</td></tr>'}</tbody></table></div>`;
         } catch (err) { toast('对比失败：' + (err.message || err), 'error'); }
       };
@@ -1266,7 +1658,7 @@ export function createCostHub(root, { api, toast }) {
       await api('/api/cost/plans', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, payload: buildPayload() }),
+        body: JSON.stringify({ name, payload: { ...checkedPayload(), parsed_list: st.parsed_list, engine_view: st.engineView } }),
       });
       input.value = '';
       toast('已保存方案：' + name);
@@ -1283,7 +1675,7 @@ export function createCostHub(root, { api, toast }) {
       const res = await fetch('/api/cost/export-v13', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildPayload()),
+        body: JSON.stringify(checkedPayload()),
       });
       if (!res.ok) {
         let detail = '导出失败';
@@ -1303,21 +1695,22 @@ export function createCostHub(root, { api, toast }) {
     } catch (err) {
       toast(err.message || '导出失败', 'error');
     } finally {
-      btn.disabled = false;
+      btn.disabled = !ready;
       btn.innerHTML = old;
     }
   }
 
-  let initialized = false;
-  async function ensureInit() {
-    if (initialized) return;
-    initialized = true;
-    config = await api('/api/cost/presets');
-    renderShell();
-    applyPreset('biw', 'overseas', { keepAnchor: false });
-    syncControls();
-    await runCalculate();
-    await refreshPlans();
+  let initialization;
+  function ensureInit() {
+    // 页签切换与清单带入可能同时请求初始化，二者必须等待同一份预设。
+    return initialization ??= (async () => {
+      config = await api('/api/cost/presets');
+      renderShell();
+      applyPreset('biw', 'overseas', { keepAnchor: false });
+      syncControls();
+      await runCalculate();
+      await refreshPlans();
+    })().catch(err => { initialization = null; throw err; });
   }
 
   return {

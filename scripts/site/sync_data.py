@@ -17,7 +17,7 @@ def _api(root, bundle, conn):
     # Run just the desktop endpoint bodies. Importing the FastAPI server would
     # load .env, change global masking state and configure desktop logging.
     path = root / "quotes/app/web/server.py"
-    wanted = {"api_meta", "api_files", "api_coverage", "environment"}
+    wanted = {"api_meta", "api_files", "api_coverage", "_environment_info"}
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     tree.body = [f for f in tree.body if isinstance(f, ast.FunctionDef) and f.name in wanted]
     if {f.name for f in tree.body} != wanted or len(tree.body) != len(wanted):
@@ -67,7 +67,7 @@ def sync(root: Path, public: Path):
         api = _api(root, bundle, conn)
         meta, files = api.api_meta(), api.api_files()
         meta["category_labels"] = dict(sorted(meta["category_labels"].items()))
-        index = dict(meta=meta, files=files, environment=api.environment(), bundle=bundle.base.name)
+        index = dict(meta=meta, files=files, environment=api._environment_info(), bundle=bundle.base.name)
         coverage = {
             project: {cat: api.api_coverage(project or None, cat or None)
                       for cat in ["", *meta["categories"]]}

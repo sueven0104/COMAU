@@ -1,10 +1,9 @@
 """Tesla CostBreakdown. F、G、H 联合识别，独立核对单位与历史报价范围。"""
 import re
-from statistics import median
 from xml.dom import minidom
 
 from .matcher import MatchResult
-from ..pricing import prefer_ba_deal, price_summary_label, trimmed_mean
+from ..pricing import confidence, prefer_ba_deal, reference_price
 
 RULES = {
     ("Robot 7-axis","Manufacturing-Line Robot 7th Axis","41.31.19.03"):
@@ -39,8 +38,12 @@ def match(line, lookup):
     if line.product not in ("Robot 7-axis","HIP"):
         return MatchResult(line.row_index,"弱匹配",quote_item_ids=ids,basis=basis,explanation=note)
     prices = [i["unit_price"] for i in items]
-    return MatchResult(line.row_index,"相似匹配",round(trimmed_mean(prices),2),
-        (min(prices),max(prices)),ids,f"{basis} · {price_summary_label(len(ids))}",note,"CNY")
+    value, method = reference_price(items, prices)
+    bounds = min(prices), max(prices)
+    return MatchResult(line.row_index, "相似匹配" if value is not None else "弱匹配",
+        round(value, 2) if value is not None else None, bounds, ids, f"{basis} · {method}", note, "CNY",
+        tax_included=0, unit=line.unit, sample_count=len(items),
+        confidence_label=confidence(items, value, bounds))
 
 
 GREENS = {

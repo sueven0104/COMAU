@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from .engineering import normalize_engineering, predict_hours
 from .presets import (
     BOTTOMUP_JOBS,
     DIRECT_ROW_KEYS,
@@ -39,14 +40,57 @@ def _preset_for(business: str, region: str) -> dict:
     return PRESETS.get(key, PRESETS["biw_overseas"])
 
 
+_RATE_LIMITS = {
+    "inflation": .5, "duty_rate": 1., "contingency": .5, "overhead": .5,
+    "warranty_rate": .2, "quality_rate": .2, "margin": .95, "vat_rate": .5,
+}
+
+
+def _number(value, name, maximum=math.inf):
+    x = _f(value, math.nan)
+    if isinstance(value, bool) or not math.isfinite(x) or not 0 <= x <= maximum:
+        limit = f"至 {maximum:g}" if math.isfinite(maximum) else "以上"
+        raise ValueError(f"{name} 请输入 0 {limit}的有限数值")
+    return x
+
+
+def _coverage(payload, preset):
+    """只有显式报齐的、有历史权重的科目能确定估算规模。局部明细只提供金额下限。"""
+    weights = preset["direct_weights"]
+    allowed = {row["key"] for row in V13_ROWS if row.get("anchorable")}
+    keys = list(dict.fromkeys(payload.get("anchor_rows") or preset["default_anchor_rows"]))
+    if any(k not in allowed for k in keys):
+        raise ValueError("采购锚点含无效科目")
+    if not payload.get("use_anchor_breakdown"):
+        if any(weights[k] <= 0 for k in keys):
+            raise ValueError("零历史权重科目不能用于反推，请将已知金额录入对应成本行")
+        return keys, {}, {}
+    amounts = payload.get("anchor_breakdown") or {}
+    if not isinstance(amounts, dict) or set(amounts) - allowed:
+        raise ValueError("清单含无效的分项科目")
+    known = {k: _number(v, k) for k, v in amounts.items()}
+    status = payload.get("anchor_status") or {}
+    if not isinstance(status, dict) or any(
+        k not in allowed or s not in ("unknown", "partial", "complete") for k, s in status.items()
+    ):
+        raise ValueError("采购科目报齐状态无效")
+    complete = [k for k, s in status.items() if s == "complete"]
+    if not complete:
+        raise ValueError("请确认至少一个已报齐、金额和历史权重均大于零的采购科目")
+    if any(weights[k] <= 0 or known.get(k, 0) <= 0 for k in complete):
+        raise ValueError("零金额或零历史权重科目不能作为反推依据")
+    partial = {k: v for k, v in known.items() if v > 0 and k not in complete}
+    return complete, known, partial
+
+
 def _apply_v13_tail(direct: dict[str, float], rates: dict[str, float], region: str) -> dict[str, Any]:
     """根据 D4..D19 直接成本，按 V13 原生公式计算 D20..D24、E4..E24、D25..D27、D31、E31。"""
-    infl_r = _clamp(_f(rates.get("inflation"), 0.01), 0.0, 0.5)
-    duty_r = _clamp(_f(rates.get("duty_rate"), 0.0), 0.0, 1.0) if region == "overseas" else 0.0
-    cont_r = _clamp(_f(rates.get("contingency"), 0.01), 0.0, 0.5)
-    oh_r = _clamp(_f(rates.get("overhead"), 0.0149), 0.0, 0.5)
-    margin = _clamp(_f(rates.get("margin"), 0.13), 0.0, 0.95)
-    vat_r = _clamp(_f(rates.get("vat_rate"), 0.13), 0.0, 0.5)
+    infl_r = rates["inflation"]
+    duty_r = rates["duty_rate"]
+    cont_r = rates["contingency"]
+    oh_r = rates["overhead"]
+    margin = rates["margin"]
+    vat_r = rates["vat_rate"]
 
     d_sum = sum(max(0.0, _f(direct.get(k), 0.0)) for k in DIRECT_ROW_KEYS)
     d20 = d_sum * infl_r
@@ -89,28 +133,67 @@ def _apply_v13_tail(direct: dict[str, float], rates: dict[str, float], region: s
     }
 
 
-def _compute_topdown(payload: dict, preset: dict, region: str, rates: dict[str, float]) -> dict[str, Any]:
-    """严格 100% 闭环的 Top-Down 求解器：
-    - 尾部 4 项 (D20..D23) 严格服从 V13 原生公式，其合计占总成本比例由 4 个费率唯一决定：
-        K = (1 + i + duty) * (1 + oh) / (1 - cont),  S_direct = 1 / K
-    - D4..D19 全部直接成本占比之和恒等于 S_direct，从而保证全部 20 项占总成本比例之和恒等于 100.00%！
-    - 支持两种编辑：
-        1) 编辑任意直接成本行的「占总成本 %」(edited_share)：自动按比例配平其余未锁定行，
-           使该行精确等于输入百分比、全部 20 行合计精确 100.00%，并重算所有关联金额；
-        2) 锁定任意行的「固定金额」(locked_amounts)：闭式解出总成本 T = (M_anchor + M_locked) / (S_direct - S_free)，
-           保持锁定行和锚点行金额精确不变，其余行全部同步重算。
-    """
-    td = payload.get("topdown") or {}
-    anchor_amount = max(0.0, _f(payload.get("anchor_amount"), preset["default_anchor_amount"]))
-    anchor_rows = payload.get("anchor_rows") or preset["default_anchor_rows"]
-    anchor_rows = [k for k in anchor_rows if k in DIRECT_ROW_KEYS]
-    if not anchor_rows:
-        anchor_rows = list(preset["default_anchor_rows"])
+def _apply_share_edit(direct, key, ratio, anchors, locked, imported, floors, weights):
+    """ratio 是占直接成本比例。已报齐金额、固定金额和部分报价下限优先。"""
+    invalid = "目标占比与采购金额、固定金额或已知报价冲突"
+    if key not in anchors:
+        # 锚点决定的其余金额不变，解 x = ratio × (x + others)。
+        if ratio >= 1:
+            raise ValueError(invalid)
+        value = sum(v for k, v in direct.items() if k != key) * ratio / (1 - ratio)
+        if value < floors.get(key, 0) - .005:
+            raise ValueError(invalid)
+        direct[key] = value
+        return
 
-    infl_r = _clamp(_f(rates.get("inflation"), 0.01), 0.0, 0.5)
-    duty_r = _clamp(_f(rates.get("duty_rate"), 0.0), 0.0, 1.0) if region == "overseas" else 0.0
-    cont_r = _clamp(_f(rates.get("contingency"), 0.01), 0.0, 0.5)
-    oh_r = _clamp(_f(rates.get("overhead"), 0.0149), 0.0, 0.5)
+    free = [k for k in direct if k not in anchors and k not in locked]
+    base = sum(direct[k] for k in direct if k not in free)
+    if imported:
+        # 分项锚点金额固定，目标占比唯一确定直接成本总和。
+        if ratio <= 0:
+            raise ValueError(invalid)
+        available = direct[key] / ratio - base
+        while free:
+            weight = sum(weights[k] for k in free)
+            if available < -.005 or (weight <= 0 and available > .005):
+                raise ValueError(invalid)
+            scale = max(0., available) / (weight or 1)
+            constrained = [k for k in free if weights[k] * scale < floors.get(k, 0)]
+            if not constrained:
+                for k in free:
+                    direct[k] = weights[k] * scale
+                return
+            for k in constrained:
+                direct[k] = floors[k]
+                available -= direct[k]
+                free.remove(k)
+        if abs(available) > .005:
+            raise ValueError(invalid)
+    else:
+        # 仅确认总额时，其他未锁定的锚点科目与自由行共用同一缩放倍数。
+        others = [k for k in anchors if k != key and k not in locked]
+        budget = direct[key] + sum(direct[k] for k in others)
+        denominator = sum(weights[k] for k in others) + ratio * sum(weights[k] for k in free)
+        if denominator <= 0 or budget < ratio * base - .005:
+            raise ValueError(invalid)
+        scale = max(0., budget - ratio * base) / denominator
+        for k in others + free:
+            direct[k] = weights[k] * scale
+        direct[key] = budget - sum(direct[k] for k in others)
+
+
+def _compute_topdown(payload: dict, preset: dict, region: str, rates: dict[str, float]) -> dict[str, Any]:
+    """按已报齐科目确定规模，按历史权重计算其余项，最后满足固定额和分项下限。"""
+    td = payload.get("topdown") or {}
+    # 在历史模型中锁定某个采购行只改变该模型的假设，不改写原始采购总额。
+    shared_amount = payload.get("anchor_amount", preset["default_anchor_amount"])
+    anchor_amount = _number(td.get("reference_amount", shared_amount), "采购金额")
+    anchor_rows, bucket_amounts, partial = _coverage(payload, preset)
+
+    infl_r = rates["inflation"]
+    duty_r = rates["duty_rate"]
+    cont_r = rates["contingency"]
+    oh_r = rates["overhead"]
 
     # V13 尾部 4 项公式决定的总成本/直接成本恒定倍数 K，以及直接成本总占比 S_direct
     k_mult = (1.0 + infl_r + duty_r) * (1.0 + oh_r) / (1.0 - cont_r)
@@ -118,80 +201,38 @@ def _compute_topdown(payload: dict, preset: dict, region: str, rates: dict[str, 
 
     # 1. 读取当前权重并归一化到总和 = s_direct（即每行占总成本 T 的真实目标比例）
     raw_weights = td.get("weights") or {}
-    base_w = {k: max(0.0, _f(raw_weights.get(k), preset["direct_weights"][k])) for k in DIRECT_ROW_KEYS}
+    base_w = {k: _number(raw_weights.get(k, preset["direct_weights"][k]), f"{k} 权重") for k in DIRECT_ROW_KEYS}
     w_sum = sum(base_w.values())
     if w_sum <= 1e-9:
-        base_w = dict(preset["direct_weights"])
-        w_sum = sum(base_w.values()) or 1.0
+        raise ValueError("采购科目权重不可全部为零")
     shares_t = {k: base_w[k] / w_sum * s_direct for k in DIRECT_ROW_KEYS}
 
     # 2. 用户显式锁定为固定金额的行（例如 Bidding Cost = 1,000,000）
     raw_locked = td.get("locked_amounts") or {}
-    locked = {k: max(0.0, _f(v)) for k, v in raw_locked.items() if k in DIRECT_ROW_KEYS and v is not None and v != ""}
+    locked = {k: _number(v, f"{k} 固定金额") for k, v in raw_locked.items() if k in DIRECT_ROW_KEYS and v is not None and v != ""}
 
     # 3. 清单锚点分项金额
-    bucket_amounts = payload.get("anchor_breakdown") or {}
-    use_breakdown = bool(payload.get("use_anchor_breakdown")) and sum(
-        max(0.0, _f(bucket_amounts.get(k), 0.0)) for k in anchor_rows
-    ) > 0
+    use_breakdown = bool(payload.get("use_anchor_breakdown"))
     if use_breakdown:
-        anchor_amount = sum(max(0.0, _f(bucket_amounts.get(k), 0.0)) for k in anchor_rows)
+        anchor_amount = sum(bucket_amounts[k] for k in anchor_rows)
+        for k, value in locked.items():
+            if k in anchor_rows and abs(value - bucket_amounts[k]) > .005:
+                raise ValueError(f"{k} 已报齐，请先解除固定金额或调整清单")
+            if value < partial.get(k, 0) - .005:
+                raise ValueError(f"{k} 固定金额不能低于已报金额")
 
-    # 4. 如果用户本次直接修改了某一行 k 的「占总成本 %」(edited_share = {"key": "D7", "pct": 10.0})
-    #    自动按比例配平其他直接成本行，使 k 精确等于目标占比，且全部 20 行总和精确 100.00%
-    edited = td.get("edited_share")
-    if isinstance(edited, dict) and edited.get("key") in DIRECT_ROW_KEYS:
-        ek = edited["key"]
-        target_s = _clamp(_f(edited.get("pct"), 0.0) / 100.0, 0.0, s_direct - 1e-4)
-        # 若该行此前锁了金额，改比例意味着解除金额锁定
-        locked.pop(ek, None)
-
-        if ek in anchor_rows and use_breakdown and _f(bucket_amounts.get(ek), 0.0) > 0 and target_s > 1e-6:
-            # 锚点行直接由真实草稿金额决定总成本 T = M_ek / target_s，其他锚点行保持草稿金额，其余自由行等比填满剩余空间
-            t_target = _f(bucket_amounts.get(ek)) / target_s
-            other_fixed_s = 0.0
-            for k in anchor_rows:
-                if k == ek:
-                    shares_t[k] = target_s
-                else:
-                    shares_t[k] = _f(bucket_amounts.get(k), 0.0) / t_target
-                    other_fixed_s += shares_t[k]
-            rem_s = max(0.0, s_direct - target_s - other_fixed_s)
-            free_others = [k for k in DIRECT_ROW_KEYS if k not in anchor_rows]
-            old_free = sum(shares_t[k] for k in free_others)
-            if old_free > 1e-9:
-                for k in free_others:
-                    shares_t[k] = shares_t[k] * (rem_s / old_free)
-            elif free_others:
-                for k in free_others:
-                    shares_t[k] = rem_s / len(free_others)
-        else:
-            # 通用配平：将剩余直接成本空间 (s_direct - target_s) 按原比例分配给所有其他直接成本行
-            others = [k for k in DIRECT_ROW_KEYS if k != ek]
-            old_others = sum(shares_t[k] for k in others)
-            rem_s = max(0.0, s_direct - target_s)
-            shares_t[ek] = target_s
-            if old_others > 1e-9:
-                scale = rem_s / old_others
-                for k in others:
-                    shares_t[k] = shares_t[k] * scale
-            else:
-                # 兜底按预设权重分配
-                p_sum = sum(preset["direct_weights"][k] for k in others) or 1.0
-                for k in others:
-                    shares_t[k] = rem_s * (preset["direct_weights"][k] / p_sum)
-
-    # 5. 确保锚点占比之和为正，计算各直接成本行金额（无重复计入、无意外联动放大）
+    edited = td.get("edited_share") or {}
+    key = edited.get("key")
+    if key in DIRECT_ROW_KEYS:
+        locked.pop(key, None)
+    elif edited:
+        raise ValueError("待调整的占比科目无效")
     anchor_s_sum = sum(shares_t[k] for k in anchor_rows)
     if anchor_s_sum <= 1e-6:
-        for k in anchor_rows:
-            shares_t[k] = max(0.01, preset["direct_weights"][k] / 100.0 * s_direct)
-        tot_s = sum(shares_t.values())
-        shares_t = {k: v / tot_s * s_direct for k, v in shares_t.items()}
-        anchor_s_sum = sum(shares_t[k] for k in anchor_rows)
+        raise ValueError("反推依据的有效占比为零，请检查采购科目及权重")
 
     direct: dict[str, float] = {}
-    # 5a. 先确定锚点行金额（若用户直接修改了某个锚点行金额，则同步更新有效锚点总额，驱动所有未锁定行重算）
+    # 锁定已选采购行时，同步更新有效反推金额。
     for k in anchor_rows:
         if k in locked:
             direct[k] = locked[k]
@@ -201,27 +242,34 @@ def _compute_topdown(payload: dict, preset: dict, region: str, rates: dict[str, 
             direct[k] = anchor_amount * (shares_t[k] / anchor_s_sum)
     effective_anchor_amount = sum(direct[k] for k in anchor_rows)
 
-    # 5b. 非锚点直接成本行：锁定行保持用户输入的固定金额；其余行按当前锚点总额与比例实时反推
+    # 已知成本作为同一科目估算值的下限，不能再累加一次。
     for k in DIRECT_ROW_KEYS:
         if k in anchor_rows:
             continue
         if k in locked:
             direct[k] = locked[k]
         else:
-            direct[k] = effective_anchor_amount * (shares_t[k] / anchor_s_sum)
+            estimate = effective_anchor_amount * (shares_t[k] / anchor_s_sum)
+            direct[k] = max(estimate, partial.get(k, 0.0))
 
+    if key in DIRECT_ROW_KEYS:
+        target = _number(edited.get("pct"), "目标占比", 100 * s_direct) / 100
+        _apply_share_edit(direct, key, target / s_direct, anchor_rows, locked,
+                          use_breakdown, partial, base_w)
     res = _apply_v13_tail(direct, rates, region)
-    # 返回精确归一化后的实际占总成本百分比 (0..100) 作为下一次编辑的基准，确保界面永远精确 100.00%
-    normalized_weights = {k: round(res["shares"][k] * 100.0, 4) for k in DIRECT_ROW_KEYS}
+    if key in DIRECT_ROW_KEYS and abs(res["shares"][key] - target) > 1e-7:
+        raise ValueError("目标占比与已知金额或固定金额冲突，请调整后重试")
+    normalized_weights = {k: res["shares"][k] * 100.0 for k in DIRECT_ROW_KEYS}
     multiplier = (res["total_cost"] / effective_anchor_amount) if effective_anchor_amount > 0 else 0.0
     res.update({
         "anchor_amount": effective_anchor_amount,
         "anchor_rows": anchor_rows,
+        "partial_amounts": partial,
         "weights": normalized_weights,
         "locked_amounts": locked,
         "multiplier": multiplier,
         "multiplier_warning": multiplier > 5.0,
-        "direct_share_target": round(s_direct * 100.0, 4),
+        "direct_share_target": s_direct * 100.0,
     })
     return res
 
@@ -246,62 +294,100 @@ def _job_blended_rate(job: dict, region: str, custom_rates: list[float] | None =
     return blended, travel, share_sum
 
 
-def seed_bottomup_from_topdown(topdown_res: dict, business: str, region: str) -> dict[str, Any]:
-    """把 Top-Down 倒推出的金额按 V13 工种拆分权重反算成 42 工种的初始工时与直接费用，
-    让正式版用户切到 Bottom-Up 时立刻有可微调的合理基准，而不是从 42 个 0 开始。"""
-    amounts = topdown_res["amounts"]
-    total_cost = topdown_res["total_cost"]
-    preset = _preset_for(business, region)
-    w_r = preset["rates"]["warranty_rate"]
-    q_r = preset["rates"]["quality_rate"]
-
-    manpower_amounts = _split_total_cost_to_manpower(amounts, total_cost, region, w_r, q_r)
-
-    jobs_state = []
-    for job in BOTTOMUP_JOBS:
-        row = job["row"]
-        blended, _, _ = _job_blended_rate(job, region)
-        amt = manpower_amounts.get(row, 0.0)
-        hrs = round(amt / blended, 2) if blended > 0 else 0.0
-        jobs_state.append({
-            "row": row,
-            "hours": hrs,
-            "rates": list(job["rates"]),
-            "shares": list(job["shares"]),
-        })
-
-    direct_inputs = {
-        "D4": round(amounts["D4"], 2),
-        "D5": round(amounts["D5"], 2),
-        "D6": round(amounts["D6"], 2),
-        "D10": round(amounts["D10"], 2),
-        "D13": round(amounts["D13"], 2),
-        "D14": round(amounts["D14"], 2),
-        "D17": round(amounts["D17"], 2),
-        "D18": round(amounts["D18"], 2),
-        "D19": round(amounts["D19"], 2),
-        "pack_freight": round(manpower_amounts.get(44, 0.0), 2),
-        "measurement": round(manpower_amounts.get(49, 0.0) + manpower_amounts.get(50, 0.0), 2),
-        "lifting": round(manpower_amounts.get(51, 0.0) + manpower_amounts.get(52, 0.0), 2),
-        "consumables": round(manpower_amounts.get(53, 0.0), 2),
-        "certification": round(manpower_amounts.get(54, 0.0), 2),
-        "workshop_rent": round(manpower_amounts.get(55, 0.0), 2),
-    }
-    return {
-        "jobs": jobs_state,
-        "direct_inputs": direct_inputs,
-        "travel_rate": OVERSEAS_TRAVEL_RATE if region == "overseas" else 0.0,
-    }
+_PURCHASE_KEYS = tuple(r["key"] for r in V13_ROWS if r.get("anchorable"))
+_EXPENSE_KEYS = ("D13", "D18", "D19", "measurement", "lifting", "pack_freight",
+                 "consumables", "certification", "workshop_rent")
 
 
-def _compute_bottomup(payload: dict, topdown_res: dict, business: str, region: str, rates: dict[str, float]) -> dict[str, Any]:
-    bu = payload.get("bottomup")
-    if not bu or not bu.get("jobs"):
-        bu = seed_bottomup_from_topdown(topdown_res, business, region)
+def _engineering_inputs(payload, business, region):
+    supplied = payload.get("engineering", (payload.get("bottomup") or {}).get("engineering", {}))
+    if not isinstance(supplied, dict):
+        raise ValueError("工程参数应为对象")
+    # 旧方案的机器人和 PLC 数量保存在项目抬头；新方案以工程表为准。
+    meta = payload.get("meta") or {}
+    original = {k: meta[k] for k in ("robot_qty", "plc_qty") if k in meta}
+    return normalize_engineering({**original, **supplied}, business, region)
 
-    travel_rate = max(0.0, _f(bu.get("travel_rate"), OVERSEAS_TRAVEL_RATE if region == "overseas" else 0.0))
-    job_by_row = {int(j["row"]): j for j in (bu.get("jobs") or []) if "row" in j}
-    di = bu.get("direct_inputs") or {}
+
+def _direct_cost_inputs(payload, bu):
+    """工程核算只接受已知的采购金额、分项和显式费用，不拿历史模型补齐缺项。"""
+    entered = bu.get("direct_inputs") or {}
+    if not isinstance(entered, dict):
+        raise ValueError("工程费用应为分项金额")
+    # 浏览器会回传展示值。只有用户明确改过的行才覆盖本次清单。
+    edited = bu.get("edited_inputs", entered)
+    if "edited_inputs" not in bu and any(j.get("source") == "estimated" for j in bu.get("jobs", [])):
+        edited = []  # 旧版自动拆出的金额不可当作实付费用
+    if any(k not in entered or k not in _PURCHASE_KEYS + _EXPENSE_KEYS for k in edited):
+        raise ValueError("工程直接费用包含未知或缺失的录入项")
+    values = {k: _number(entered[k], k) for k in edited}
+    allocation = []
+    if payload.get("use_anchor_breakdown"):
+        amounts = payload.get("anchor_breakdown") or {}
+        if not isinstance(amounts, dict) or set(amounts) - set(_PURCHASE_KEYS):
+            raise ValueError("清单含无效的采购科目")
+        for k, v in amounts.items():
+            known = _number(v, k)
+            if known:
+                values.setdefault(k, known)
+    else:
+        keys = list(dict.fromkeys(payload.get("anchor_rows") or ["D4", "D10"]))
+        if any(k not in _PURCHASE_KEYS for k in keys):
+            raise ValueError("采购科目无效")
+        amount = _number(payload.get("anchor_amount", 0), "采购总额")
+        missing = [k for k in keys if k not in values]
+        if missing and amount:
+            remainder = amount - sum(values.get(k, 0) for k in keys)
+            if remainder < -.005:
+                raise ValueError("工程采购分项超过采购总额，请核对分项或修改总额")
+            # 无分项单据时只计采购总额一次，不借用历史比例伪造采购拆分。
+            values[missing[0]] = max(0., remainder)
+            if len(missing) > 1 and remainder > 0:
+                allocation = missing
+    return values, allocation, list(edited)
+
+
+def _rates(payload, preset, region):
+    user = payload.get("rates") or {}
+    rates = {k: _number(user.get(k, v), k, _RATE_LIMITS[k]) for k, v in preset["rates"].items()}
+    if region == "domestic":
+        rates["duty_rate"] = 0.
+    return rates
+
+
+def seed_bottomup(payload: dict) -> dict:
+    """仅由工程输入生成基准，可在采购未报齐时单独请求。"""
+    business, region = payload.get("business", "biw"), payload.get("region", "overseas")
+    eng = _engineering_inputs(payload, business, region)
+    rates = _rates(payload, _preset_for(business, region), region)
+    # 重置预测时仍保留自定义工价、配比及已录入的费用。
+    bu = payload.get("bottomup") or {}
+    jobs = [{**j, "source": "predicted"} for j in bu.get("jobs", [])]
+    result = _compute_bottomup({**payload, "bottomup": {**bu, "jobs": jobs}}, eng, business, region, rates)
+    return {"engineering": eng, **{k: result[k] for k in (
+        "jobs", "direct_inputs", "edited_inputs", "travel_rate", "predicted_hours", "total_hours")}}
+
+
+def _reserves(base_direct: float, rates: dict[str, float]) -> tuple[float, float]:
+    """对不含准备金的直接成本求解 T = (P + (w+q)T) × K。"""
+    factor = (1 + rates["inflation"] + rates["duty_rate"]) * (1 + rates["overhead"])
+    w, q = rates["warranty_rate"], rates["quality_rate"]
+    denom = 1 - rates["contingency"] - (w + q) * factor
+    if denom <= 1e-6:
+        raise ValueError("质保、质量及附加费率组合无有效解，请降低费率")
+    total = base_direct * factor / denom
+    return total * w, total * q
+
+
+def _compute_bottomup(payload: dict, engineering: dict, business: str, region: str, rates: dict[str, float]) -> dict[str, Any]:
+    bu = payload.get("bottomup") or {}
+    predictions = predict_hours(engineering, business, region)
+    travel_rate = _number(bu.get("travel_rate", OVERSEAS_TRAVEL_RATE if region == "overseas" else 0.0), "差旅单价")
+    jobs = bu.get("jobs") or []
+    job_by_row = {int(j["row"]): j for j in jobs}
+    if len(job_by_row) != len(jobs) or job_by_row.keys() - {j["row"] for j in BOTTOMUP_JOBS}:
+        raise ValueError("工种行号无效或重复")
+    di, allocation, edited = _direct_cost_inputs(payload, bu)
 
     # 1. 计算 42 个工种的人工费
     job_details = []
@@ -315,12 +401,21 @@ def _compute_bottomup(payload: dict, topdown_res: dict, business: str, region: s
     for tpl in BOTTOMUP_JOBS:
         row = tpl["row"]
         inp = job_by_row.get(row, {})
-        hrs = max(0.0, _f(inp.get("hours"), 0.0))
-        blended, travel, share_sum = _job_blended_rate(
-            tpl, region, inp.get("rates"), inp.get("shares"), travel_rate
-        )
-        if abs(share_sum - 1.0) > 1e-4:
-            share_warnings.append(f"{tpl['cn']} 占比合计 {share_sum*100:.1f}% ≠ 100%")
+        prediction = predictions[row]
+        source = inp.get("source", "unverified" if "hours" in inp else "predicted")
+        if source == "estimated":
+            source = "predicted"  # 旧方案的反算缓存不作为实绩沿用
+        if source not in ("predicted", "manual", "historical", "unverified"):
+            raise ValueError(f"M{row} 工时来源无效")
+        hrs = prediction["hours"] if source == "predicted" else _number(inp.get("hours"), f"M{row} 工时")
+        r, s = inp.get("rates", tpl["rates"]), inp.get("shares", tpl["shares"])
+        if not isinstance(r, list) or not isinstance(s, list) or len(r) != 5 or len(s) != 5:
+            raise ValueError(f"M{row} 需要五地工价及配比")
+        r = [_number(x, f"M{row} 工价") for x in r]
+        s = [_number(x, f"M{row} 占比", 1) for x in s]
+        blended, travel, share_sum = _job_blended_rate(tpl, region, r, s, travel_rate)
+        if abs(share_sum - 1.0) > 1e-8 or any(price == 0 and share > 0 for price, share in zip(r, s)):
+            raise ValueError(f"M{row} 配比合计须为 100%，有配比的地区工价须为正")
         cost = hrs * blended
         manpower_row_cost[row] = cost
         manpower_row_hours[row] = hrs
@@ -337,27 +432,19 @@ def _compute_bottomup(payload: dict, topdown_res: dict, business: str, region: s
             "blended_rate": round(blended, 2),
             "travel_add": round(travel, 2),
             "cost": round(cost, 2),
-            "rates": inp.get("rates") or list(tpl["rates"]),
-            "shares": inp.get("shares") or list(tpl["shares"]),
+            "rates": r,
+            "shares": s,
+            "source": source,
+            "predicted_hours": prediction["hours"],
+            "basis": prediction["basis"],
+            "custom_mix": bool(inp.get("custom_mix")),
         })
 
     # 2. 组装非质保/质量的直接成本 P
-    measurement = max(0.0, _f(di.get("measurement"), 0.0))
-    lifting = max(0.0, _f(di.get("lifting"), 0.0))
-    pack_freight = max(0.0, _f(di.get("pack_freight"), 0.0))
-    consumables = max(0.0, _f(di.get("consumables"), 0.0))
-    certification = max(0.0, _f(di.get("certification"), 0.0))
-    workshop_rent = max(0.0, _f(di.get("workshop_rent"), 0.0))
-
-    d4 = max(0.0, _f(di.get("D4"), topdown_res["amounts"]["D4"]))
-    d5 = max(0.0, _f(di.get("D5"), topdown_res["amounts"]["D5"]))
-    d6 = max(0.0, _f(di.get("D6"), topdown_res["amounts"]["D6"]))
-    d10 = max(0.0, _f(di.get("D10"), topdown_res["amounts"]["D10"]))
-    d13 = max(0.0, _f(di.get("D13"), 0.0))
-    d14 = max(0.0, _f(di.get("D14"), 0.0))
-    d17 = max(0.0, _f(di.get("D17"), topdown_res["amounts"]["D17"]))
-    d18 = max(0.0, _f(di.get("D18"), topdown_res["amounts"]["D18"]))
-    d19 = max(0.0, _f(di.get("D19"), topdown_res["amounts"]["D19"]))
+    measurement, lifting, pack_freight, consumables, certification, workshop_rent = (
+        di.get(k, 0.) for k in _EXPENSE_KEYS[3:])
+    d4, d5, d6, d10, d13, d14, d17, d18, d19 = (
+        di.get(k, 0.) for k in ("D4", "D5", "D6", "D10", "D13", "D14", "D17", "D18", "D19"))
 
     d7 = sum(manpower_row_cost[r] for r in range(4, 9))
     d8 = manpower_row_cost[12] + manpower_row_cost[13] + manpower_row_cost[18] + manpower_row_cost[19] + measurement + lifting
@@ -372,19 +459,8 @@ def _compute_bottomup(payload: dict, topdown_res: dict, business: str, region: s
 
     # 3. 代数反解 Warranty (w) 与 Quality (q)，消除与 Total Cost 的循环引用
     # T = ((P + (w+q)T) * (1 + i + duty_on_direct)) * (1 + o) / (1 - c)
-    w_r = _clamp(_f(rates.get("warranty_rate"), 0.0025), 0.0, 0.2)
-    q_r = _clamp(_f(rates.get("quality_rate"), 0.0020), 0.0, 0.2)
-    infl_r = _clamp(_f(rates.get("inflation"), 0.01), 0.0, 0.5)
-    duty_r = _clamp(_f(rates.get("duty_rate"), 0.0), 0.0, 1.0) if region == "overseas" else 0.0
-    cont_r = _clamp(_f(rates.get("contingency"), 0.01), 0.0, 0.5)
-    oh_r = _clamp(_f(rates.get("overhead"), 0.0149), 0.0, 0.5)
-
     p_direct = d4 + d5 + d6 + d7 + d8 + d9 + d10 + d11 + d12 + d13 + d14 + d15 + d16_no_reserves + d17 + d18 + d19
-    factor = (1.0 + infl_r + duty_r) * (1.0 + oh_r)
-    denom = (1.0 - cont_r) - (w_r + q_r) * factor
-    t_base = (p_direct * factor / denom) if denom > 1e-6 else 0.0
-    warranty_cost = t_base * w_r
-    quality_cost = t_base * q_r
+    warranty_cost, quality_cost = _reserves(p_direct, rates)
     d16 = d16_no_reserves + warranty_cost + quality_cost
 
     direct = {
@@ -413,10 +489,16 @@ def _compute_bottomup(payload: dict, topdown_res: dict, business: str, region: s
     manpower_row_cost[55] = workshop_rent
 
     res.update({
+        "predicted_hours": round(sum(x["hours"] for x in predictions.values()), 2),
         "total_hours": round(total_hours, 2),
+        "unallocated_keys": allocation,
+        "missing_inputs": [k for k in _PURCHASE_KEYS + _EXPENSE_KEYS if k not in di and k not in allocation],
+        "edited_inputs": edited,
+        "legacy_estimates": any(j.get("source") == "estimated" for j in jobs),
         "total_labour_cost": round(total_labour_cost, 2),
         "warranty_cost": round(warranty_cost, 2),
         "quality_cost": round(quality_cost, 2),
+        "d16_before_reserves": d16_no_reserves,
         "jobs": job_details,
         "direct_inputs": {
             "D4": d4, "D5": d5, "D6": d6, "D10": d10, "D13": d13, "D14": d14,
@@ -482,8 +564,8 @@ def _build_fused_manpower(
     rates: dict[str, float],
 ) -> tuple[dict[int, float], dict[int, float], dict[int, float]]:
     """根据每行融合来源生成与 Total Cost 100% 闭环的 Total Manpower (cost, hours, rate)。"""
-    w_r = _clamp(_f(rates.get("warranty_rate"), 0.0025), 0.0, 0.2)
-    q_r = _clamp(_f(rates.get("quality_rate"), 0.0020), 0.0, 0.2)
+    w_r = rates["warranty_rate"]
+    q_r = rates["quality_rate"]
 
     mp_cost = _split_total_cost_to_manpower(fused_amounts, fused_total, region, w_r, q_r)
     bu_cost = bottomup_res["manpower_row_cost"]
@@ -507,14 +589,13 @@ def _build_fused_manpower(
 
     for cost_key, rows in row_groups.items():
         if fusion_sources.get(cost_key) == "bottomup":
-            bu_group_sum = sum(bu_cost.get(r, 0.0) for r in rows)
-            target_sum = fused_amounts[cost_key]
-            ratio = (target_sum / bu_group_sum) if bu_group_sum > 1e-9 else 1.0
             for r in rows:
-                mp_cost[r] = bu_cost.get(r, 0.0) * ratio
+                if r in (47, 48):
+                    continue  # 质保和质量按融合后的项目总额计提，保留其他费用及工时原值
+                mp_cost[r] = bu_cost.get(r, 0.0)
                 if r in job_map:
                     mp_rates[r] = bu_rate.get(r, 0.0)
-                    mp_hours[r] = bu_hrs.get(r, 0.0) * ratio
+                    mp_hours[r] = bu_hrs.get(r, 0.0)
         else:
             for r in rows:
                 if r in job_map:
@@ -618,7 +699,7 @@ def _compute_fca_and_exec(
             "row": comp["row"],
             "cn": comp["cn"],
             "en": comp["en"],
-            "hours": round(hours_map.get(cid, 0.0), 2),
+            "hours": hours_map.get(cid, 0.0),
             "base_cny": base_val,
             "best_dis": b_dis,
             "best_cny": b_val,
@@ -707,22 +788,15 @@ def calculate_cost(payload: dict) -> dict[str, Any]:
     region = payload.get("region") if payload.get("region") in ("domestic", "overseas") else "overseas"
     preset = _preset_for(business, region)
 
-    rates_in = payload.get("rates") or {}
-    rates = {k: _f(rates_in.get(k), v) for k, v in preset["rates"].items()}
-    if region == "domestic":
-        rates["duty_rate"] = 0.0
-
+    rates = _rates(payload, preset, region)
+    engineering = _engineering_inputs(payload, business, region)
     fx_in = payload.get("fx") or {}
-    fx = {
-        "eur_cny": max(0.01, _f(fx_in.get("eur_cny"), preset["fx"]["eur_cny"])),
-        "usd_cny": max(0.01, _f(fx_in.get("usd_cny"), preset["fx"]["usd_cny"])),
-    }
+    fx = {k: _number(fx_in.get(k, v), k) for k, v in preset["fx"].items()}
+    if min(fx.values()) < .01:
+        raise ValueError("汇率不能小于 0.01")
 
-    # 1. 运行 Top-Down 引擎
-    topdown = _compute_topdown(payload, preset, region, rates)
-
-    # 2. 运行 Bottom-Up 引擎
-    bottomup = _compute_bottomup(payload, topdown, business, region, rates)
+    # 两条计算路径仅共享订单事实、业务场景和费率。没有可反推的采购依据时仍能独立核算工时。
+    bottomup = _compute_bottomup(payload, engineering, business, region, rates)
 
     # 3. 成本对比与融合
     fusion_cfg = payload.get("fusion") or {}
@@ -731,6 +805,14 @@ def calculate_cost(payload: dict) -> dict[str, Any]:
         default_mode = "topdown"
     row_sources_in = fusion_cfg.get("sources") or {}
     manual_in = fusion_cfg.get("manual_amounts") or {}
+
+    standalone = default_mode == "bottomup" and all(src == "bottomup" for src in row_sources_in.values())
+    no_anchor = ("complete" not in (payload.get("anchor_status") or {}).values()
+                 if payload.get("use_anchor_breakdown") else not _f(payload.get("anchor_amount")))
+    available = not (standalone and no_anchor)
+    topdown = _compute_topdown(payload, preset, region, rates) if available else None
+    if topdown:
+        topdown.update(warranty_rate=rates["warranty_rate"], quality_rate=rates["quality_rate"])
 
     fusion_sources: dict[str, str] = {}
     fused_direct: dict[str, float] = {}
@@ -741,7 +823,7 @@ def calculate_cost(payload: dict) -> dict[str, Any]:
         k = row_meta["key"]
         if row_meta["kind"] != "direct":
             continue
-        td_val = topdown["amounts"][k]
+        td_val = topdown["amounts"][k] if topdown else 0.
         bu_val = bottomup["amounts"][k]
         src = row_sources_in.get(k, default_mode)
         if src not in ("topdown", "bottomup", "manual"):
@@ -749,7 +831,7 @@ def calculate_cost(payload: dict) -> dict[str, Any]:
         fusion_sources[k] = src
 
         if src == "manual":
-            chosen = max(0.0, _f(manual_in.get(k), td_val))
+            chosen = _number(manual_in.get(k, td_val), f"{k} 手动金额")
         elif src == "bottomup":
             chosen = bu_val
         else:
@@ -757,9 +839,10 @@ def calculate_cost(payload: dict) -> dict[str, Any]:
         fused_direct[k] = chosen
 
         diff = bu_val - td_val
-        denom = max(td_val, bu_val)
-        diff_pct = (diff / td_val) if td_val > 1.0 else (1.0 if bu_val > 1.0 else 0.0)
-        is_alert = denom > 1000.0 and abs(diff_pct) > 0.20
+        diff_pct = diff / td_val if td_val > 0 else None
+        unallocated = k in bottomup["unallocated_keys"]
+        is_alert = (available and not unallocated and max(td_val, bu_val) > 1000
+                    and (diff_pct is None or abs(diff_pct) > .20))
         if is_alert:
             alert_count += 1
         comparison_rows.append({
@@ -771,21 +854,36 @@ def calculate_cost(payload: dict) -> dict[str, Any]:
             "topdown": round(td_val, 2),
             "bottomup": round(bu_val, 2),
             "diff": round(diff, 2),
-            "diff_pct": round(diff_pct * 100.0, 2),
+            "diff_pct": round(diff_pct * 100.0, 2) if diff_pct is not None else None,
+            "unallocated": unallocated,
             "alert": is_alert,
             "source": src,
             "fused": round(chosen, 2),
         })
 
+    if fusion_sources["D16"] == "bottomup":
+        before = bottomup["d16_before_reserves"]
+        base = before + sum(v for k, v in fused_direct.items() if k != "D16")
+        fused_direct["D16"] = before + sum(_reserves(base, rates))
+        next(r for r in comparison_rows if r["key"] == "D16")["fused"] = round(fused_direct["D16"], 2)
+    if payload.get("use_anchor_breakdown"):
+        for k, value in (payload.get("anchor_breakdown") or {}).items():
+            if (payload.get("anchor_status") or {}).get(k) == "complete" and abs(fused_direct[k] - float(value)) > .005:
+                raise ValueError(f"{k} 已报齐，融合金额必须与清单一致。如需调整请先修改清单")
+            if fused_direct[k] < float(value) - .005:
+                raise ValueError(f"{k} 融合金额不能低于清单已知金额")
+    group = bottomup["unallocated_keys"]
+    if len({fusion_sources[k] for k in group}) > 1:
+        raise ValueError("请先拆分工程采购总额，再逐行融合这些采购科目")
     fused = _apply_v13_tail(fused_direct, rates, region)
     for row_meta in V13_ROWS:
-        if row_meta["kind"] == "formula":
+        if available and row_meta["kind"] == "formula":
             k = row_meta["key"]
             td_val = topdown["amounts"][k]
             bu_val = bottomup["amounts"][k]
             f_val = fused["amounts"][k]
             diff = bu_val - td_val
-            diff_pct = (diff / td_val) if td_val > 1.0 else 0.0
+            diff_pct = diff / td_val if td_val > 0 else None
             comparison_rows.append({
                 "key": k,
                 "row": row_meta["row"],
@@ -795,7 +893,7 @@ def calculate_cost(payload: dict) -> dict[str, Any]:
                 "topdown": round(td_val, 2),
                 "bottomup": round(bu_val, 2),
                 "diff": round(diff, 2),
-                "diff_pct": round(diff_pct * 100.0, 2),
+                "diff_pct": round(diff_pct * 100.0, 2) if diff_pct is not None else None,
                 "alert": False,
                 "source": "formula",
                 "fused": round(f_val, 2),
@@ -806,12 +904,20 @@ def calculate_cost(payload: dict) -> dict[str, Any]:
         fused["amounts"], fused["total_cost"], fusion_sources, bottomup, region, rates
     )
     commercial = _compute_fca_and_exec(fused, mp_cost, mp_hours, payload, fx)
+    fused["reserve_shortfall"] = round(max(0., fused["total_cost"] * (
+        rates["warranty_rate"] + rates["quality_rate"]) - mp_cost[47] - mp_cost[48]), 2)
+    verified = [j for j in bottomup["jobs"] if j["source"] in ("manual", "historical")]
 
     meta_in = payload.get("meta") or {}
-    robot_qty = max(1, int(_f(meta_in.get("robot_qty"), preset["robot_qty"])))
-    plc_qty = max(1, int(_f(meta_in.get("plc_qty"), preset["plc_qty"])))
-
+    robot_qty, plc_qty = engineering["robot_qty"], engineering["plc_qty"]
+    # 比较相同工作范围，避免未录入的材料和财务费用掩盖工程量本身的偏差。
+    work_keys = ("D7", "D8", "D9", "D11", "D12", "D15")
+    def work_cost(result):
+        return sum(result["amounts"][k] for k in work_keys)
+    gap = bottomup["total_cost"] - topdown["total_cost"] if available else None
+    work_delta = work_cost(bottomup) - work_cost(topdown) if available else None
     return {
+        "engineering": engineering,
         "business": business,
         "region": region,
         "preset_id": preset["id"],
@@ -830,18 +936,26 @@ def calculate_cost(payload: dict) -> dict[str, Any]:
         "fused": fused,
         "fusion_sources": fusion_sources,
         "comparison": {
-            "rows": comparison_rows,
+            "available": available,
+            "verified_jobs": len(verified),
+            "predicted_jobs": sum(j["source"] == "predicted" for j in bottomup["jobs"]),
+            "job_count": len(bottomup["jobs"]),
+            "rows": comparison_rows if available else [],
             "alert_count": alert_count,
-            "total_diff": round(bottomup["total_cost"] - topdown["total_cost"], 2),
-            "total_diff_pct": round(
-                ((bottomup["total_cost"] - topdown["total_cost"]) / topdown["total_cost"] * 100.0)
-                if topdown["total_cost"] > 0 else 0.0, 2
-            ),
+            "total_diff": round(gap, 2) if available else None,
+            "total_diff_pct": round(gap / topdown["total_cost"] * 100, 2)
+                if available and topdown["total_cost"] else None,
+            "work_keys": list(work_keys),
+            "work_topdown": round(work_cost(topdown), 2) if available else None,
+            "work_bottomup": round(work_cost(bottomup), 2),
+            "work_diff": round(work_delta, 2) if available else None,
+            "work_diff_pct": round(work_delta / work_cost(topdown) * 100, 2)
+                if available and work_cost(topdown) else None,
         },
         "kpi": {
-            "cost_per_robot": round(fused["amounts"]["D9"] / robot_qty, 2),
-            "cost_per_plc": round(sum(fused["amounts"][k] for k in ("D10", "D11", "D12")) / plc_qty, 2),
-            "manpower_per_plc": round((fused["amounts"]["D11"] + fused["amounts"]["D12"]) / plc_qty, 2),
+            "cost_per_robot": round(fused["amounts"]["D9"] / robot_qty, 2) if robot_qty else None,
+            "cost_per_plc": round(sum(fused["amounts"][k] for k in ("D10", "D11", "D12")) / plc_qty, 2) if plc_qty else None,
+            "manpower_per_plc": round((fused["amounts"]["D11"] + fused["amounts"]["D12"]) / plc_qty, 2) if plc_qty else None,
             "price_eur": round(fused["price_ex_vat"] / fx["eur_cny"], 2),
             "price_usd": round(fused["price_ex_vat"] / fx["usd_cny"], 2),
         },

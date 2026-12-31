@@ -10,6 +10,7 @@ import time
 from uuid import uuid4
 
 from ..config import ROOT
+from .engineering import COMPLEXITY_FACTORS
 from .presets import V13_ROWS
 
 
@@ -56,7 +57,8 @@ def save_plan(scope: str, name: str, payload: dict, result: dict) -> dict:
         "preset_title": result["preset_title"],
         "client": meta["client"],
         "project": meta["project"],
-        "anchor_amount": round(result["topdown"]["anchor_amount"], 2),
+        "anchor_amount": round(result["topdown"]["anchor_amount"], 2) if result["topdown"] else None,
+        "engineering_hours": result["bottomup"]["total_hours"],
         "total_cost": round(fused["total_cost"], 2),
         "price_ex_vat": round(fused["price_ex_vat"], 2),
         "price_inc_vat": round(fused["price_inc_vat"], 2),
@@ -113,7 +115,21 @@ def compare_plans(scope: str, plan_id: str, baseline_id: str) -> dict | None:
                 "unit": unit,
             })
 
-    add("采购锚点金额", ra["topdown"]["anchor_amount"], rb["topdown"]["anchor_amount"])
+    if ra["topdown"] and rb["topdown"]:
+        add("采购锚点金额", ra["topdown"]["anchor_amount"], rb["topdown"]["anchor_amount"])
+    if ra.get("engineering") and rb.get("engineering"):
+        add("产线复杂度系数", COMPLEXITY_FACTORS[ra["engineering"]["complexity"]],
+            COMPLEXITY_FACTORS[rb["engineering"]["complexity"]], "倍")
+        for key, label, unit in [
+            ("robot_qty", "机器人", "台"), ("station_qty", "工位", "个"),
+            ("fixture_qty", "夹具", "套"), ("plc_qty", "PLC", "台"),
+            ("duration_months", "工期", "月"), ("shift_count", "每日班次", "班"),
+            ("productivity_factor", "工时校准系数", "倍"),
+        ]:
+            add(label, ra["engineering"][key], rb["engineering"][key], unit)
+        add("工程预测总工时", ra["bottomup"]["predicted_hours"], rb["bottomup"]["predicted_hours"], "h")
+        add("采纳总工时", ra["bottomup"]["total_hours"], rb["bottomup"]["total_hours"], "h")
+        add("工程核算成本", ra["bottomup"]["total_cost"], rb["bottomup"]["total_cost"])
     for row in V13_ROWS:
         k = row["key"]
         add(f"{k} · {row['cn']}", fa["amounts"][k], fb["amounts"][k])
