@@ -1,4 +1,4 @@
-"""在 quotes 目录运行 python -m scripts.verify_home，仅读取本地正式库，不调用外部模型。"""
+"""在 quotes 目录运行 python -m scripts.verify_home，只读校验当前模式的数据库。"""
 from collections import Counter, defaultdict
 from contextlib import closing
 import json
@@ -10,6 +10,7 @@ from unittest.mock import patch
 from app import db, masking, pricing
 from app.query import chat, home
 from app.web import server
+from scripts.verify_scope import DEVICE_NAMES, matches_topic
 
 
 def reference(rows, action):
@@ -47,7 +48,7 @@ def verify(conn):
     conn.execute("CREATE INDEX temp.p ON snapshot(lower(coalesce(nullif(item_project,''),project_code)), lower(category))")
     conn.execute("CREATE INDEX temp.c ON snapshot(lower(category))")
     scopes = defaultdict(list)
-    origins = Counter()
+    origins = Counter(quote=0, sap=0)
     for r in conn.execute("SELECT * FROM snapshot"):
         r = dict(r)
         origins[r["origin"]] += 1
@@ -75,17 +76,20 @@ def verify(conn):
         actual = {frozenset(r["uid"] for r in group): (group[0]["unit_price"], group[-1]["unit_price"])
                   for group in prepared[3]}
         assert actual == expected, q
-        pages = (len(records) + home.PAGE_SIZE - 1) // home.PAGE_SIZE
+        pages = max(1, (len(records) + home.PAGE_SIZE - 1) // home.PAGE_SIZE)
         seen = set()
         for i in range(pages):
             result = render(prepared, action, scope, privacy, i)
             text, summary, groups, shown, selected = result
             if not i:
                 first = result
-            assert summary["page"] == i and summary["pages"] == pages and shown, q
+            assert summary["page"] == i and summary["pages"] == pages, q
+            assert len(shown) == min(home.PAGE_SIZE, len(records) - i * home.PAGE_SIZE), q
             assert summary["group_count"] == len(expected), q
             assert summary["statuses"] == statuses, q
-            if action == "最低成交价是多少" and "成交价" not in statuses:
+            if not records:
+                assert "没有找到对应的历史记录" in text, q
+            elif action == "最低成交价是多少" and "成交价" not in statuses:
                 assert "没有成交记录" in text, q
             assert len(shown) == len(selected) == text.count("[来源:记录 "), q
             for group in groups:
@@ -103,10 +107,10 @@ def verify(conn):
         return first
 
     with patch.object(db, "ALL_ITEMS_SQL", "SELECT * FROM temp.snapshot"), patch.object(home, "render", check_pages):
-        for (p, cat), records in sorted(scopes.items(), key=lambda pair: -len(pair[1])):
-            source = {r["uid"]: r for r in records}
-            statuses = Counter(r["price_status"] or "未标注" for r in records)
-            if p and cat and not statuses["成交价"]:
+        for (p, cat), rows in sorted(scopes.items(), key=lambda pair: -len(pair[1])):
+            device = cat in DEVICE_NAMES
+            topic = [r for r in rows if matches_topic(r)] if device else rows
+            if p and cat and not any(r["price_status"] == home.DEAL for r in rows):
                 totals["no_deal_pairs"] += 1
             for action in home.ACTIONS:
                 q = " ".join(x for x in (p, meta["category_labels"].get(cat), action + "？") if x)
@@ -114,9 +118,15 @@ def verify(conn):
                 manual = home.resolve(q, projects, cats, None, None, None)
                 click = home.resolve(q, projects, cats, p, cat, status)
                 assert manual and manual == click, q
+                # 设备走自由提问。首页点击显式限定成交价，手输同一问句保留其他价格参考。
+                records = [r for r in topic if r["price_status"] == status] if device and status else topic
+                source = {r["uid"]: r for r in records}
+                statuses = Counter(r["price_status"] or "未标注" for r in records)
                 out = server.api_chat(server.ChatIn(question=q, original=q, project=p, category=cat, status=status))
-                assert out["matched_count"] == len(records) and out["citations"], q
+                assert out["matched_count"] == len(records) and bool(out["citations"]) == bool(records), q
                 assert out["overview"]["action"] == action, q
+                if device:
+                    assert out["selection"]["route"] == "自由提问精确匹配", q
             if totals["queries"] % 1500 == 0:
                 print(dict(totals), flush=True)
     assert totals["queries"] == len(scopes) * 3

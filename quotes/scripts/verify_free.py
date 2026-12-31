@@ -10,6 +10,7 @@ from unittest.mock import patch
 from app import db, masking, pricing
 from app.query import chat, free, home, retriever
 from app.web import server
+from scripts.verify_scope import matches_topic
 
 
 def verify(conn):
@@ -27,7 +28,7 @@ def verify(conn):
     conn.execute("ANALYZE temp")
     source = {}
     totals = Counter()
-    pairs, projects, by_status, combined = (defaultdict(set) for _ in range(4))
+    pairs, topics, projects, by_status, combined = (defaultdict(set) for _ in range(5))
     for raw in conn.execute("SELECT * FROM snapshot"):
         r = dict(raw)
         uid = r["uid"]
@@ -40,6 +41,8 @@ def verify(conn):
         status = r["price_status"] or "未标注"
         projects[p].add(uid)
         pairs[p, cat].add(uid)
+        if matches_topic(r):
+            topics[p, cat].add(uid)
         by_status[p, cat, status].add(uid)
         if r["supplier"] and r["quote_date"]:
             combined[p, cat, retriever._sql_lower(r["supplier"]), r["quote_date"][:4], status].add(uid)
@@ -50,12 +53,14 @@ def verify(conn):
 
     def check_pages(prepared, action, scope, privacy, page):
         seen = set()
-        for i in range((len(expected) + home.PAGE_SIZE - 1) // home.PAGE_SIZE):
+        pages = max(1, (len(expected) + home.PAGE_SIZE - 1) // home.PAGE_SIZE)
+        for i in range(pages):
             result = render(prepared, action, scope, privacy, i)
             text, overview, groups, shown, selected = result
             if i == 0:
                 first = result
-            assert shown and overview["page"] == i, question
+            assert overview["page"] == i and overview["pages"] == pages, question
+            assert len(shown) == len(selected) == min(home.PAGE_SIZE, len(expected) - i * home.PAGE_SIZE), question
             for cite in chat._citations(shown, selected):
                 uid = cite["key"]
                 assert uid in expected and uid not in seen and cite["model_citation"] in text, (question, uid)
@@ -71,9 +76,11 @@ def verify(conn):
     def cases():
         for (p, cat), ids in pairs.items():
             label = meta["category_labels"][cat]
+            # 引号中的品类是完整字段值，直接问整机则排除配件。
+            yield "pair", f"请列出项目「{p}」里的品类「{label}」的记录", ids
             for q in (f"帮我查一下{p}项目的{label}报价明细", f"{p} 的 {label} 有哪些报价？",
-                      f"请列出项目「{p}」里的品类「{label}」的记录", f"{p} {label}价格是多少？"):
-                yield "pair", q, ids
+                      f"{p} {label}价格是多少？"):
+                yield "pair", q, topics[p, cat]
         for p, ids in projects.items():
             yield "project", f"帮我看看项目「{p}」有哪些采购记录", ids
         for (p, cat, status), ids in by_status.items():
@@ -105,7 +112,7 @@ def verify(conn):
             patch.object(free, "vocabulary", lambda *_: index), patch.object(home, "render", check_pages):
         for question_type, question, expected in cases():
             out = server.api_chat(server.ChatIn(question=question))
-            assert out["matched_count"] == len(expected) and out["citations"], question
+            assert out["matched_count"] == len(expected) and bool(out["citations"]) == bool(expected), question
             assert out["selection"]["route"] == "自由提问精确匹配", question
             totals["queries"] += 1
             totals[question_type] += 1
@@ -115,6 +122,11 @@ def verify(conn):
         class WrongIntent:
             has_embed = False
 
+            def chat(self, system, user):
+                # 不限采购对象且只有一条候选时，系统直接生成回答。
+                assert system == chat.SYSTEM_ANSWER
+                return "单条候选"
+
             def chat_json(self, system, user):
                 if system == chat.SYSTEM_RELEVANCE:
                     n = len(json.loads(user.splitlines()[-1]))
@@ -123,14 +135,24 @@ def verify(conn):
                             date_to="2000-01-01", purchase_type="设备本体")
 
         # 人为模拟错误日期、臆测状态、重复关键词和候选全被判待核实。
-        for (p, cat), expected in pairs.items():
+        for p, cat in pairs:
+            expected = topics[p, cat]
             label = meta["category_labels"][cat]
             question = f"分析一下{p}项目的{label}报价是否适合作预算"
             saved = []
             out = chat.answer_question(conn, WrongIntent(), question, save_scope=lambda f, _: saved.append(f) or "ok")
-            assert out["matched_count"] == len(expected) and not out["citations"] and saved, question
-            raw = chat.answer_question(conn, None, question, raw_scope=saved[0])
-            assert raw["citations"] and not raw["groups"] and raw["overview"]["action"] == home.RAW
+            assert out["matched_count"] == len(expected), question
+            review = out["selection"]
+            if review["target"] == "不限" and review["candidates"] == 1:
+                assert len(out["citations"]) == 1 and out["citations"][0]["key"] in expected, question
+            else:
+                assert not out["citations"], question
+            if len(expected) > len(out["citations"]):
+                assert len(saved) == 1, question
+                raw = chat.answer_question(conn, None, question, raw_scope=saved[0])
+                assert raw["citations"] and not raw["groups"] and raw["overview"]["action"] == home.RAW
+            else:
+                assert not saved, question
             totals["simulated"] += 1
     return dict(totals, rows=len(source), pairs=len(pairs))
 
