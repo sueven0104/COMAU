@@ -731,6 +731,162 @@ def api_inquiry_fill_from_draft(batch_id: str, file: UploadFile = File(...)):
 def api_standalone_fill_from_draft(file: UploadFile = File(...)):
     return _fill_from_draft_response(file)
 
+
+# ============ 统一成本测算（Top-Down + Bottom-Up + 融合 + 原版 V13 .xlsm 导出） ============
+
+def _cost_plan_scope() -> str:
+    if DEMO:
+        return f"demo:{DEMO.base.name}"
+    return "production"
+
+
+@app.get("/api/cost/presets")
+def api_cost_presets():
+    from ..cost import get_presets_payload
+    return get_presets_payload()
+
+
+@app.post("/api/cost/parse-list")
+def api_cost_parse_list(
+    file: UploadFile = File(...),
+    eur_cny: float = 7.694,
+    usd_cny: float = 7.20,
+    vat_rate: float = 0.13,
+):
+    from zipfile import is_zipfile
+    from ..cost.parser import parse_confirmed_workbook
+    raw = file.file.read()
+    if not raw or not is_zipfile(BytesIO(raw)):
+        raise HTTPException(422, "请上传有效的 .xlsx 或 .xlsm 确定版清单或核价草稿")
+    try:
+        return parse_confirmed_workbook(
+            raw,
+            filename=file.filename or "客户清单.xlsx",
+            eur_cny=eur_cny,
+            usd_cny=usd_cny,
+            vat_rate=vat_rate,
+        )
+    except (BadZipFile, OSError, KeyError, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.get("/api/cost/from-batch/{batch_id}")
+def api_cost_from_batch(
+    batch_id: str,
+    eur_cny: float = 7.694,
+    usd_cny: float = 7.20,
+    vat_rate: float = 0.13,
+):
+    from ..cost.parser import extract_from_batch
+    batch = BATCHES.get(batch_id)
+    if not batch:
+        raise HTTPException(404, "匹配批次不存在或已过期，请重新上传清单")
+    lines, matches, form = batch
+    meta = FORM_META.get(batch_id, {})
+    name = meta.get("name") or (form and f"路演空表_{batch_id[:6]}") or "当前匹配清单"
+    if form:
+        from ..demo import rfq
+        name = rfq.FORMS.get(form, name)
+    return extract_from_batch(
+        lines,
+        masking.mask_matches(matches),
+        source_name=name,
+        eur_cny=eur_cny,
+        usd_cny=usd_cny,
+        vat_rate=vat_rate,
+    )
+
+
+@app.post("/api/cost/calculate")
+def api_cost_calculate(body: dict):
+    from ..cost.engine import calculate_cost
+    try:
+        res = calculate_cost(body or {})
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(422, f"成本测算参数错误：{exc}") from exc
+    return {k: v for k, v in res.items() if k != "_export"}
+
+
+@app.post("/api/cost/seed-bottomup")
+def api_cost_seed_bottomup(body: dict):
+    from ..cost.engine import calculate_cost, seed_bottomup_from_topdown
+    try:
+        res = calculate_cost(body or {})
+        seeded = seed_bottomup_from_topdown(res["topdown"], res["business"], res["region"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(422, f"反算工时基准失败：{exc}") from exc
+    return seeded
+
+
+@app.post("/api/cost/export-v13")
+def api_cost_export_v13(body: dict):
+    from ..cost.engine import calculate_cost
+    from ..cost.v13_export import export_v13_xlsm
+    try:
+        res = calculate_cost(body or {})
+        content = export_v13_xlsm(res)
+    except FileNotFoundError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(422, f"导出原版 V13 失败：{exc}") from exc
+    proj = re.sub(r'[\\/:*?"<>|]+', "_", res["meta"]["project"]).strip() or "Project"
+    filename = quote(f"{proj}_Cost_Summary_V13.xlsm")
+    return Response(
+        content,
+        media_type="application/vnd.ms-excel.sheet.macroEnabled.12",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.get("/api/cost/plans")
+def api_cost_plans_list():
+    from ..cost import plans as cost_plans
+    return cost_plans.list_plans(_cost_plan_scope())
+
+
+@app.post("/api/cost/plans")
+def api_cost_plans_save(body: dict):
+    from ..cost.engine import calculate_cost
+    from ..cost import plans as cost_plans
+    name = str((body or {}).get("name", "")).strip()
+    if not name or len(name) > 60:
+        raise HTTPException(422, "请填写 1 至 60 字的方案名称")
+    payload = (body or {}).get("payload") or {}
+    try:
+        res = calculate_cost(payload)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(422, f"方案参数无效：{exc}") from exc
+    return cost_plans.save_plan(_cost_plan_scope(), name, payload, res)
+
+
+@app.get("/api/cost/plans/{plan_id}")
+def api_cost_plans_get(plan_id: str):
+    from ..cost import plans as cost_plans
+    data = cost_plans.get_plan(_cost_plan_scope(), plan_id)
+    if not data:
+        raise HTTPException(404, "未找到该报价测算方案")
+    return data
+
+
+@app.get("/api/cost/plans/{plan_id}/compare/{baseline_id}")
+def api_cost_plans_compare(plan_id: str, baseline_id: str):
+    from ..cost import plans as cost_plans
+    diff = cost_plans.compare_plans(_cost_plan_scope(), plan_id, baseline_id)
+    if not diff:
+        raise HTTPException(404, "未找到用于对比的方案")
+    return diff
+
+
+@app.delete("/api/cost/plans/{plan_id}")
+def api_cost_plans_delete(plan_id: str):
+    from ..cost import plans as cost_plans
+    if not cost_plans.delete_plan(_cost_plan_scope(), plan_id):
+        raise HTTPException(404, "未找到要删除的方案")
+    return {"ok": True}
+
 @app.get("/api/preview/{key}")
 def api_preview(key: str):
     from .preview import excel_excerpt

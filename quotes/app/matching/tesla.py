@@ -4,6 +4,7 @@ from statistics import median
 from xml.dom import minidom
 
 from .matcher import MatchResult
+from ..pricing import prefer_ba_deal, price_summary_label, trimmed_mean
 
 RULES = {
     ("Robot 7-axis","Manufacturing-Line Robot 7th Axis","41.31.19.03"):
@@ -32,13 +33,14 @@ def match(line, lookup):
                  "".join((i["spec"] or "").lower().split()))]
     if not items:
         return empty
+    items = prefer_ba_deal(items)
     ids = [i["id"] for i in items]
     basis = " / ".join(dict.fromkeys(i["product_name"] for i in items))
     if line.product not in ("Robot 7-axis","HIP"):
         return MatchResult(line.row_index,"弱匹配",quote_item_ids=ids,basis=basis,explanation=note)
     prices = [i["unit_price"] for i in items]
-    return MatchResult(line.row_index,"相似匹配",round(median(prices),2),
-        (min(prices),max(prices)),ids,f"{basis} · {len(ids)} 条中位价",note,"CNY")
+    return MatchResult(line.row_index,"相似匹配",round(trimmed_mean(prices),2),
+        (min(prices),max(prices)),ids,f"{basis} · {price_summary_label(len(ids))}",note,"CNY")
 
 
 GREENS = {

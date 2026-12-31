@@ -134,7 +134,8 @@ def _columns(conn, pairs, data_root, style_ids):
                 _format_interval(price.price_range),
                 "\n".join(traces),
             ]
-            styles_row[offset] = style_ids["greens"][level]
+            if suggested is not None:
+                styles_row[offset] = style_ids["greens"][level]
             styles_row[offset + 1] = style_ids["edit"]
         confirm = hasattr(line, "sheet") or match.tier in NEED_CONFIRM or len(match.currency_prices) > 1
         row.extend([match.tier, match.basis, match.explanation, "是" if confirm else None])

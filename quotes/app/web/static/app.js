@@ -121,9 +121,21 @@
     countFrames.set(el, requestAnimationFrame(tick));
   }
 
+  let costHubPromise = null;
+  let costHubInstance = null;
+  function ensureCostHub() {
+    if (!costHubPromise) {
+      costHubPromise = import('./cost-hub.js').then(({ createCostHub }) => {
+        costHubInstance = createCostHub($('#costHubRoot'), { api, toast });
+        return costHubInstance;
+      });
+    }
+    return costHubPromise;
+  }
+
   /* ---------- 视图 ---------- */
   function switchView(view) {
-    if (!['chat','inquiry','data'].includes(view)) view = 'chat';
+    if (!['chat','inquiry','cost','data'].includes(view)) view = 'chat';
     state.view = view;
     $$('.nav-btn').forEach((b) => {
       const active = b.dataset.view === view;
@@ -134,6 +146,12 @@
     $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + view));
     if (location.hash !== '#' + view) history.replaceState(null, '', '#' + view);
     if (view === 'data') renderData();
+    if (view === 'cost') {
+      ensureCostHub().then(async (hub) => {
+        await hub.ensureInit();
+        hub.setAvailableBatch(state.batch);
+      }).catch((e) => toast('成本测算加载失败：' + (e.message || e), 'error'));
+    }
     window.scrollTo({top:0, behavior:reducedMotion.matches ? 'instant' : 'smooth'});
   }
 
@@ -352,6 +370,7 @@
     const fillBtn = $('#fillFromDraftBtn');
     if (fillBtn) { fillBtn.hidden = true; fillBtn.disabled = false; fillBtn.textContent = '上传草稿回填原表'; }
     state.file = null;
+    state.confirmedDraftFile = null;
     state.batch = null;
     state.results = [];
     state.tierFilter = '全部';
@@ -488,6 +507,7 @@
       $('#processingStage').hidden = true;
       $('#resultStage').hidden = false;
       renderResults();
+      if (costHubInstance) costHubInstance.setAvailableBatch(state.batch);
       if (state.form && !state.form.equipment) loadCost();
       toast('匹配完成，共 ' + fmtInt.format(data.count || state.results.length) + ' 行');
       setTimeout(() => {
@@ -577,7 +597,8 @@
       if (added) parts.push('补填 ' + added);
       if (cleared) parts.push('清空 ' + cleared);
       markSteps(3, 3);
-      toast('已按草稿回填干净原表：共填 ' + filled + ' / ' + total + ' 行' + (parts.length ? '（' + parts.join('、') + '）' : ''));
+      state.confirmedDraftFile = file;
+      toast('已按草稿回填干净原表：共填 ' + filled + ' / ' + total + ' 行' + (parts.length ? '（' + parts.join('、') + '）' : '') + '，可前往「成本测算」带入该确认价');
     } catch (e) {
       toast(e.message || '草稿回填失败，请重试', 'error');
     } finally {
@@ -974,6 +995,24 @@
       paintResultRows();
     });
     $('#downloadFilled').addEventListener('click', downloadFilled);
+    const openCostHubBtn = $('#openCostHubBtn');
+    if (openCostHubBtn) {
+      openCostHubBtn.addEventListener('click', async () => {
+        switchView('cost');
+        try {
+          const hub = await ensureCostHub();
+          if (state.confirmedDraftFile) {
+            await hub.openFromFile(state.confirmedDraftFile);
+          } else if (state.batch) {
+            await hub.openFromBatch(state.batch, { autoHint: true });
+          } else {
+            await hub.ensureInit();
+          }
+        } catch (err) {
+          toast('进入成本测算失败：' + (err.message || err), 'error');
+        }
+      });
+    }
     const fillFromDraftBtn = $('#fillFromDraftBtn');
     const draftUploadInput = $('#draftUploadInput');
     if (fillFromDraftBtn && draftUploadInput) {
@@ -1055,7 +1094,8 @@
       if (['input','textarea','select'].includes(tag) || e.target.isContentEditable) return;
       if (e.key === '1') switchView('chat');
       else if (e.key === '2') switchView('inquiry');
-      else if (e.key === '3') switchView('data');
+      else if (e.key === '3') switchView('cost');
+      else if (e.key === '4') switchView('data');
     });
   }
 
@@ -1088,7 +1128,7 @@
     installEvents();
     markSteps(0, 1);
     const initial = location.hash.replace('#', '');
-    switchView(['chat','inquiry','data'].includes(initial) ? initial : 'chat');
+    switchView(['chat','inquiry','cost','data'].includes(initial) ? initial : 'chat');
     loadOverview();
     loadMaskState();
   }

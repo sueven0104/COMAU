@@ -19,6 +19,7 @@ try {
 <link rel="stylesheet" href="/static/chat.css">
 <link rel="stylesheet" href="/static/theme-light.css">
 <link rel="stylesheet" href="/static/cost.css">
+<link rel="stylesheet" href="/static/cost-hub.css">
 <link rel="stylesheet" href="/static/depth.css">
 </head>
 <body>
@@ -39,6 +40,7 @@ try {
     <nav class="nav" aria-label="主导航">
       <button type="button" class="nav-btn active" data-view="chat">对话查询</button>
       <button type="button" class="nav-btn" data-view="inquiry">清单匹配</button>
+      <button type="button" class="nav-btn" data-view="cost">成本测算</button>
       <button type="button" class="nav-btn" data-view="data">数据管理</button>
     </nav>
 
@@ -313,6 +315,7 @@ try {
             <input type="file" id="draftUploadInput" accept=".xlsx,.xlsm" hidden>
             <button type="button" class="btn btn-primary" id="fillFromDraftBtn" hidden>上传草稿回填原表</button>
             <button type="button" class="btn btn-primary" id="downloadFilled" hidden>下载回填原表</button>
+            <button type="button" class="btn btn-primary" id="openCostHubBtn">进入项目成本测算 →</button>
             <a class="btn btn-primary" id="downloadDraft" href="#" download>
               下载草稿
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg>
@@ -339,6 +342,18 @@ try {
         </div>
       </div>
     </div>
+  </section>
+
+  <!-- ============ 成本测算 ============ -->
+  <section class="view" id="view-cost">
+    <div class="view-head">
+      <div>
+        <span class="eyebrow">v13 cost estimation hub</span>
+        <h1>智能成本<em>测算中枢</em></h1>
+        <p>一个入口、两套计算引擎：基于确定版采购清单快速倒推（焊装 / 动力 × 国内 / 海外）与 42 工种工程精细核算并行对撞、逐行融合，一键无损导出原版 V13 宏工作簿。</p>
+      </div>
+    </div>
+    <div id="costHubRoot"></div>
   </section>
 
   <!-- ============ 数据管理 ============ -->
@@ -435,7 +450,8 @@ try {
       <summary>快捷键与常用操作</summary>
       <div class="shortcut"><span>切换对话查询</span><kbd>1</kbd></div>
       <div class="shortcut"><span>切换清单匹配</span><kbd>2</kbd></div>
-      <div class="shortcut"><span>切换数据管理</span><kbd>3</kbd></div>
+      <div class="shortcut"><span>切换成本测算</span><kbd>3</kbd></div>
+      <div class="shortcut"><span>切换数据管理</span><kbd>4</kbd></div>
       <div class="shortcut"><span>发送问题 / 换行</span><span><kbd>Enter</kbd> / <kbd>Shift</kbd>+<kbd>Enter</kbd></span></div>
       <div class="shortcut"><span>生成中停止</span><span>点击发送键（变为 ■）</span></div>
       <div class="shortcut"><span>关闭弹窗 / 抽屉</span><kbd>Esc</kbd></div>

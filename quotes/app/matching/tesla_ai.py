@@ -10,18 +10,18 @@ import urllib.request
 import hashlib
 
 from ..db import ALL_ITEMS_SQL
-from ..pricing import comparable
+from ..pricing import comparable, is_ba_summary, prefer_ba_deal, price_summary_label, trimmed_mean
 
 MODEL = "text-embedding-qwen3-embedding-0.6b"
 ROOT = Path(__file__).resolve().parents[3]
 CACHE = ROOT / "outputs" / "tesla_local_vectors"
 # Broad bilingual recall terms. Include every eligible supplier quote alongside PO materials.
-TOPICS = re.compile(r"机器人|机座|底座|底板|七轴|第七|滑轨|地轨|助力|起重|吊|提升|升降|手动|葫芦|滚床|辊道|输送|移载|辊筒|机械手|平衡器|钢构|夹具|工装|抓手|料架|托盘|玻璃|围栏|护栏|防护网|安全门|门锁|门开关|门控|门限|门闩|指示灯|信号灯|三色|灯具|警灯|警示灯|灯柱|塔灯|多层灯|照明|灯管|急停|紧停|按钮|触摸|触控|操作屏|显示屏|操作面板|操作界面|操作台|人机|控制柜|配电|电控柜|供电|电源|开关柜|光幕|光栅|扫描|视觉|相机|检测系统|摄像|激光|交换机|网络模块|以太网|集线器|通信模块|通讯模块|总线模块|输入模块|输出模块|输入输出|安全模块|安全开关|感应开关|接近开关|光电开关|安全触点|接地线|地线|网线|动力线|信号线|传感器线|电力电缆|电源电缆|动力电缆|控制电缆|传感器电缆|网络电缆|线槽|桥架|电缆槽|母线|插座|连接器|接插件|管线包|喷嘴|出胶|胶嘴|胶枪|涂胶|打胶|胶泵|密封胶|密封包|胶阀|胶机|胶管|胶系统|胶站|胶检测|robot|riser|gripper|lift|hoist|fence|gantry|conveyor|fixture|pallet|tower|light|lamp|led |switch|scan|curtain|push.?button|stop|hmi|panel|cabinet|plc|io.?link|i/o|\bio\b|\bip67\b|profinet|ethernet|power supply|psu|cable tray|rip\b|hip\b|dressing|seal|nozzle|vision|dispen|adhesive|glue|camera|laser|connector|socket|plug|finger|swipe|safety|power cable|power distribution|digital module|安全.*模块|指示塔灯|触摸按钮|电控箱|接地电缆|hook|balancer|manipulator|悬臂吊|起升|低压电缆|高压电缆|feed cable|夹紧装置|吸盘|vacuum.*grip|线缆安装|抱具|真空吊|装配夹具|举升|封胶|施胶|玻璃涂|供胶|齿轮泵|胶桶|泵站|配电盘|控制屏|电气柜|送电电缆|machine vision|照相机|工业相机|三维检测|视觉检测|摄像头|刷卡|急停开关|配电箱|电气箱|电气辅材",re.I)
+TOPICS = re.compile(r"机器人|机座|底座|底板|七轴|第七|滑轨|地轨|助力|起重|吊|提升|升降|手动|葫芦|滚床|辊道|输送|移载|辊筒|机械手|平衡器|钢构|夹具|工装|抓手|料架|托盘|玻璃|围栏|护栏|防护网|安全门|门锁|门开关|门控|门限|门闩|指示灯|信号灯|三色|灯具|警灯|警示灯|灯柱|塔灯|多层灯|照明|灯管|急停|紧停|按钮|双手|both.?hands|two.?hand|触摸|触控|操作屏|显示屏|操作面板|操作界面|操作台|人机|控制柜|配电|电控柜|供电|电源|开关柜|光幕|光栅|扫描|视觉|相机|检测系统|摄像|激光|交换机|网络模块|以太网|集线器|通信模块|通讯模块|总线模块|输入模块|输出模块|输入输出|安全模块|安全开关|感应开关|接近开关|光电开关|安全触点|接地线|地线|网线|动力线|信号线|传感器线|电力电缆|电源电缆|动力电缆|控制电缆|传感器电缆|网络电缆|线槽|桥架|电缆槽|母线|插座|连接器|接插件|管线包|喷嘴|出胶|胶嘴|胶枪|涂胶|打胶|胶泵|密封胶|密封包|胶阀|胶机|胶管|胶系统|胶站|胶检测|robot|riser|gripper|lift|hoist|fence|gantry|conveyor|fixture|pallet|tower|light|lamp|led |switch|scan|curtain|push.?button|stop|hmi|panel|cabinet|plc|io.?link|i/o|\bio\b|\bip67\b|profinet|ethernet|power supply|psu|cable tray|rip\b|hip\b|dressing|seal|nozzle|vision|dispen|adhesive|glue|camera|laser|connector|socket|plug|finger|swipe|safety|power cable|power distribution|digital module|安全.*模块|指示塔灯|触摸按钮|电控箱|接地电缆|hook|balancer|manipulator|悬臂吊|起升|低压电缆|高压电缆|feed cable|夹紧装置|吸盘|vacuum.*grip|线缆安装|抱具|真空吊|装配夹具|举升|封胶|施胶|玻璃涂|供胶|齿轮泵|胶桶|泵站|配电盘|控制屏|电气柜|送电电缆|machine vision|照相机|工业相机|三维检测|视觉检测|摄像头|刷卡|急停开关|配电箱|电气箱|电气辅材",re.I)
 
 
 def catalog(conn):
     groups = defaultdict(list)
-    sql = f"""SELECT uid,origin,product_name,unit,unit_price,qty,tax_included,category,price_status,quote_date,spec,source_location
+    sql = f"""SELECT uid,origin,project_code,product_name,unit,unit_price,qty,tax_included,category,price_status,quote_date,spec,source_location,source_path
               FROM ({ALL_ITEMS_SQL}) WHERE currency='CNY' AND unit_price>0"""
     for rec in conn.execute(sql):
         row = dict(rec)
@@ -171,7 +171,7 @@ def previous(line, review, ranked, groups):
             seen.add(source)
         eligible.append(r)
     price_ok = review["mode"] in ("ref","strong") and bool(eligible)
-    used = eligible if price_ok else rows
+    used = prefer_ba_deal(eligible) if price_ok else rows
     basis = " / ".join(dict.fromkeys(r["product_name"].strip() for r in used))
     origins = "+".join(sorted({"SAP" if r["origin"]=="sap" else "报价" for r in used}))
     note = review["note"]
@@ -180,9 +180,9 @@ def previous(line, review, ranked, groups):
     if price_ok:
         tier = "精确匹配" if review["mode"]=="strong" else "相似匹配"
         prices = [r["unit_price"] for r in used]
-        amount = round(median(prices),2)
+        amount = round(trimmed_mean(prices),2)
         bounds = (min(prices),max(prices))
-        basis += f" · {len(prices)} 条中位价"
+        basis += f" · {price_summary_label(len(prices))}"
     elif review["mode"]!="weak":
         note = "当前无同单位人民币未税价"
     result = MatchResult(line.row_index,tier,amount,bounds,
@@ -192,24 +192,168 @@ def previous(line, review, ranked, groups):
     return result, used
 
 
+def _collect_domain(pool, predicate, *, allowed_units=None, allow_empty_unit=False):
+    rows = []
+    seen = set()
+    for name, items in pool.items():
+        for r in items:
+            if r["price_status"] not in ("成交价", "本次报价", "历史报价"):
+                continue
+            if r["tax_included"] not in (0, 1):
+                continue
+            if allowed_units is not None:
+                unit = (r.get("unit") or "").strip()
+                if not ((unit in allowed_units) or (allow_empty_unit and not unit)):
+                    continue
+            if not predicate(name, r):
+                continue
+            if r["origin"] == "sap":
+                po = (r["source_location"] or "").split(" 行")[0]
+                if not r["qty"] or r["qty"] <= 0 or (po and po in seen):
+                    continue
+                seen.add(po)
+            rows.append(r)
+    if not rows:
+        return []
+    picked = prefer_ba_deal(rows)
+    direct = [r for r in picked if r["tax_included"] == 0]
+    return direct or picked
+
+
+def _build_domain_result(line, used, note, *, budget_label="近似规格"):
+    values = [net(r) for r in used]
+    names = " / ".join(dict.fromkeys(r["product_name"].strip() for r in used))
+    if any(is_ba_summary(r) for r in used):
+        src = "BA汇总"
+    elif all(r["origin"] == "sap" for r in used):
+        src = "SAP"
+    else:
+        src = "+".join(sorted({"SAP" if r["origin"] == "sap" else "报价" for r in used}))
+    tag = "含税折算" if any(r["tax_included"] for r in used) else budget_label
+    if tag == "含税折算" and "含税" not in note:
+        note = "含税÷1.13，" + note
+    basis = f"{src} · {names} · {price_summary_label(len(values))}"
+    result = MatchResult(
+        line.row_index, "相似匹配", round(trimmed_mean(values), 2), (min(values), max(values)),
+        [int(r["uid"][2:]) for r in used if r["origin"] == "quote"],
+        basis, note, "CNY",
+    )
+    result.budget_label = tag
+    result.sample_count = len(used)
+    return result
+
+
+def _domain_match(line, pool):
+    """按工艺定义优先匹配（BA汇总成交价优先，未命中再回退其他报价/SAP）。"""
+    p = (line.product or "").strip().lower()
+    detail = (line.detail or "").strip()
+    count_units = {"NR", "台", "套", "件", "个", "set", "sets"}
+
+    if p == "robot":
+        used = _collect_domain(
+            pool,
+            lambda n, r: n == "裸机器人" and bool(re.search(r"(?<![0-9])210(?![0-9])", r.get("spec") or "")),
+            allowed_units=count_units,
+        )
+        if used:
+            return _build_domain_result(line, used, "按 BA汇总 210kg 负载裸机器人估算（成交价优先），臂展及型号待核")
+
+    if p.startswith("roller system") or detail == "Power Driven Roller Conveyors (Pallets)":
+        used = _collect_domain(
+            pool,
+            lambda n, r: ("升降滚床" in n or "升降辊床" in n) and "改造" not in n and "打包" not in n,
+            allowed_units=count_units | {"case"}, allow_empty_unit=True,
+        )
+        if used:
+            return _build_domain_result(line, used, "按升降滚床估算（BA汇总成交价优先），规格及节距待核")
+
+    if p.startswith("sealing gun with pump") and detail == "Adhesive Dispensing Systems":
+        used = _collect_domain(pool, lambda n, r: n == "自动涂胶系统", allowed_units=count_units)
+        if not used:
+            used = _collect_domain(
+                pool,
+                lambda n, r: n == "55加仑自动涂胶系统（线状轨迹胶）" and ("单泵单枪" in (r.get("spec") or "") or not r.get("spec")),
+                allowed_units=count_units,
+            ) or _collect_domain(pool, lambda n, r: n == "55加仑自动涂胶系统（线状轨迹胶）", allowed_units=count_units)
+        if used:
+            extra = "，手持附加装置未计" if "+handheld" in p else ""
+            return _build_domain_result(line, used, "按自动涂胶系统估算（BA汇总成交价优先），泵型与加热配置待核" + extra)
+
+    if "manual sealing" in p and detail == "Adhesive Dispensing Systems":
+        used = _collect_domain(
+            pool,
+            lambda n, r: n in ("手动涂胶系统", "手动涂胶设备", "人工涂胶设备", "55加仑手动涂胶系统", "5加仑手动涂胶系统"),
+            allowed_units=count_units,
+        )
+        if used:
+            return _build_domain_result(line, used, "按手动/人工涂胶设备估算（BA汇总成交价优先），容量及泵枪配置待核")
+
+    if p == "3d vision for sealing check" or p.startswith("vision check"):
+        used = _collect_domain(pool, lambda n, r: n in ("3D涂胶检测系统", "涂胶检测系统"), allowed_units=count_units)
+        if not used:
+            used = _collect_domain(pool, lambda n, r: n == "涂胶视觉检测设备", allowed_units=count_units)
+        if used:
+            return _build_domain_result(
+                line, used,
+                "按涂胶检测系统估算（3D vision 与 Vision check 同设备，BA汇总成交价优先），相机与测头配置待核",
+            )
+
+    if p == "fence":
+        used = _collect_domain(
+            pool, lambda n, r: r.get("category") == "Fence" and n == "围栏",
+            allowed_units={"m", "M", "米"} | count_units,
+        )
+        if used:
+            unit_note = "BA汇总围栏按米（元/m）计价，当前清单单位为 each，请按实际围栏长度换算核对"
+            return _build_domain_result(line, used, unit_note)
+
+    if p == "safety fence door":
+        used = _collect_domain(
+            pool, lambda n, r: r.get("category") == "Fence" and n in ("安全门", "门"),
+            allowed_units=count_units,
+        )
+        if used:
+            return _build_domain_result(line, used, "按安全门估算（BA汇总成交价优先），门体及锁具规格待核")
+
+    if p == "push button":
+        used = _collect_domain(
+            pool,
+            lambda n, r: (
+                ("双手按钮" in n or "both hands button" in n.lower()
+                 or "two-hand" in n.lower() or "two hand" in n.lower())
+                and "继电器" not in n and "relay" not in n.lower()
+            ),
+            allowed_units=count_units,
+        )
+        if used:
+            note = ("按双手按钮估算（BA汇总成交价优先），型号待核" if any(is_ba_summary(r) for r in used)
+                    else "BA汇总无双手按钮记录，参考 SAP 双手按钮（Both Hands Button）成交价，请核对型号")
+            return _build_domain_result(line, used, note)
+        return MatchResult(line.row_index, "无匹配", explanation="BA汇总及库中暂无双手按钮报价，请人工询价", currency="CNY")
+
+    return None
+
+
 def reviewed_matches(conn, lines):
     """Re-use locally reviewed F/G/H/units only. Prices are always read from the active database."""
-    if not (CACHE/"review.json").exists() or not (CACHE/"retrieved.json").exists():
+    tesla_lines = [line for line in lines if line.general]
+    if not tesla_lines:
         return {}
-    reviews = decisions()
-    keys = {key(line) for line in lines if line.general} & reviews.keys()
-    if not keys:
-        return {}
-    ranked = {tuple(k):v for k,v in json.loads((CACHE/"retrieved.json").read_text(encoding="utf8"))}
     pool = catalog(conn)
+    has_cache = (CACHE/"review.json").exists() and (CACHE/"retrieved.json").exists()
+    reviews = decisions() if has_cache else {}
+    ranked = {tuple(k):v for k,v in json.loads((CACHE/"retrieved.json").read_text(encoding="utf8"))} if has_cache else {}
     output = {}
-    for line in lines:
-        k = key(line)
-        if k not in keys or not line.general:
+    for line in tesla_lines:
+        hit = _domain_match(line, pool)
+        if hit is not None:
+            output[line.sheet, line.row_index] = hit
             continue
-        result, rows = evaluate(line,reviews[k],ranked.get(k,[]),pool)
-        if result:
-            output[line.sheet,line.row_index] = result
+        k = key(line)
+        if k in reviews:
+            result, rows = evaluate(line, reviews[k], ranked.get(k, []), pool)
+            if result:
+                output[line.sheet, line.row_index] = result
     return output
 
 
@@ -282,7 +426,8 @@ def evaluate(line, review, ranked, groups):
                     continue
                 seen.add(po)
             rows.append(r)
-        # Avoid counting the same offer twice when the catalog has gross and net copies.
+        # Prefer BA汇总成交价 first, and avoid counting the same offer twice.
+        rows = prefer_ba_deal(rows)
         direct = [r for r in rows if r["tax_included"]==0]
         rows = direct or rows
         if not rows:
@@ -290,16 +435,16 @@ def evaluate(line, review, ranked, groups):
         selected.append(rows)
     used = [r for group in selected for r in group]
     values = [net(r) for r in used]
-    formula = f"{len(values)}条中位价"
+    formula = price_summary_label(len(values))
     if line.product.startswith("System seal kits"):
-        values = [sum(median(net(r) for r in group) for group in selected)]
-        formula = "泵、枪各取中位再相加"
+        values = [sum(trimmed_mean([net(r) for r in group]) for group in selected)]
+        formula = "泵、枪各取去极值均价再相加"
     tag = "含税折算" if any(r["tax_included"] for r in used) else "近似规格"
     if tag=="含税折算":
         note = "含税÷1.13，"+note
     src = "SAP" if all(r["origin"]=="sap" for r in used) else "报价"
     basis = f"{src} · {' / '.join(names)} · {formula}"
-    result = MatchResult(line.row_index,"相似匹配",round(median(values),2),
+    result = MatchResult(line.row_index,"相似匹配",round(trimmed_mean(values),2),
         (min(values),max(values)),[int(r["uid"][2:]) for r in used if r["origin"]=="quote"],
         basis,note,"CNY")
     result.budget_label = tag

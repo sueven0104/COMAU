@@ -176,7 +176,7 @@ def test_tesla_costbreakdown_draft_hides_k_and_n_to_al_and_clean_roundtrip():
     assert dws["AM9"].value == 5140 and dws["AN9"].value == 5140
     assert dws["AP7"].value == "92,250~114,835"
     assert dws["AM7"].fill.fgColor.rgb == "FF004529"  # 强匹配深绿
-    assert dws["AM8"].fill.fgColor.rgb == "FFEBF8ED"  # 无匹配浅绿
+    assert dws["AM8"].fill.fill_type is None          # 无价格空白格不标绿
     assert dws["AN7"].fill.fill_type is None
     assert any("$AN7<>$AM7" in (r.formula or []) for cf in dws.conditional_formatting for r in cf.rules)
 

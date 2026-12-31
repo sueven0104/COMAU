@@ -23,3 +23,46 @@ def has_price(row):
 
 def comparable(row):
     return has_price(row) and not is_summary(row) and row.get("price_status") != "预估价"
+
+
+def is_ba_summary(row):
+    return (row.get("project_code") == "BA汇总"
+            or "BA汇总" in (row.get("source_path") or ""))
+
+
+def prefer_ba_deal(rows):
+    """优先取 BA汇总 成交价 → BA汇总 其他报价 → 其他资源成交价 → 其他资源报价。"""
+    if not rows:
+        return []
+    for pred in (
+        lambda r: is_ba_summary(r) and r.get("price_status") == "成交价",
+        lambda r: is_ba_summary(r),
+        lambda r: r.get("price_status") == "成交价",
+    ):
+        picked = [r for r in rows if pred(r)]
+        if picked:
+            return picked
+    return list(rows)
+
+
+def trimmed_mean(prices):
+    """截尾均值：n≤2 求平均；n=3 去首尾取中间；4≤n≤9 去首尾各1条求平均；n≥10 去首尾各15%求平均。"""
+    vals = sorted(prices)
+    n = len(vals)
+    if not n:
+        raise ValueError("prices cannot be empty")
+    if n <= 2:
+        return sum(vals) / n
+    if n == 3:
+        return vals[1]
+    k = 1 if n < 10 else max(1, int(n * 0.15))
+    core = vals[k : n - k]
+    return sum(core) / len(core)
+
+
+def price_summary_label(n):
+    if n <= 1:
+        return f"{n} 条参考价"
+    if n == 2:
+        return "2 条均价"
+    return f"{n} 条去极值均价"

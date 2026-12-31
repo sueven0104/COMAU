@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from statistics import median
 
 from .. import db, masking, fds, timer
-from ..pricing import comparable
+from ..pricing import comparable, is_ba_summary, prefer_ba_deal, trimmed_mean
 
 log = logging.getLogger(__name__)
 
@@ -41,19 +41,24 @@ class MatchResult:
 
 
 def _aggregate_prices(rows):
+    ba = [r for r in rows if is_ba_summary(r)]
+    pool = ba or rows
     groups = defaultdict(list)
-    for row in rows:
+    for row in pool:
         if row["unit_price"] is not None and row["unit_price"] > 0:
             groups[(row["currency"] or "").strip().upper() or "币种未标注"].append(row)
     amounts = []
+    used = []
     for currency, group in sorted(groups.items()):
-        prices = [r["unit_price"] for r in group]
-        amounts.append(CurrencyPrice(currency, median(prices), (min(prices), max(prices)),
-                                     [r["id"] for r in group]))
+        chosen = prefer_ba_deal(group)
+        used.extend(chosen)
+        prices = [r["unit_price"] for r in chosen]
+        amounts.append(CurrencyPrice(currency, trimmed_mean(prices), (min(prices), max(prices)),
+                                     [r["id"] for r in chosen]))
     single = amounts[0] if len(amounts) == 1 else None
     return dict(currency_prices=amounts, currency=single.currency if single else None,
                 suggested_price=single.suggested_price if single else None,
-                price_range=single.price_range if single else None)
+                price_range=single.price_range if single else None), used
 
 
 def _tokens(s) -> set:
@@ -232,11 +237,14 @@ def _match_with_candidates(line, cat, prepared) -> MatchResult:
         return sorted(lst, key=lambda c: c["quote_date"] or "", reverse=True)
 
     prefer = lambda lst: sorted(
-        _by_recent(lst), key=lambda c: c["price_status"] != "成交价")[0]
+        _by_recent(lst),
+        key=lambda c: (not is_ba_summary(c), c["price_status"] != "成交价"),
+    )[0]
 
     def basis_of(lst):
         seen, parts = set(), []
-        for c in sorted(_by_recent(lst), key=lambda x: x["price_status"] != "成交价"):
+        for c in sorted(_by_recent(lst),
+                        key=lambda x: (not is_ba_summary(x), x["price_status"] != "成交价")):
             proj = c.get("item_project") or c["project_code"]
             key = (proj, c["supplier"], c["price_status"])
             if key not in seen:
@@ -254,21 +262,25 @@ def _match_with_candidates(line, cat, prepared) -> MatchResult:
                            currency=(best["currency"] or "币种未标注").strip().upper(),
                            quote_item_ids=[best["id"]],
                            basis=basis_of([best]),
-                           explanation="同品类同品牌规格相近，参考成交价优先")
+                           explanation="同品类同品牌规格相近，BA汇总及成交价优先")
     if similar:
-        brands = {c["brand"] for c in similar if c["brand"]}
+        agg, used = _aggregate_prices(similar)
+        source_rows = used or similar
+        brands = {c["brand"] for c in source_rows if c["brand"]}
         diffs = []
         if line.brand and brands and not any(_brand_equal(line.brand, b) for b in brands):
             diffs.append(f"品牌差异：清单 {line.brand} vs 历史 {'/'.join(list(brands)[:3])}")
-        return MatchResult(line.row_index, "相似匹配", **_aggregate_prices(similar),
-                           quote_item_ids=[c["id"] for c in similar],
-                           basis=basis_of(similar),
+        return MatchResult(line.row_index, "相似匹配", **agg,
+                           quote_item_ids=[c["id"] for c in source_rows],
+                           basis=basis_of(source_rows),
                            explanation="；".join(filter(None, diffs + ["同品类，品牌/规格存在差异"])))
     refs = sorted(scored, key=lambda cs: -cs[1])[:WEAK_TOP_K]
     refs = [c for c, _ in refs]
-    return MatchResult(line.row_index, "弱匹配", **_aggregate_prices(refs),
-                       quote_item_ids=[c["id"] for c in refs],
-                       basis=basis_of(refs),
+    agg, used = _aggregate_prices(refs)
+    source_rows = used or refs
+    return MatchResult(line.row_index, "弱匹配", **agg,
+                       quote_item_ids=[c["id"] for c in source_rows],
+                       basis=basis_of(source_rows),
                        explanation="仅品类相同，价格区间跨度大，务必人工判断")
 
 

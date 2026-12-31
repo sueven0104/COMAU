@@ -3,6 +3,7 @@ from collections import defaultdict
 from contextlib import closing
 from dataclasses import dataclass
 from io import BytesIO
+import re
 from statistics import median
 from xml.dom import minidom
 from zipfile import ZipFile
@@ -14,7 +15,7 @@ from . import tesla
 from .inquiry import InquiryLine
 from .matcher import MatchResult
 from .. import db
-from ..pricing import comparable
+from ..pricing import comparable, prefer_ba_deal, price_summary_label, trimmed_mean
 
 
 @dataclass
@@ -158,7 +159,10 @@ def match(conn, lines, *, use_review=True):
             continue
         key = norm(line.product)
         candidates = list(lookup[key])
-        if key in ALIASES:
+        if key == "robot":
+            bare_210 = [i for i in lookup[norm("裸机器人")] if re.search(r"(?<![0-9])210(?![0-9])", i.get("spec") or "")]
+            candidates.extend(bare_210 or lookup[norm(ALIASES[key])])
+        elif key in ALIASES:
             candidates.extend(lookup[norm(ALIASES[key])])
         unit = norm(line.unit)
         valid = []
@@ -180,7 +184,7 @@ def match(conn, lines, *, use_review=True):
             results.append(MatchResult(line.row_index,"无匹配",explanation=msg, quote_item_ids=[i["id"] for i in candidates]))
             continue
         exact_unit = [i for i in valid if not unit or norm(i["unit"]) == unit]
-        chosen = exact_unit or valid
+        chosen = prefer_ba_deal(exact_unit or valid)
         cross_units = sorted({i["unit"] for i in chosen if unit and i["unit"] and norm(i["unit"]) != unit})
         prices = [i["unit_price"]*(1.13 if line.tax and not i["tax_included"] else 1) for i in chosen]
         note = ("含税，未税价加13%" if line.tax else "未税参考价") + "，请核对型号"
@@ -188,8 +192,8 @@ def match(conn, lines, *, use_review=True):
             note += f"；单位兼容参考（清单 {line.unit} vs 历史 {'/'.join(cross_units)}）"
         tier = "相似匹配" if (key in ALIASES or cross_units) else "精确匹配"
         results.append(MatchResult(line.row_index, tier,
-            round(median(prices),2), (min(prices),max(prices)), [i["id"] for i in chosen],
-            basis=f'{chosen[0]["product_name"]} · {len(chosen)} 条中位价',
+            round(trimmed_mean(prices), 2), (min(prices), max(prices)), [i["id"] for i in chosen],
+            basis=f'{chosen[0]["product_name"]} · {price_summary_label(len(chosen))}',
             explanation=note, currency=line.currency))
     return results
 
